@@ -23,13 +23,18 @@ Merge to `main`, then push a semver tag from `main`:
 git tag 0.1.1 && git push origin 0.1.1
 ```
 
-`.github/workflows/release-oci.yaml` packages `chart/` and publishes
-`oci://ghcr.io/braghettos/charts/child-sso-federation:<tag>`. `chart/Chart.yaml` keeps the
-`CHART_VERSION` placeholder; CI rewrites it to the tag. A freshly created ghcr package defaults
-to **private** — flip it to public once.
+`.github/workflows/release-oci.yaml` calls the org-wide `release-oci` workflow, which packages
+every chart under `helm/` and publishes each to
+`oci://ghcr.io/krateo-blueprints/charts/<chart-name>:<tag>` (`child-sso-federation` and
+`child-sso-identity`). Each `Chart.yaml` keeps the `CHART_VERSION` placeholder in `version` and
+`appVersion`; the tag is the published version. Both charts are published on every tag; a version
+already published with identical contents is skipped, and one whose contents differ is refused.
+The charts are not sent to the Marketplace index. A freshly created ghcr package defaults to
+**private**: flip it to public once (release-oci checks that it can be pulled anonymously).
+To rehearse without publishing, dispatch the workflow with a `chart_version` (`dry_run` defaults to true).
 
 ## Consumed by
-`selfservice-krateo` (oci://ghcr.io/braghettos/charts/selfservice-krateo) references this chart
+`krateo-selfservice-blueprint` (`oci://ghcr.io/krateo-blueprints/charts/selfservice-krateo`) references this chart
 in its Vcluster CR init-helm list when `childKrateo.ssoFederation.enabled`.
 
 ## Known issue: GKE resizes the control plane during a first install

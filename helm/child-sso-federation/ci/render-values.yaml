@@ -1,0 +1,6 @@
+# The smallest valid configuration, for rendering the chart in CI without a real tenant. The chart refuses
+# to render without baseHost (a wrong shape would break every host and the OIDC issuer), so the release
+# workflow's image gate, which renders every chart it publishes, takes its values from here. This file is
+# excluded from the package (.helmignore).
+baseHost: acme-krateo.krateo.dev
+demoUser: acme
