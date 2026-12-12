@@ -40,3 +40,27 @@ jobs:
           done
           [ "$found" = 1 ] || { echo "::error::no charts found under helm/"; exit 1; }
           echo "lint + template OK"
+
+  # The CR this chart instantiates must validate against the umbrella values schema of the OpenStack
+  # blueprint version it pins (compositionApiVersions.openstack). OPENSTACK_BLUEPRINT_REF is the commit of
+  # krateo-blueprints/krateo-openstack-blueprint whose schema is the target; bump it with the pinned version.
+  openstack-cr-schema:
+    runs-on: ubuntu-latest
+    env:
+      OPENSTACK_BLUEPRINT_REF: ef9350b3b0100036f9e076ba5ca522fc4a588623
+      OPENSTACK_API_VERSION: composition.krateo.io/v0-3-76
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: validate the rendered Openstack CR against the blueprint schema
+        run: |
+          set -euo pipefail
+          pip install --quiet jsonschema pyyaml
+          sed -i "s/CHART_VERSION/0.0.0/g" helm/child-sso-federation/Chart.yaml
+          curl -fsSL "https://raw.githubusercontent.com/krateo-blueprints/krateo-openstack-blueprint/${OPENSTACK_BLUEPRINT_REF}/blueprints/openstack/chart/values.schema.json" -o "$RUNNER_TEMP/openstack.schema.json"
+          python3 hack/validate-openstack-cr.py helm/child-sso-federation "$RUNNER_TEMP/openstack.schema.json" "$OPENSTACK_API_VERSION"
