@@ -15,7 +15,18 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 
 {{/* -------- per-tenant host derivation (baseHost is REQUIRED) -------- */}}
 {{- define "child-sso.baseHost" -}}
-{{- required "baseHost is required (e.g. acme.krateo.dev)" .Values.baseHost -}}
+{{- required "baseHost is required (e.g. tenant1.example.com)" .Values.baseHost -}}
+{{- end -}}
+
+{{/* -------- run-specific inputs with NO default: the render fails naming the key -------- */}}
+{{- define "child-sso.mfa.username" -}}
+{{- required "mfa.username is required when mfa.enabled=true (the Keycloak user enrolled with password + TOTP); set it, or set mfa.enabled=false" .Values.mfa.username -}}
+{{- end -}}
+{{- define "child-sso.mfa.adminGroup" -}}
+{{- required "mfa.adminGroup is required when mfa.enabled=true (the Keycloak group allowed to delete Compositions after step-up); set it, or set mfa.enabled=false" .Values.mfa.adminGroup -}}
+{{- end -}}
+{{- define "child-sso.openstack.project" -}}
+{{- required "openstack.project is required (the Keystone project federated users are provisioned into)" .Values.openstack.project -}}
 {{- end -}}
 
 {{- define "child-sso.host.keycloak" -}}

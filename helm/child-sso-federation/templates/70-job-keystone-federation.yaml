@@ -3,7 +3,7 @@
 {{- $ks := .Values.inCluster.keystoneAuthUrl }}
 {{- $issuer := include "child-sso.issuer" . }}
 {{- $domain := .Values.openstack.domain }}
-{{- $project := .Values.openstack.demoProject }}
+{{- $project := include "child-sso.openstack.project" . }}
 {{- $adminSecret := .Values.keystone.adminSecret }}
 {{- $k := .Values.keystone.keys }}
 # W6 — keystone-federation: create the keystone-clouds/keystone-token Secrets (for

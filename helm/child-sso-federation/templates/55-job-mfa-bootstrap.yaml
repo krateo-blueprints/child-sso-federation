@@ -68,9 +68,15 @@ spec:
             - name: REALM
               value: {{ $realm | quote }}
             - name: KC_USER
-              value: {{ .Values.mfa.demoUser | quote }}
+              value: {{ include "child-sso.mfa.username" . | quote }}
             - name: GROUP_NAME
-              value: {{ .Values.mfa.adminGroup | quote }}
+              value: {{ include "child-sso.mfa.adminGroup" . | quote }}
+            - name: KC_EMAIL
+              value: {{ .Values.mfa.email | quote }}
+            - name: KC_FIRST_NAME
+              value: {{ .Values.mfa.firstName | quote }}
+            - name: KC_LAST_NAME
+              value: {{ .Values.mfa.lastName | quote }}
             - name: KC_ADMIN_USER
               valueFrom:
                 secretKeyRef:

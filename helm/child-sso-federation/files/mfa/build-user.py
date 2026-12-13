@@ -2,7 +2,10 @@
 import json, os, urllib.request, urllib.error
 BASE=os.environ["KC_BASE"].rstrip("/"); REALM=os.environ.get("REALM","krateo")
 TOKEN=os.environ["ADMIN_TOKEN"]; PW=os.environ["KC_PASS"]; TOTP=os.environ["TOTP_SECRET"]
-USER=os.environ.get("KC_USER","braghettos"); GROUP=os.environ.get("GROUP_NAME","braghettos-admin")
+# No fallbacks: the user and group are run-specific inputs; fail loudly if absent.
+USER=os.environ.get("KC_USER",""); GROUP=os.environ.get("GROUP_NAME","")
+if not USER or not GROUP: raise SystemExit("KC_USER and GROUP_NAME are required (mfa.username, mfa.adminGroup)")
+EMAIL=os.environ.get("KC_EMAIL",""); FIRST=os.environ.get("KC_FIRST_NAME","") or USER; LAST=os.environ.get("KC_LAST_NAME","") or USER
 R=f"{BASE}/admin/realms/{REALM}"; H={"Authorization":f"Bearer {TOKEN}","Content-Type":"application/json"}
 def call(m,p,b=None):
     url=p if p.startswith("http") else R+p
@@ -29,8 +32,8 @@ print("group id:",gid)
 s,users,_=call("GET",f"/users?username={USER}&exact=true")
 uid=users[0]["id"] if isinstance(users,list) and users else None
 if not uid:
-    s,b,loc=call("POST","/users",{"username":USER,"enabled":True,"email":f"{USER}@braghettos.krateo.dev",
-        "firstName":"Braghettos","lastName":"Admin","emailVerified":True}); print(f"create user {USER} -> {s}")
+    s,b,loc=call("POST","/users",dict({"username":USER,"enabled":True,"firstName":FIRST,"lastName":LAST},
+        **({"email":EMAIL,"emailVerified":True} if EMAIL else {}))); print(f"create user {USER} -> {s}")
     if s>=300: raise SystemExit(b)
     uid=loc.rstrip("/").split("/")[-1]
 print("user id:",uid)
