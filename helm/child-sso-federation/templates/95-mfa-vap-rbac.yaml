@@ -1,6 +1,6 @@
 {{- if .Values.mfa.enabled }}
 {{- $ns := include "child-sso.namespace" . }}
-{{- $group := printf "oidc:%s" .Values.mfa.adminGroup }}
+{{- $group := printf "oidc:%s" (include "child-sso.mfa.adminGroup" .) }}
 # W8 (MFA) — the step-up gate. DENY DELETE of any *.composition.krateo.io object
 # unless the caller presents a FRESH MFA step-up (acr=2). Only oidc: end-user
 # identities are gated (controllers/SAs/CDC/snowplow/portal/HS256 authn are exempt).

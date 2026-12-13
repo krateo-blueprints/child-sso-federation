@@ -33,9 +33,25 @@ jobs:
             echo "::group::$dir"
             sed -i "s/CHART_VERSION/0.0.0/g" "$cf"
             helm lint "$dir"
-            helm template t "$dir" \
-              --set baseHost=acme-krateo.krateo.dev \
-              --set demoUser=acme >/dev/null
+            if [ "$(basename "$dir")" = child-sso-federation ]; then
+              base="--set baseHost=tenant.example.com --set demoUser=example-user"
+              full="$base --set openstack.project=example-project --set mfa.username=example-user --set mfa.adminGroup=example-admins"
+              helm template t "$dir" $full >/dev/null
+              # mfa enabled (default) with the keys missing must fail, naming the key
+              for k in mfa.username mfa.adminGroup openstack.project; do
+                args="$full"; case $k in
+                  mfa.username) args="$base --set openstack.project=example-project --set mfa.adminGroup=example-admins";;
+                  mfa.adminGroup) args="$base --set openstack.project=example-project --set mfa.username=example-user";;
+                  openstack.project) args="$base --set mfa.username=example-user --set mfa.adminGroup=example-admins";;
+                esac
+                if out=$(helm template t "$dir" $args 2>&1); then echo "::error::render succeeded without $k"; exit 1; fi
+                echo "$out" | grep -q "$k is required" || { echo "::error::failure does not name $k: $out"; exit 1; }
+              done
+              # mfa disabled needs neither mfa key
+              helm template t "$dir" $base --set openstack.project=example-project --set mfa.enabled=false >/dev/null
+            else
+              helm template t "$dir" --set baseHost=tenant.example.com --set demoUser=example-user >/dev/null
+            fi
             echo "::endgroup::"
           done
           [ "$found" = 1 ] || { echo "::error::no charts found under helm/"; exit 1; }
