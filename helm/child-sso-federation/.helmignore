@@ -3,3 +3,4 @@
 *.md
 recording/
 ci/
+tests/

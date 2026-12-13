@@ -29,19 +29,28 @@ hosts:
 # The mod_auth_openidc-enabled Keystone image (baked at CR creation).
 keystoneImage: "ghcr.io/krateo-blueprints/keystone-oidc:2026.1-ubuntu_noble-0.2.0@sha256:9518ae8bdab7c8c80db59b310285c48df03b90feb232627c5854c05dc7a7e2af"
 
-# The tenant's login username. Declared as a KeycloakUser (08-keycloak-user.yaml), so
-# the identity lives in Keycloak and the OIDC federation this chart configures carries it
-# into Keystone and Horizon. Keystone autoprovisions the project and `member` role from
-# the federation mapping on first login. Leave empty to skip creating a tenant identity.
+# The tenant's login identity. With username set, the chart creates a krateo-auth-basic User
+# (07-basic-user.yaml) and the OIDC federation this chart configures carries the identity into
+# Keystone and Horizon, which autoprovision the project and `member` role from the federation
+# mapping on first login. Leave username empty to skip creating a tenant identity.
 #
 # There is deliberately no token bridge. Translating a Krateo JWT into a Keystone token
-# required bespoke auth code in a tenant-reachable pod; one KeycloakUser removes the need.
-demoUser: ""
-
-# Password for the demoUser's krateo-auth-basic login. Empty -> a stable random one is
-# generated and lookup-preserved in Secret <demoUser>-password (read it from there for
-# programmatic login). Set it only if you need a known password.
-demoUserPassword: ""
+# required bespoke auth code in a tenant-reachable pod; one identity removes the need.
+#
+# BREAKING (renamed): `demoUser` is now tenantUser.username, `demoUserAvatarURL` is now
+# tenantUser.avatarURL, and `demoUserPassword` (a plaintext password in values) is removed in
+# favour of passwordSecretRef. The schema refuses the three old keys.
+tenantUser:
+  username: ""
+  # Optional. Empty -> the gravatar identicon.
+  avatarURL: ""
+  # Optional reference to an EXISTING Secret in `namespace` that holds the login password. The
+  # User's passwordRef points at it directly, so the chart never reads or copies the value.
+  # Unset -> a stable random password is generated and lookup-preserved in Secret
+  # <username>-password (the name is unchanged, so live Secrets carry over).
+  # passwordSecretRef:
+  #   name: my-tenant-password
+  #   key: password
 
 openstack:
   profile: identity      # identity = MariaDB+Memcached+Keystone+Glance+Horizon

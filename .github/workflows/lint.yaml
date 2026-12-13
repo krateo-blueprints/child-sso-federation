@@ -20,6 +20,16 @@ jobs:
       - uses: azure/setup-helm@v4
         with:
           version: v3.19.0
+      - name: helm unittest
+        run: |
+          set -euo pipefail
+          helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.2.1
+          for cf in $(find helm -mindepth 2 -maxdepth 2 -name Chart.yaml); do
+            dir=$(dirname "$cf")
+            [ -d "$dir/tests" ] || continue
+            sed -i "s/CHART_VERSION/0.0.0/g" "$cf"
+            helm unittest "$dir"
+          done
       - name: helm lint (with CHART_VERSION resolved to a dummy semver)
         run: |
           set -euo pipefail
@@ -34,7 +44,7 @@ jobs:
             sed -i "s/CHART_VERSION/0.0.0/g" "$cf"
             helm lint "$dir"
             if [ "$(basename "$dir")" = child-sso-federation ]; then
-              base="--set baseHost=tenant.example.com --set demoUser=example-user"
+              base="--set baseHost=tenant.example.com --set tenantUser.username=example-user"
               full="$base --set openstack.project=example-project --set mfa.username=example-user --set mfa.adminGroup=example-admins"
               helm template t "$dir" $full >/dev/null
               # mfa enabled (default) with the keys missing must fail, naming the key
@@ -50,7 +60,7 @@ jobs:
               # mfa disabled needs neither mfa key
               helm template t "$dir" $base --set openstack.project=example-project --set mfa.enabled=false >/dev/null
             else
-              helm template t "$dir" --set baseHost=tenant.example.com --set demoUser=example-user >/dev/null
+              helm template t "$dir" --set baseHost=tenant.example.com --set tenantUser.username=example-user >/dev/null
             fi
             echo "::endgroup::"
           done
