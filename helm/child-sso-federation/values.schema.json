@@ -22,8 +22,35 @@
     "issuer": {
       "type": "string"
     },
+    "tenantUser": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "username": {"type": "string", "description": "Login username of the tenant identity. Empty skips creating it."},
+        "avatarURL": {"type": "string"},
+        "passwordSecretRef": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "key"],
+          "properties": {
+            "name": {"type": "string", "minLength": 1},
+            "key": {"type": "string", "minLength": 1}
+          },
+          "description": "Existing Secret (in `namespace`) holding the password. Omit to use the generated, lookup-preserved one."
+        }
+      }
+    },
     "demoUser": {
-      "type": "string"
+      "not": {},
+      "description": "REMOVED: renamed tenantUser.username."
+    },
+    "demoUserAvatarURL": {
+      "not": {},
+      "description": "REMOVED: renamed tenantUser.avatarURL."
+    },
+    "demoUserPassword": {
+      "not": {},
+      "description": "REMOVED: plaintext passwords are no longer accepted; use tenantUser.passwordSecretRef (name + key of an existing Secret)."
     },
     "keystoneImage": {
       "type": "string"

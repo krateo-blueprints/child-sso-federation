@@ -3,7 +3,8 @@
 # workflow's image gate, which renders every chart it publishes, takes its values from here. This file is
 # excluded from the package (.helmignore).
 baseHost: tenant.example.com
-demoUser: example-user
+tenantUser:
+  username: example-user
 openstack:
   project: example-project
 mfa:

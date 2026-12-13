@@ -34,6 +34,13 @@ Optional: `mfa.email`, `mfa.firstName`, `mfa.lastName` (names default to the use
 unless they set `mfa.enabled=false`. The user is no longer created with a generated email address; set `mfa.email` if
 the realm requires one.
 
+**Breaking values change (tenant identity)**: `demoUser` is renamed `tenantUser.username`, `demoUserAvatarURL` is renamed
+`tenantUser.avatarURL`, and `demoUserPassword` (a plaintext password in values) is removed. To use a password you
+manage, create a Secret in `namespace` and set `tenantUser.passwordSecretRef: {name, key}`; the User's `passwordRef`
+points at it at runtime and the chart never reads it. With no reference the chart still generates a random password,
+lookup-preserved in Secret `<username>-password` (the name is unchanged, so live Secrets carry over). The schema
+refuses the three removed keys, so a stale values file fails the render instead of being ignored.
+
 ## Publish (CI only — never `helm push` locally)
 Merge to `main`, then push a semver tag from `main`:
 
