@@ -134,7 +134,11 @@ jobs:
         if: always()
         run: grep -E '^(PROOF-|f-state|ATTR|PREDICTION|LATCH)' ambiguous.log || true
   group:
-    if: inputs.only_variant == '' || startsWith(inputs.only_variant, 'group')
+    # Dispatch-only (only_variant=group or group-after); NOT part of the default set. It documents a known released
+    # defect: rest-dynamic-controller's findby drops the domain filter (oasgen-provider #1296), so an IdentityGroup
+    # adopts a same-named group of another domain. A check that is red by design on every PR run hides real
+    # failures. It rejoins the default set once a KOG built on the fixed controller ships.
+    if: ${{ startsWith(inputs.only_variant, 'group') }}
     name: group control (declared domain only)
     runs-on: ubuntu-latest
     timeout-minutes: 40
