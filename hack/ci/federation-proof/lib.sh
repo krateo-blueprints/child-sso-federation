@@ -18,7 +18,9 @@ KS_URL_IN_CLUSTER="http://keystone-api.${NS}.svc.cluster.local:5000/v3"
 KS_LOCAL="http://127.0.0.1:5010/v3"
 OASGEN_VERSION="${OASGEN_VERSION:-1.11.0}"
 KIND_VERSION=v0.32.0
-KIND_NODE='kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5'
+# Docker Hub answers 429 on shared runner IPs: every Docker Hub image is written with the public mirror host and
+# the digest Docker Hub serves for the tag (checked equal at the mirror), see .github/scripts/check-hub-images.py
+KIND_NODE='mirror.gcr.io/kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5'
 SRC_CHART_DIR="${SRC_CHART_DIR:-helm/child-sso-federation}"
 CHART_DIR="$KS_DIR/chart"   # a copy with the CHART_VERSION placeholder resolved, as lint.yaml does
 RELEASED_VERSION="${RELEASED_VERSION:-0.1.22}"
@@ -42,16 +44,7 @@ expect_fail() { # a negative control: the command must fail
 cluster_up() {
   sudo curl -fsSLo /usr/local/bin/kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
   sudo chmod +x /usr/local/bin/kind
-  # Docker Hub answers 429 when many runs start together: retry the pull, then take the SAME digest from a public mirror
-  local n=0 img="$KIND_NODE" ok=0
-  for n in 1 2 3 4 5 6; do
-    if docker pull -q "$KIND_NODE" >/dev/null 2>&1; then ok=1; break; fi
-    log "node image pull attempt $n failed; sleeping $((n*20))s"; sleep $((n*20))
-  done
-  if [ $ok = 0 ]; then
-    docker pull -q "mirror.gcr.io/${KIND_NODE%%@*}@${KIND_NODE##*@}" >/dev/null && { docker tag "mirror.gcr.io/${KIND_NODE%%@*}@${KIND_NODE##*@}" "${KIND_NODE%%@*}"; img="${KIND_NODE%%@*}"; log "node image taken from the mirror at the pinned digest"; } || log "node image: mirror failed too"
-  fi
-  kind create cluster --name proof --image "$img" --wait 120s
+  kind create cluster --name proof --image "$KIND_NODE" --wait 120s
   kubectl create namespace "$NS"
   helm install oasgen-provider-crds oci://ghcr.io/krateo-platformops/charts/oasgen-provider-crds --version "$OASGEN_VERSION" -n "$NS" --wait
   helm install oasgen-provider oci://ghcr.io/krateo-platformops/charts/oasgen-provider --version "$OASGEN_VERSION" -n "$NS" --wait --timeout 5m
@@ -99,13 +92,7 @@ ks_install() {
   "$KS_DIR/venv/bin/pip" install -q "keystone==$KS_VERSION" gunicorn pyyaml pymysql
   # MariaDB, as the OpenStack blueprint runs Keystone on (sqlite refuses concurrent writes: "database is locked")
   if ! docker ps -a --format '{{.Names}}' | grep -qx ksdb; then
-    # Docker Hub answers 429 when many runs start together: retry, then fall back to the same image from a public mirror
-    local img n=0
-    for img in mariadb:11 mirror.gcr.io/library/mariadb:11 mariadb:11 mirror.gcr.io/library/mariadb:11 mariadb:11; do
-      n=$((n+1)); log "pulling $img (attempt $n)"
-      if docker pull -q "$img" >/dev/null 2>&1; then break; fi; sleep $((n*15))
-    done
-    docker run -d --name ksdb -e MARIADB_ROOT_PASSWORD=proof -e MARIADB_DATABASE=keystone -p 127.0.0.1:3306:3306 "$img" >/dev/null
+    docker run -d --name ksdb -e MARIADB_ROOT_PASSWORD=proof -e MARIADB_DATABASE=keystone -p 127.0.0.1:3306:3306 mirror.gcr.io/library/mariadb:11@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8 >/dev/null
   fi
   local i; for i in $(seq 1 60); do docker exec ksdb mariadb -uroot -pproof -e 'select 1' >/dev/null 2>&1 && break; sleep 2; done
   rm -rf "$CHART_DIR"; cp -r "$SRC_CHART_DIR" "$CHART_DIR"
