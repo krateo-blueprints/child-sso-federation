@@ -72,6 +72,7 @@ fi
 # ---- cleared (g4)
 if [ $gone = 1 ]; then echo "G4-NOT-WEDGED: the delete completed in $((D1-D0))s before the annotation was touched (this is the 0.4.3 control behaviour)"; wait "$ATTR_PID" || true; cat "$KS_DIR/attr.log"; print_attributed; print_requests; echo "PROOF-RESULT delete[cleared]: NOT-WEDGED"; exit 0; fi
 echo "G4-WEDGED deletionTimestamp=$(kubectl -n $NS get $R -o jsonpath='{.metadata.deletionTimestamp}') finalizers=$(kubectl -n $NS get $R -o json | jq -c '.metadata.finalizers') domains-at-keystone-before=$ND0"
+wedge_dump "$R"
 T_CLR=$(python3 -c 'import time;print(time.time())'); ATTR_SINCE=$T_CLR; C0=$(date +%s)
 POSTC0=$(grep -c 'REQ POST /v3/domains' "$KS_DIR/proxy.log" || true)
 kubectl -n $NS annotate $R krateo.io/external-create-pending-

@@ -239,7 +239,7 @@ jobs:
         run: hack/ci/federation-proof/recreate.sh "$RECREATE_MODE" 2>&1 | tee recreate.log
       - name: result lines
         if: always()
-        run: grep -E '^(PROOF-|G2-|RECREATE|g2-state)' recreate.log || true
+        run: grep -E '^(PROOF-|G2-|RECREATE|g2-state|WEDGE-)' recreate.log || true
   annotate:
     # Measurement, dispatch-only (only_variant=annotate).
     if: ${{ inputs.only_variant == 'annotate' }}
@@ -308,4 +308,4 @@ jobs:
         run: hack/ci/federation-proof/delete.sh "$DELETE_MODE" 2>&1 | tee delete.log
       - name: result lines
         if: always()
-        run: grep -E '^(PROOF-|G-|G3-|G4-|DELETE-)' delete.log || true
+        run: grep -E '^(PROOF-|G-|G3-|G4-|DELETE-|H-|WEDGE-)' delete.log || true

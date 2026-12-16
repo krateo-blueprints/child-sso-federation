@@ -66,6 +66,7 @@ if [ $gone = 1 ]; then echo "G2-DELETE-RESULT completed in $((D1-D0))s"; else
   echo "G2-DELETE-RESULT NOT-COMPLETED after $((D1-D0))s; object: $(kubectl -n $NS get $R -o json | jq -c '{deletionTimestamp:.metadata.deletionTimestamp,finalizers:.metadata.finalizers,annotations:.metadata.annotations}')"
 fi
 sleep 5
+[ $gone = 1 ] || wedge_dump "$R"
 echo "G2-DELETE-LEFT: domain CR present=$([ $gone = 1 ] && echo no || echo yes); domains at Keystone by name: $(get "domains?name=$DOMAIN" | jq '.domains|length')"
 echo "--- Keystone requests the controllers sent since the delete started (attributed)"
 wait "$ATTR_PID" || true; cat "$KS_DIR/attr.log"

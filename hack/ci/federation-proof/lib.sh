@@ -411,3 +411,18 @@ for f in pf:
 print("PREDICTION-HOLDS" if ok else "PREDICTION-FAILS: "+"; ".join(why))
 ' "$KS_DIR/pods.map" "$KS_DIR/calls.log"
 }
+
+# While a delete is wedged: the object's annotations (names and values, none are secrets), conditions and ALL its events,
+# and which code branch they point at: A (the latch: latched-absence-* annotations or an AbsenceLatchedWhileCreatePending
+# event) or B (the create refused by the deletion guard: a Created Warning saying the resource is being deleted).
+wedge_dump() { # <resource, e.g. identitydomains.identity.openstack.krateo.io/federation-domain>
+  local r=$1 name=${1##*/} ann ev
+  ann=$(kubectl -n "$NS" get "$r" -o json | jq -c '.metadata.annotations//{}')
+  echo "WEDGE-ANNOTATIONS $ann"
+  echo "WEDGE-CONDITIONS $(kubectl -n "$NS" get "$r" -o json | jq -c '[(.status.conditions//[])[]|{type,status,reason,message:(.message//""|.[0:240])}]')"
+  ev=$(kubectl -n "$NS" get events --field-selector "involvedObject.name=$name" -o json | jq -r '.items[]|"\(.type)\t\(.reason)\t\(.message)\t(x\(.count//1))"')
+  echo "$ev" | sed 's/^/WEDGE-EVENT /'
+  if echo "$ann" | jq -e 'keys|any(test("latched-absence"))' >/dev/null || echo "$ev" | grep -q "AbsenceLatchedWhileCreatePending"; then echo "WEDGE-BRANCH-A: the latch (latched-absence-* annotation or AbsenceLatchedWhileCreatePending event)"
+  elif echo "$ev" | grep -P '^Warning\tCreated\t' | grep -qi "being deleted\|deletion"; then echo "WEDGE-BRANCH-B: a Created Warning says the create was refused because the resource is being deleted"
+  else echo "WEDGE-BRANCH-UNKNOWN: no latched-absence-* annotation, no AbsenceLatchedWhileCreatePending event, no Created Warning about deletion"; fi
+}
