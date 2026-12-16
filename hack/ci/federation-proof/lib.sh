@@ -85,7 +85,12 @@ EP
 ks_install() {
   mkdir -p "$KS_DIR"
   python3 -m venv "$KS_DIR/venv"
-  "$KS_DIR/venv/bin/pip" install -q "keystone==$KS_VERSION" gunicorn pyyaml
+  "$KS_DIR/venv/bin/pip" install -q "keystone==$KS_VERSION" gunicorn pyyaml pymysql
+  # MariaDB, as the OpenStack blueprint runs Keystone on (sqlite refuses concurrent writes: "database is locked")
+  if ! docker ps -a --format '{{.Names}}' | grep -qx ksdb; then
+    docker run -d --name ksdb -e MARIADB_ROOT_PASSWORD=proof -e MARIADB_DATABASE=keystone -p 127.0.0.1:3306:3306 mariadb:11 >/dev/null
+  fi
+  local i; for i in $(seq 1 60); do docker exec ksdb mariadb -uroot -pproof -e 'select 1' >/dev/null 2>&1 && break; sleep 2; done
   rm -rf "$CHART_DIR"; cp -r "$SRC_CHART_DIR" "$CHART_DIR"
   sed -i "s/CHART_VERSION/0.0.0/g" "$CHART_DIR/Chart.yaml"
 }
@@ -95,7 +100,7 @@ ks_conf() {
 use_stderr = true
 debug = false
 [database]
-connection = sqlite:///$KS_DIR/keystone.db
+connection = mysql+pymysql://root:proof@127.0.0.1:3306/keystone
 [token]
 provider = fernet
 [fernet_tokens]
@@ -139,7 +144,8 @@ PY
 ks_stop() { [ -f "$KS_DIR/gunicorn.pid" ] && kill "$(cat "$KS_DIR/gunicorn.pid")" 2>/dev/null || true; pkill -f 'keystone.server.wsgi' 2>/dev/null || true; sleep 1; }
 ks_wipe() { # <new admin password>: Keystone recreated from nothing, with a new password and new fernet keys
   ks_stop
-  rm -rf "$KS_DIR/keystone.db" "$KS_DIR/fernet-keys" "$KS_DIR/fernet-receipt-keys" "$KS_DIR/credential-keys"
+  docker exec ksdb mariadb -uroot -pproof -e "DROP DATABASE keystone; CREATE DATABASE keystone"
+  rm -rf "$KS_DIR/fernet-keys" "$KS_DIR/fernet-receipt-keys" "$KS_DIR/credential-keys"
   ks_init "$1"; ks_start
 }
 ks_token() { # <admin password>
