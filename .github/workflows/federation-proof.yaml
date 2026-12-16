@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       only_variant:
-        description: "Run only one case: before, after, control (ambiguous create, with caller attribution), group, group / group-after (decoy group planted before / after the declared-domain group), recovery (manual recovery), recreate-domain / recreate-set (delete and re-apply measurement), annotate (remove external-create-pending), delete-healthy / delete-disable-via-cr / delete-cleared (delete measurements), rdc-1298 (the default cases and delete-cleared against a rest-dynamic-controller built from rdc_ref); empty runs the default set"
+        description: "Run only one case: before, after, control (ambiguous create, with caller attribution), group, group / group-after (decoy group planted before / after the declared-domain group), recovery (manual recovery), recreate-domain / recreate-set (delete and re-apply measurement), annotate (remove external-create-pending), delete-healthy / delete-disable-via-cr / delete-cleared (delete measurements), rdc-1298 (the default cases and delete-cleared) or rdc-1298-group (group, group-after) against a rest-dynamic-controller built from rdc_ref; empty runs the default set"
         required: false
         default: ""
       rdc_ref:
@@ -100,7 +100,7 @@ jobs:
         if: always()
         run: grep -E '^PROOF-' upgrade.log || true
   ambiguous:
-    if: ${{ !startsWith(inputs.only_variant, 'group') && inputs.only_variant != 'recovery' && !startsWith(inputs.only_variant, 'recreate') && inputs.only_variant != 'annotate' && !startsWith(inputs.only_variant, 'delete-') && inputs.only_variant != 'rdc-1298' }}
+    if: ${{ !startsWith(inputs.only_variant, 'group') && inputs.only_variant != 'recovery' && !startsWith(inputs.only_variant, 'recreate') && inputs.only_variant != 'annotate' && !startsWith(inputs.only_variant, 'delete-') && !startsWith(inputs.only_variant, 'rdc-1298') }}
     name: ambiguous create recovers (${{ matrix.variant }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -318,7 +318,7 @@ jobs:
   rdc-build:
     # Dispatch-only (only_variant=rdc-1298). Builds go/rest-dynamic-controller/Dockerfile at rdc_ref UNMODIFIED, no build-arg override of
     # the base, and saves the image for the proof jobs. Nothing is pushed anywhere.
-    if: ${{ inputs.only_variant == 'rdc-1298' }}
+    if: ${{ startsWith(inputs.only_variant, 'rdc-1298') }}
     name: build rest-dynamic-controller from the oasgen-provider PR
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -352,7 +352,7 @@ jobs:
           path: ${{ runner.temp }}/rdc.tar
           retention-days: 1
   rdc-proof:
-    if: ${{ inputs.only_variant == 'rdc-1298' }}
+    if: ${{ startsWith(inputs.only_variant, 'rdc-1298') }}
     needs: rdc-build
     name: against the PR's rest-dynamic-controller (${{ matrix.case }})
     runs-on: ubuntu-latest
@@ -364,7 +364,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [fresh, upgrade, before, after, control, delete-cleared]
+        case: ${{ fromJSON(inputs.only_variant == 'rdc-1298-group' && '["group","group-after"]' || '["fresh","upgrade","before","after","control","delete-cleared"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -399,8 +399,10 @@ jobs:
             fresh) hack/ci/federation-proof/fresh.sh ;;
             upgrade) hack/ci/federation-proof/upgrade.sh ;;
             delete-cleared) hack/ci/federation-proof/delete.sh cleared ;;
+            group) GROUP_ARM=before hack/ci/federation-proof/group.sh ;;
+            group-after) GROUP_ARM=after hack/ci/federation-proof/group.sh ;;
             *) hack/ci/federation-proof/ambiguous.sh "${{ matrix.case }}" ;;
           esac 2>&1 | tee rdc-proof.log
       - name: result lines
         if: always()
-        run: grep -aE '^(PROOF-|f-state|ATTR|PREDICTION|LATCH|RDC-|G-|G4-|H-|WEDGE-|DELETE-)' rdc-proof.log || true
+        run: grep -aE '^(PROOF-|f-state|g-state|ATTR|PREDICTION|LATCH|RDC-|G-|G4-|H-|WEDGE-|DELETE-|GROUP-|WIRE-|SAVED)' rdc-proof.log || true
