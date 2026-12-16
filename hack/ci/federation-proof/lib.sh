@@ -126,7 +126,7 @@ ks_start() {
   echo $! > "$KS_DIR/gunicorn.pid"
   log "gunicorn started pid $(cat "$KS_DIR/gunicorn.pid")"
   local i
-  for i in $(seq 1 60); do curl -fsS "http://127.0.0.1:5000/v3" >/dev/null 2>&1 && return 0; sleep 1; done
+  for i in $(seq 1 30); do curl -fsS --max-time 5 "http://127.0.0.1:5000/v3" >/dev/null 2>&1 && return 0; sleep 1; done
   echo "keystone did not answer; gunicorn log:" >&2; tail -60 "$KS_DIR/gunicorn.log" >&2; return 1
 }
 ks_stop() { [ -f "$KS_DIR/gunicorn.pid" ] && kill "$(cat "$KS_DIR/gunicorn.pid")" 2>/dev/null || true; pkill -f 'keystone.server.wsgi' 2>/dev/null || true; sleep 1; }
@@ -136,7 +136,7 @@ ks_wipe() { # <new admin password>: Keystone recreated from nothing, with a new 
   ks_init "$1"; ks_start
 }
 ks_token() { # <admin password>
-  curl -fsS -D - -o /dev/null -X POST "$KS_LOCAL/auth/tokens" -H 'Content-Type: application/json' \
+  curl -fsS --max-time 20 -D - -o /dev/null -X POST "$KS_LOCAL/auth/tokens" -H 'Content-Type: application/json' \
     -d '{"auth":{"identity":{"methods":["password"],"password":{"user":{"name":"admin","domain":{"id":"default"},"password":"'"$1"'"}}},"scope":{"project":{"name":"admin","domain":{"id":"default"}}}}}' \
     | tr -d '\r' | awk 'tolower($1)=="x-subject-token:"{print $2}'
 }
@@ -199,7 +199,7 @@ ks_snapshot() { # <admin password> <domain> <project> <issuer>
   local pw=$1 domain=$2 project=$3 issuer=$4 tok did pid idp map proto
   tok=$(ks_token "$pw") || return 1
   [ -n "$tok" ] || return 1
-  g() { curl -fsS -H "X-Auth-Token: $tok" "$KS_LOCAL$1"; }
+  g() { curl -fsS --max-time 20 -H "X-Auth-Token: $tok" "$KS_LOCAL$1"; }
   did=$(g "/domains?name=$domain" | jq -r '.domains[0].id // empty'); [ -n "$did" ] || return 1
   pid=$(g "/projects?name=$project&domain_id=$did" | jq -r '.projects[0].id // empty'); [ -n "$pid" ] || return 1
   idp=$(g "/OS-FEDERATION/identity_providers/keycloak"); [ "$(echo "$idp" | jq -r '.identity_provider.domain_id')" = "$did" ] || return 1
