@@ -1,0 +1,22 @@
+name: hub-images
+# Docker Hub's anonymous pull limit answers 429 on shared runner IPs, and a kind node has its own containerd, so no
+# daemon setting covers it: every Docker Hub image is written with the public mirror host (mirror.gcr.io, same digests
+# as Docker Hub) and this job refuses a new bare Docker Hub reference. The script is copied verbatim from
+# krateo-platformops/showback (.github/scripts/check-hub-images.py).
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  hub-images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: No Docker Hub reference in CI
+        run: |
+          python3 .github/scripts/check-hub-images.py --self-test
+          python3 .github/scripts/check-hub-images.py

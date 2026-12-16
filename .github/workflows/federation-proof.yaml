@@ -1,0 +1,408 @@
+name: federation-proof
+# Runs the real Keystone (pip), the published oasgen-provider and keystone KOG charts, and this chart's own
+# job 10, on kind. See hack/ci/federation-proof/lib.sh for what is real and what is replaced.
+on:
+  pull_request:
+    paths:
+      - "helm/child-sso-federation/**"
+      - "hack/ci/federation-proof/**"
+      - ".github/workflows/federation-proof.yaml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      only_variant:
+        description: "Run only one case: before, after, control (ambiguous create, with caller attribution), group, group / group-after (decoy group planted before / after the declared-domain group), recovery (manual recovery), recreate-domain / recreate-set (delete and re-apply measurement), annotate (remove external-create-pending), delete-healthy / delete-disable-via-cr / delete-cleared (delete measurements), rdc-1298 (the default cases and delete-cleared) or rdc-1298-group (group, group-after) against a rest-dynamic-controller built from rdc_ref; empty runs the default set"
+        required: false
+        default: ""
+      rdc_ref:
+        description: "Full 40-character commit SHA of krateo-platformops/oasgen-provider (PR head) whose rest-dynamic-controller is built in the job and loaded into the cluster; only for only_variant=rdc-1298"
+        required: false
+        default: ""
+      recovery_steps:
+        description: "RECOVERY_STEPS for only_variant=recovery: path of a script in the repository (default hack/ci/federation-proof/recovery-steps.sh, empty on purpose)"
+        required: false
+        default: ""
+      kog_ref:
+        description: >-
+          Full 40-character commit SHA of krateo-blueprints/openstack-keystone-operator-kog. When set, the proof
+          installs the chart packaged from that source inside the job instead of the published version. Empty
+          (the default, and every pull_request run) uses the published version pinned in values.yaml.
+        required: false
+        default: ""
+permissions:
+  contents: read
+jobs:
+  fresh:
+    if: inputs.only_variant == ''
+    name: declared before Keystone exists; Keystone recreated
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: validate kog_ref
+        if: env.KOG_REF != ''
+        run: |
+          [[ "$KOG_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kog_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - name: checkout the keystone KOG at kog_ref
+        if: env.KOG_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/openstack-keystone-operator-kog
+          ref: ${{ inputs.kog_ref }}
+          path: kog-src
+      - name: package the KOG chart from source
+        if: env.KOG_REF != ''
+        shell: bash
+        run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
+      - name: proof (a, b, negative controls)
+        shell: bash
+        run: hack/ci/federation-proof/fresh.sh 2>&1 | tee fresh.log
+      - name: result lines
+        if: always()
+        run: grep -E '^PROOF-' fresh.log || true
+  upgrade:
+    if: inputs.only_variant == ''
+    name: upgrade from the released chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: validate kog_ref
+        if: env.KOG_REF != ''
+        run: |
+          [[ "$KOG_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kog_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - name: checkout the keystone KOG at kog_ref
+        if: env.KOG_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/openstack-keystone-operator-kog
+          ref: ${{ inputs.kog_ref }}
+          path: kog-src
+      - name: package the KOG chart from source
+        if: env.KOG_REF != ''
+        shell: bash
+        run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
+      - name: proof (c, negative controls)
+        shell: bash
+        run: hack/ci/federation-proof/upgrade.sh 2>&1 | tee upgrade.log
+      - name: result lines
+        if: always()
+        run: grep -E '^PROOF-' upgrade.log || true
+  ambiguous:
+    if: ${{ !startsWith(inputs.only_variant, 'group') && inputs.only_variant != 'recovery' && !startsWith(inputs.only_variant, 'recreate') && inputs.only_variant != 'annotate' && !startsWith(inputs.only_variant, 'delete-') && !startsWith(inputs.only_variant, 'rdc-1298') }}
+    name: ambiguous create recovers (${{ matrix.variant }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
+      ATTRIBUTE: ${{ inputs.only_variant != '' && '1' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(inputs.only_variant != '' && format('["{0}"]', inputs.only_variant) || '["before","after","control"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: validate kog_ref
+        if: env.KOG_REF != ''
+        run: |
+          [[ "$KOG_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kog_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - name: checkout the keystone KOG at kog_ref
+        if: env.KOG_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/openstack-keystone-operator-kog
+          ref: ${{ inputs.kog_ref }}
+          path: kog-src
+      - name: package the KOG chart from source
+        if: env.KOG_REF != ''
+        shell: bash
+        run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
+      - name: proof (f)
+        shell: bash
+        run: hack/ci/federation-proof/ambiguous.sh ${{ matrix.variant }} 2>&1 | tee ambiguous.log
+      - name: result lines
+        if: always()
+        run: grep -E '^(PROOF-|f-state|ATTR|PREDICTION|LATCH)' ambiguous.log || true
+  group:
+    # Dispatch-only (only_variant=group or group-after); NOT part of the default set. It documents a known released
+    # defect: rest-dynamic-controller's findby drops the domain filter (oasgen-provider #1296), so an IdentityGroup
+    # adopts a same-named group of another domain. A check that is red by design on every PR run hides real
+    # failures. It rejoins the default set once a KOG built on the fixed controller ships.
+    if: ${{ startsWith(inputs.only_variant, 'group') }}
+    name: group control (declared domain only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
+      GROUP_ARM: ${{ inputs.only_variant == 'group-after' && 'after' || 'before' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: validate kog_ref
+        if: env.KOG_REF != ''
+        run: |
+          [[ "$KOG_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kog_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - name: checkout the keystone KOG at kog_ref
+        if: env.KOG_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/openstack-keystone-operator-kog
+          ref: ${{ inputs.kog_ref }}
+          path: kog-src
+      - name: package the KOG chart from source
+        if: env.KOG_REF != ''
+        shell: bash
+        run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
+      - name: proof (group control)
+        shell: bash
+        run: hack/ci/federation-proof/group.sh 2>&1 | tee group.log
+      - name: result lines
+        if: always()
+        run: grep -E '^(PROOF-|g-state|ATTR|GROUP-|WIRE-|SAVED)' group.log || true
+  recovery:
+    if: inputs.only_variant == 'recovery'
+    name: recovery after a 5xx before the create (g)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
+      RECOVERY_STEPS: ${{ inputs.recovery_steps }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: validate kog_ref
+        if: env.KOG_REF != ''
+        run: |
+          [[ "$KOG_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kog_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - name: checkout the keystone KOG at kog_ref
+        if: env.KOG_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/openstack-keystone-operator-kog
+          ref: ${{ inputs.kog_ref }}
+          path: kog-src
+      - name: package the KOG chart from source
+        if: env.KOG_REF != ''
+        shell: bash
+        run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
+      - name: proof (group control)
+        shell: bash
+        run: hack/ci/federation-proof/recovery.sh 2>&1 | tee recovery.log
+      - name: result lines
+        if: always()
+        run: grep -E '^(PROOF-|g-state|LATCH|RECOVERY|NOTHING|STATUS)' recovery.log || true
+  recreate:
+    # Measurement, dispatch-only (only_variant=recreate-domain or recreate-set).
+    if: ${{ startsWith(inputs.only_variant, 'recreate') }}
+    name: delete and re-apply after a 5xx before the create (g2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
+      RECREATE_MODE: ${{ inputs.only_variant == 'recreate-set' && 'set' || 'domain' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: validate kog_ref
+        if: env.KOG_REF != ''
+        run: |
+          [[ "$KOG_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kog_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - name: checkout the keystone KOG at kog_ref
+        if: env.KOG_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/openstack-keystone-operator-kog
+          ref: ${{ inputs.kog_ref }}
+          path: kog-src
+      - name: package the KOG chart from source
+        if: env.KOG_REF != ''
+        shell: bash
+        run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
+      - name: proof (group control)
+        shell: bash
+        run: hack/ci/federation-proof/recreate.sh "$RECREATE_MODE" 2>&1 | tee recreate.log
+      - name: result lines
+        if: always()
+        run: grep -E '^(PROOF-|G2-|RECREATE|g2-state|WEDGE-)' recreate.log || true
+  annotate:
+    # Measurement, dispatch-only (only_variant=annotate).
+    if: ${{ inputs.only_variant == 'annotate' }}
+    name: remove external-create-pending after a 5xx before the create (h)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: validate kog_ref
+        if: env.KOG_REF != ''
+        run: |
+          [[ "$KOG_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kog_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - name: checkout the keystone KOG at kog_ref
+        if: env.KOG_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/openstack-keystone-operator-kog
+          ref: ${{ inputs.kog_ref }}
+          path: kog-src
+      - name: package the KOG chart from source
+        if: env.KOG_REF != ''
+        shell: bash
+        run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
+      - name: proof (group control)
+        shell: bash
+        run: hack/ci/federation-proof/annotate.sh 2>&1 | tee annotate.log
+      - name: result lines
+        if: always()
+        run: grep -E '^(PROOF-|H-|h-state)' annotate.log || true
+  delete:
+    # Measurement, dispatch-only (only_variant=delete-healthy, delete-disable-via-cr or delete-cleared).
+    if: ${{ startsWith(inputs.only_variant, 'delete-') }}
+    name: delete an IdentityDomain, healthy (g3) or wedged then cleared (g4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
+      DELETE_MODE: ${{ inputs.only_variant == 'delete-cleared' && 'cleared' || (inputs.only_variant == 'delete-disable-via-cr' && 'disable-via-cr' || 'healthy') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: validate kog_ref
+        if: env.KOG_REF != ''
+        run: |
+          [[ "$KOG_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kog_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - name: checkout the keystone KOG at kog_ref
+        if: env.KOG_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/openstack-keystone-operator-kog
+          ref: ${{ inputs.kog_ref }}
+          path: kog-src
+      - name: package the KOG chart from source
+        if: env.KOG_REF != ''
+        shell: bash
+        run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
+      - name: proof (group control)
+        shell: bash
+        run: hack/ci/federation-proof/delete.sh "$DELETE_MODE" 2>&1 | tee delete.log
+      - name: result lines
+        if: always()
+        run: grep -E '^(PROOF-|G-|G3-|G4-|DELETE-|H-|WEDGE-)' delete.log || true
+  rdc-build:
+    # Dispatch-only (only_variant=rdc-1298). Builds go/rest-dynamic-controller/Dockerfile at rdc_ref UNMODIFIED, no build-arg override of
+    # the base, and saves the image for the proof jobs. Nothing is pushed anywhere.
+    if: ${{ startsWith(inputs.only_variant, 'rdc-1298') }}
+    name: build rest-dynamic-controller from the oasgen-provider PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RDC_REF: ${{ inputs.rdc_ref }}
+    steps:
+      - name: validate rdc_ref
+        run: |
+          [[ "$RDC_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::rdc_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          repository: krateo-platformops/oasgen-provider
+          ref: ${{ inputs.rdc_ref }}
+          path: ogp-src
+      - name: the Dockerfile's bases come from the mirror, pinned by digest
+        working-directory: ogp-src/go/rest-dynamic-controller
+        run: |
+          grep -nE '^(ARG BUILDER_IMAGE|FROM)' Dockerfile
+          grep -qE '^ARG BUILDER_IMAGE=mirror\.gcr\.io/.*@sha256:[0-9a-f]{64}' Dockerfile || { echo "::error::builder base is not mirror.gcr.io@digest"; exit 1; }
+          ! grep -E '^FROM' Dockerfile | grep -vE '\$\{BUILDER_IMAGE\}|gcr\.io/distroless/' || { echo "::error::an unexpected FROM base"; exit 1; }
+      - name: build (unmodified Dockerfile)
+        working-directory: ogp-src/go/rest-dynamic-controller
+        run: |
+          ref="kind.local/krateo-platformops/rest-dynamic-controller:pr1298-${RDC_REF:0:8}"
+          docker build --build-arg BUILD_VERSION="pr1298-${RDC_REF:0:8}" -t "$ref" -f Dockerfile .
+          echo "PROOF-RDC built $ref image-id=$(docker image inspect --format '{{.Id}}' "$ref") build-sha=$RDC_REF"
+          docker save "$ref" -o "$RUNNER_TEMP/rdc.tar"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rdc-image
+          path: ${{ runner.temp }}/rdc.tar
+          retention-days: 1
+  rdc-proof:
+    if: ${{ startsWith(inputs.only_variant, 'rdc-1298') }}
+    needs: rdc-build
+    name: against the PR's rest-dynamic-controller (${{ matrix.case }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
+      ATTRIBUTE: "1"
+      RDC_BUILD_SHA: ${{ inputs.rdc_ref }}
+    strategy:
+      fail-fast: false
+      matrix:
+        case: ${{ fromJSON(inputs.only_variant == 'rdc-1298-group' && '["group","group-after"]' || '["fresh","upgrade","before","after","control","delete-cleared"]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: rdc-image
+          path: ${{ runner.temp }}
+      - name: validate kog_ref
+        if: env.KOG_REF != ''
+        run: |
+          [[ "$KOG_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kog_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - name: checkout the keystone KOG at kog_ref
+        if: env.KOG_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/openstack-keystone-operator-kog
+          ref: ${{ inputs.kog_ref }}
+          path: kog-src
+      - name: package the KOG chart from source
+        if: env.KOG_REF != ''
+        shell: bash
+        run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
+      - name: proof
+        shell: bash
+        run: |
+          export RDC_IMAGE_TAR="$RUNNER_TEMP/rdc.tar" RDC_IMAGE_REF="kind.local/krateo-platformops/rest-dynamic-controller:pr1298-${RDC_BUILD_SHA:0:8}"
+          case "${{ matrix.case }}" in
+            fresh) hack/ci/federation-proof/fresh.sh ;;
+            upgrade) hack/ci/federation-proof/upgrade.sh ;;
+            delete-cleared) hack/ci/federation-proof/delete.sh cleared ;;
+            group) GROUP_ARM=before hack/ci/federation-proof/group.sh ;;
+            group-after) GROUP_ARM=after hack/ci/federation-proof/group.sh ;;
+            *) hack/ci/federation-proof/ambiguous.sh "${{ matrix.case }}" ;;
+          esac 2>&1 | tee rdc-proof.log
+      - name: result lines
+        if: always()
+        run: grep -aE '^(PROOF-|f-state|g-state|ATTR|PREDICTION|LATCH|RDC-|G-|G4-|H-|WEDGE-|DELETE-|GROUP-|WIRE-|SAVED)' rdc-proof.log || true
