@@ -47,7 +47,16 @@ cluster_up() {
   kind create cluster --name proof --image "$KIND_NODE" --wait 120s
   kubectl create namespace "$NS"
   helm install oasgen-provider-crds oci://ghcr.io/krateo-platformops/charts/oasgen-provider-crds --version "$OASGEN_VERSION" -n "$NS" --wait
-  helm install oasgen-provider oci://ghcr.io/krateo-platformops/charts/oasgen-provider --version "$OASGEN_VERSION" -n "$NS" --wait --timeout 5m
+  local rdc_set=()
+  if [ -n "${RDC_IMAGE_REF:-}" ]; then
+    # The rest-dynamic-controller under test is built from source and loaded into the cluster, no registry push. Its image is
+    # set on the oasgen-provider chart; an empty tag would silently follow appVersion, i.e. the RELEASED controller, so all
+    # three keys are set explicitly.
+    docker load -i "$RDC_IMAGE_TAR" >/dev/null
+    kind load docker-image "$RDC_IMAGE_REF" --name proof
+    rdc_set=(--set "rdc.image.registry=${RDC_IMAGE_REF%%/*}" --set "rdc.image.repository=$(r=${RDC_IMAGE_REF#*/}; echo "${r%:*}")" --set "rdc.image.tag=${RDC_IMAGE_REF##*:}" --set rdc.image.pullPolicy=IfNotPresent)
+  fi
+  helm install oasgen-provider oci://ghcr.io/krateo-platformops/charts/oasgen-provider --version "$OASGEN_VERSION" -n "$NS" --wait --timeout 5m "${rdc_set[@]}"
   # The Composition kinds job 10 applies. core-provider is not part of this proof: it is replaced by
   # permissive CRDs, and the keystone KOG is helm-installed below with the values its CR carries.
   for spec in "keycloaks Keycloak" "keycloakconfigkogs KeycloakConfigKog" "openstackkeystoneoperatorkogs OpenstackKeystoneOperatorKog"; do
@@ -202,10 +211,27 @@ kog_apply() { # <published chart version> <CR name>; KOG_CHART_TGZ (set by kog-f
   helm get values "$KOG_RELEASE" -n "$NS" -a -o json | jq -e '.restdefinitions.domain.enabled==true and .restdefinitions.project.enabled==true' >/dev/null \
     && pass "restdefinitions.domain.enabled and .project.enabled are true in the installed release" \
     || { fail "domain/project RestDefinitions are not enabled in the installed release"; return 1; }
+  rdc_assert
 }
 # Print and assert the versions of the controllers that run the KOG's RestDefinitions.
 # oasgen-provider >= 0.58.0 (the KOG's floor); rest-dynamic-controller >= 0.25.0 (item normalisation before matching).
+# With RDC_IMAGE_REF set (rdc-1298 arm): every generated rest-dynamic-controller Deployment must run the image built from the PR,
+# before any other assertion. A stale Deployment would read as "the fix did not work".
+rdc_assert() {
+  [ -n "${RDC_IMAGE_REF:-}" ] || return 0
+  local end=$(( $(date +%s) + 240 )) imgs bad
+  until imgs=$(kubectl -n "$NS" get deploy -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.template.spec.containers[*].image}{"\n"}{end}' | grep -i 'rest-dynamic-controller\|rdc' || true); [ -n "$imgs" ]; do
+    [ "$(date +%s)" -lt "$end" ] || { echo "RDC-STALE: no generated rest-dynamic-controller Deployment found"; return 1; }; sleep 5
+  done
+  echo "PROOF-RDC deployments: $(echo "$imgs" | tr '\n' ';')"
+  bad=$(echo "$imgs" | awk -v r="$RDC_IMAGE_REF" '$2!=r')
+  if [ -n "$bad" ]; then echo "RDC-STALE: Deployment(s) not running $RDC_IMAGE_REF: $bad"; fail "RDC-STALE"; return 1; fi
+  echo "PROOF-RDC every generated controller Deployment runs $RDC_IMAGE_REF image-id=$(docker image inspect --format '{{.Id}}' "$RDC_IMAGE_REF" 2>/dev/null) build-sha=${RDC_BUILD_SHA:-unknown} oasgen-provider-pr=1298 upstream-note=\"the RDC Dockerfile keeps its own go-mod-download retry loop (3 attempts); left as is\""
+  pass "all generated rest-dynamic-controller Deployments run the PR build"
+}
 assert_versions() {
+  rdc_assert || return 1
+  if [ -n "${RDC_IMAGE_REF:-}" ]; then echo "PROOF-VERSIONS oasgen-provider chart $OASGEN_VERSION, rest-dynamic-controller built from oasgen-provider PR 1298 @ ${RDC_BUILD_SHA:-?} (tag ${RDC_IMAGE_REF##*:})"; return 0; fi
   local end=$(( $(date +%s) + 180 )) tag
   until tag=$(kubectl -n "$NS" get deploy -o jsonpath='{range .items[*]}{.spec.template.spec.containers[*].image}{"\n"}{end}' | grep rest-dynamic-controller | head -1 | sed 's/.*://'); [ -n "$tag" ]; do
     [ "$(date +%s)" -lt "$end" ] || { fail "no rest-dynamic-controller Deployment found"; return 1; }; sleep 5

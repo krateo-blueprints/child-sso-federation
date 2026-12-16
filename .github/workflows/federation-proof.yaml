@@ -12,7 +12,11 @@ on:
   workflow_dispatch:
     inputs:
       only_variant:
-        description: "Run only one case: before, after, control (ambiguous create, with caller attribution), group, group / group-after (decoy group planted before / after the declared-domain group), recovery (manual recovery), recreate-domain / recreate-set (delete and re-apply measurement), annotate (remove external-create-pending), delete-healthy / delete-disable-via-cr / delete-cleared (delete measurements); empty runs the default set"
+        description: "Run only one case: before, after, control (ambiguous create, with caller attribution), group, group / group-after (decoy group planted before / after the declared-domain group), recovery (manual recovery), recreate-domain / recreate-set (delete and re-apply measurement), annotate (remove external-create-pending), delete-healthy / delete-disable-via-cr / delete-cleared (delete measurements), rdc-1298 (the default cases and delete-cleared against a rest-dynamic-controller built from rdc_ref); empty runs the default set"
+        required: false
+        default: ""
+      rdc_ref:
+        description: "Full 40-character commit SHA of krateo-platformops/oasgen-provider (PR head) whose rest-dynamic-controller is built in the job and loaded into the cluster; only for only_variant=rdc-1298"
         required: false
         default: ""
       recovery_steps:
@@ -96,7 +100,7 @@ jobs:
         if: always()
         run: grep -E '^PROOF-' upgrade.log || true
   ambiguous:
-    if: ${{ !startsWith(inputs.only_variant, 'group') && inputs.only_variant != 'recovery' && !startsWith(inputs.only_variant, 'recreate') && inputs.only_variant != 'annotate' && !startsWith(inputs.only_variant, 'delete-') }}
+    if: ${{ !startsWith(inputs.only_variant, 'group') && inputs.only_variant != 'recovery' && !startsWith(inputs.only_variant, 'recreate') && inputs.only_variant != 'annotate' && !startsWith(inputs.only_variant, 'delete-') && inputs.only_variant != 'rdc-1298' }}
     name: ambiguous create recovers (${{ matrix.variant }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -311,3 +315,92 @@ jobs:
       - name: result lines
         if: always()
         run: grep -E '^(PROOF-|G-|G3-|G4-|DELETE-|H-|WEDGE-)' delete.log || true
+  rdc-build:
+    # Dispatch-only (only_variant=rdc-1298). Builds go/rest-dynamic-controller/Dockerfile at rdc_ref UNMODIFIED, no build-arg override of
+    # the base, and saves the image for the proof jobs. Nothing is pushed anywhere.
+    if: ${{ inputs.only_variant == 'rdc-1298' }}
+    name: build rest-dynamic-controller from the oasgen-provider PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RDC_REF: ${{ inputs.rdc_ref }}
+    steps:
+      - name: validate rdc_ref
+        run: |
+          [[ "$RDC_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::rdc_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          repository: krateo-platformops/oasgen-provider
+          ref: ${{ inputs.rdc_ref }}
+          path: ogp-src
+      - name: the Dockerfile's bases come from the mirror, pinned by digest
+        working-directory: ogp-src/go/rest-dynamic-controller
+        run: |
+          grep -nE '^(ARG BUILDER_IMAGE|FROM)' Dockerfile
+          grep -qE '^ARG BUILDER_IMAGE=mirror\.gcr\.io/.*@sha256:[0-9a-f]{64}' Dockerfile || { echo "::error::builder base is not mirror.gcr.io@digest"; exit 1; }
+          ! grep -E '^FROM' Dockerfile | grep -vE '\$\{BUILDER_IMAGE\}|gcr\.io/distroless/' || { echo "::error::an unexpected FROM base"; exit 1; }
+      - name: build (unmodified Dockerfile)
+        working-directory: ogp-src/go/rest-dynamic-controller
+        run: |
+          ref="kind.local/krateo-platformops/rest-dynamic-controller:pr1298-${RDC_REF:0:8}"
+          docker build --build-arg BUILD_VERSION="pr1298-${RDC_REF:0:8}" -t "$ref" -f Dockerfile .
+          echo "PROOF-RDC built $ref image-id=$(docker image inspect --format '{{.Id}}' "$ref") build-sha=$RDC_REF"
+          docker save "$ref" -o "$RUNNER_TEMP/rdc.tar"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rdc-image
+          path: ${{ runner.temp }}/rdc.tar
+          retention-days: 1
+  rdc-proof:
+    if: ${{ inputs.only_variant == 'rdc-1298' }}
+    needs: rdc-build
+    name: against the PR's rest-dynamic-controller (${{ matrix.case }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
+      ATTRIBUTE: "1"
+      RDC_BUILD_SHA: ${{ inputs.rdc_ref }}
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [fresh, upgrade, before, after, control, delete-cleared]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: rdc-image
+          path: ${{ runner.temp }}
+      - name: validate kog_ref
+        if: env.KOG_REF != ''
+        run: |
+          [[ "$KOG_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kog_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - name: checkout the keystone KOG at kog_ref
+        if: env.KOG_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/openstack-keystone-operator-kog
+          ref: ${{ inputs.kog_ref }}
+          path: kog-src
+      - name: package the KOG chart from source
+        if: env.KOG_REF != ''
+        shell: bash
+        run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
+      - name: proof
+        shell: bash
+        run: |
+          export RDC_IMAGE_TAR="$RUNNER_TEMP/rdc.tar" RDC_IMAGE_REF="kind.local/krateo-platformops/rest-dynamic-controller:pr1298-${RDC_BUILD_SHA:0:8}"
+          case "${{ matrix.case }}" in
+            fresh) hack/ci/federation-proof/fresh.sh ;;
+            upgrade) hack/ci/federation-proof/upgrade.sh ;;
+            delete-cleared) hack/ci/federation-proof/delete.sh cleared ;;
+            *) hack/ci/federation-proof/ambiguous.sh "${{ matrix.case }}" ;;
+          esac 2>&1 | tee rdc-proof.log
+      - name: result lines
+        if: always()
+        run: grep -aE '^(PROOF-|f-state|ATTR|PREDICTION|LATCH|RDC-|G-|G4-|H-|WEDGE-|DELETE-)' rdc-proof.log || true
