@@ -152,14 +152,14 @@ render() { # <chart ref> <template> [helm args]
 }
 # A rendered Job without its wait-loop initContainer (the gate polls for the Deployments of a real child).
 apply_job_no_wait() { # stdin: rendered yaml
-  python3 - <<'PY' | kubectl apply -f -
+  python3 -c '
 import sys, yaml
 docs = [d for d in yaml.safe_load_all(sys.stdin) if d]
 for d in docs:
     if d.get("kind") == "Job":
         d["spec"]["template"]["spec"].pop("initContainers", None)
 print(yaml.safe_dump_all(docs))
-PY
+' | kubectl apply -f -
 }
 kog_version() { python3 -c "import yaml,sys; print(yaml.safe_load(open('$SRC_CHART_DIR/values.yaml'))['charts']['keystoneKog']['version'])"; }
 # helm install/upgrade of the keystone KOG with the values its Composition CR carries (core-provider's job).
