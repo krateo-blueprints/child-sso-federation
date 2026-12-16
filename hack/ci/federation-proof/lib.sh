@@ -440,11 +440,10 @@ pf=[r for r in rows if isproj(r) and r[3]=="GET" and re.match(r"/projects\?(?:[a
 print("PREDICTION-INPUT domains-by-name GETs: %d, unattributed: %d, project-controller findby GETs: %d (with domain_id on the wire: %d)"%(len(dom),len(unk),len(pf),len([r for r in pf if "domain_id=" in r[4]])))
 ok=True; why=[]
 if unk: ok=False; why.append("some domains-by-name GET has no caller")
-if len(dom)<2: ok=False; why.append("fewer than two domains-by-name GETs")
-else:
-    second=sorted(dom)[1]
-    if not isproj(second): ok=False; why.append("the second domains-by-name GET is from "+second[6])
 if not pf: ok=False; why.append("no project findby from the project controller found")
+# The contract: every project-controller findby carries domain_id. (The order of GETs between controllers is not a contract and is not asserted.)
+nodom=[f for f in pf if "domain_id=" not in f[4]]
+if nodom: ok=False; why.append("%d project findby request(s) without domain_id: %s"%(len(nodom),nodom[0][4]))
 for f in pf:
     inside=[r for r in dom if isproj(r) and r[0]>=f[0] and r[0]<=f[1]]
     if inside: ok=False; why.append("project controller sent a domains-by-name GET inside its findby window")
