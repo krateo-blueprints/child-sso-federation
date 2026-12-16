@@ -73,10 +73,10 @@ jobs:
   openstack-cr-schema:
     runs-on: ubuntu-latest
     env:
-      OPENSTACK_BLUEPRINT_REF: ef9350b3b0100036f9e076ba5ca522fc4a588623
+      OPENSTACK_BLUEPRINT_REF: b0405083d70c689aab85ac85ca3bdafb9d18bd0b
       OPENSTACK_API_VERSION: composition.krateo.io/v0-3-76
       # The published umbrella chart the render guards run against; move with OPENSTACK_BLUEPRINT_REF.
-      OPENSTACK_CHART_VERSION: 0.3.76-main.gef9350b
+      OPENSTACK_CHART_VERSION: 0.3.76
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
