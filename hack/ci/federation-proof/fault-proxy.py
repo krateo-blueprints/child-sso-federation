@@ -47,7 +47,7 @@ class H(BaseHTTPRequestHandler):
 
     def _log_req(self, status):
         # one line per call to the objects under test, so a run can show the exact lookup URLs the controller sent
-        if self.path.startswith(("/v3/domains", "/v3/projects")):
+        if self.path.startswith(("/v3/domains", "/v3/projects", "/v3/groups")):
             print("REQ %s %s -> %s (%.1fs)" % (self.command, self.path, status, time.time() - self._t0), flush=True)
 
     def handle_any(self):

@@ -362,7 +362,7 @@ EOP
 print_attributed() {
   kubectl -n "$NS" get pods -o wide 2>&1 | sed 's/^/PROOF-PODS /'
   kubectl get pods -A -o json | jq -r '.items[]|select(.status.podIP)|"\(.status.podIP) \(.metadata.namespace)/\(.metadata.name) labels=\([.metadata.labels//{}|to_entries[]|"\(.key)=\(.value)"]|join(","))"' > "$KS_DIR/pods.map"
-  kubectl -n "$NS" logs attr-logger 2>/dev/null | grep '^CALL ' | grep -E ' /(domains|projects)' | while read -r _ ip m path arrow st; do
+  kubectl -n "$NS" logs attr-logger 2>/dev/null | grep '^CALL ' | grep -E " /(${ATTR_PATHS:-domains|projects})" | while read -r _ ip m path arrow st; do
     who=$(awk -v ip="$ip" '$1==ip{ $1=""; print substr($0,2); exit}' "$KS_DIR/pods.map")
     echo "PROOF-REQ-ATTR ${who:-caller=unknown($ip)} $m /v3$path -> $st"
   done

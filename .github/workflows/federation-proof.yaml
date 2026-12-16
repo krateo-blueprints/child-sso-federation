@@ -92,6 +92,7 @@ jobs:
         if: always()
         run: grep -E '^PROOF-' upgrade.log || true
   ambiguous:
+    if: inputs.only_variant != 'group'
     name: ambiguous create recovers (${{ matrix.variant }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -128,3 +129,36 @@ jobs:
       - name: result lines
         if: always()
         run: grep -E '^(PROOF-|f-state|ATTR)' ambiguous.log || true
+  group:
+    if: inputs.only_variant == '' || inputs.only_variant == 'group'
+    name: group control (declared domain only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: validate kog_ref
+        if: env.KOG_REF != ''
+        run: |
+          [[ "$KOG_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kog_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - name: checkout the keystone KOG at kog_ref
+        if: env.KOG_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/openstack-keystone-operator-kog
+          ref: ${{ inputs.kog_ref }}
+          path: kog-src
+      - name: package the KOG chart from source
+        if: env.KOG_REF != ''
+        shell: bash
+        run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
+      - name: proof (group control)
+        shell: bash
+        run: hack/ci/federation-proof/group.sh 2>&1 | tee group.log
+      - name: result lines
+        if: always()
+        run: grep -E '^(PROOF-|g-state|ATTR)' group.log || true
