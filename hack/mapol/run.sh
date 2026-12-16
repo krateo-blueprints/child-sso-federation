@@ -13,7 +13,7 @@ chk() { # <case> <object> <jq expression that must be true> <label>
   local o; o="$(get "$2" 2>&1)" || { res "$1" FAIL "$4: cannot read $2: $o"; return; }
   if echo "$o" | jq -e "$3" >/dev/null; then res "$1" PASS "$4"; else res "$1" FAIL "$4 :: spec=$(echo "$o" | jq -c .spec)"; fi
 }
-ALL='.spec.publicHosts.horizon == "horizon.tenant.example.com"
+ALL='.spec.console == {url:"https://horizon.tenant.example.com",label:"Console"}
  and .spec.scheduling.controlPlaneNodeLabel == {key:"kubernetes.io/os",value:"linux"}
  and (.spec.componentValues.horizon.conf.horizon.local_settings.config
       | .use_ssl=="True" and .csrf_cookie_secure=="True" and .session_cookie_secure=="True" and .session_cookie_httponly=="True"

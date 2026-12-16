@@ -20,11 +20,12 @@ spec:
             spec:
               type: object
               properties:
-                # Placeholder for the instance's public Horizon host name; the real field name is not final.
-                publicHosts:
+                # Provisional names: the instance's console address (a full https URL, default empty) and its label.
+                console:
                   type: object
                   properties:
-                    horizon: {type: string}
+                    url: {type: string, default: ""}
+                    label: {type: string}
                 scheduling:
                   type: object
                   properties:

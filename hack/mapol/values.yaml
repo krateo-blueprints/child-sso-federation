@@ -17,9 +17,11 @@ platformDefaults:
     - path: spec.scheduling.controlPlaneNodeLabel
       value: {key: kubernetes.io/os, value: linux}
       when: "params.data.scheduling == 'true'"
-    # The path is a chart value like the others; this one is a placeholder.
-    - path: spec.publicHosts.horizon
-      valueExpression: params.data.horizonHost
+    # Provisional field names; every path is a chart value.
+    - path: spec.console.url
+      valueExpression: "'https://' + params.data.horizonHost"
+    - path: spec.console.label
+      value: Console
     - path: spec.componentValues.horizon.conf.horizon.local_settings.config.use_ssl
       value: "True"
     - path: spec.componentValues.horizon.conf.horizon.local_settings.config.csrf_cookie_secure
