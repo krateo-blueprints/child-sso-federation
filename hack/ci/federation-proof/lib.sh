@@ -258,7 +258,7 @@ all_ready() { # exit 0 when all five resource CRs exist and are Ready=True
 wait_ready() { # <seconds>
   local end=$(( $(date +%s) + $1 )) n=0
   until all_ready; do
-    if [ "$(date +%s)" -ge "$end" ]; then log "wait_ready: timed out"; cr_states; bridge_diag || true; return 1; fi
+    if [ "$(date +%s)" -ge "$end" ]; then log "wait_ready: timed out"; cr_states; stall_fingerprint || true; bridge_diag || true; return 1; fi
     n=$((n+1)); [ $((n % 6)) = 0 ] && { log "wait_ready: still waiting"; cr_states; }
     sleep 10
   done
@@ -353,7 +353,18 @@ bridge_diag() {
   echo "--- transitions of GET /_bridge/auth and the bridge state at each (first refusal included):"; cat "$KS_DIR/bridge-auth.log" 2>/dev/null || true
   for d in $(kubectl -n "$NS" get deploy -o name 2>/dev/null | grep -i 'identity\|domain\|project\|controller'); do kubectl -n "$NS" logs "$d" --timestamps 2>/dev/null | grep -m1 -E 'Client.Timeout|context deadline|timeout' | sed "s|^|FIRST-TIMEOUT $d |" | cut -c1-420; done || true
 }
+stall_fingerprint() { # one line per CR that is not Ready: STALL-FINGERPRINT (Ready=False reason Pending + external-create-not-requested, no external-create-pending) or STALL-OTHER
+  local k
+  for k in $IDENTITY_KINDS; do
+    timeout 30 kubectl -n "$NS" get "$k.identity.openstack.krateo.io" -o json 2>/dev/null \
+    | jq -r --arg k "$k" '.items[]|select(((.status.conditions//[])|map(select(.type=="Ready"))|.[0].status//"-")!="True")
+      | ((.status.conditions//[])|map(select(.type=="Ready"))|.[0]) as $r | (.metadata.annotations//{}) as $a
+      | (if ($r.status=="False" and $r.reason=="Pending" and ($a|has("krateo.io/external-create-not-requested")) and (($a|has("krateo.io/external-create-pending"))|not)) then "STALL-FINGERPRINT" else "STALL-OTHER" end)
+        + " \($k)/\(.metadata.name) ready=\($r.status//"-") reason=\($r.reason//"-") not-requested=\($a|has("krateo.io/external-create-not-requested")) create-pending=\($a|has("krateo.io/external-create-pending"))"'
+  done
+}
 dump_state() {
+  stall_fingerprint || true
   bridge_diag || true
   print_requests || true
   echo "::group::state"; kubectl get pods -A 2>&1 | tail -40; cr_states || true
