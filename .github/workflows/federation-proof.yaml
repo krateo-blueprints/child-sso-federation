@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       only_variant:
-        description: "Run only one case: before, after, control (ambiguous create, with caller attribution), group, or recovery (manual recovery); empty runs the default set"
+        description: "Run only one case: before, after, control (ambiguous create, with caller attribution), group, group / group-after (decoy group planted before / after the declared-domain group), or recovery (manual recovery); empty runs the default set"
         required: false
         default: ""
       recovery_steps:
@@ -96,7 +96,7 @@ jobs:
         if: always()
         run: grep -E '^PROOF-' upgrade.log || true
   ambiguous:
-    if: inputs.only_variant != 'group' && inputs.only_variant != 'recovery'
+    if: ${{ !startsWith(inputs.only_variant, 'group') && inputs.only_variant != 'recovery' }}
     name: ambiguous create recovers (${{ matrix.variant }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -134,12 +134,13 @@ jobs:
         if: always()
         run: grep -E '^(PROOF-|f-state|ATTR|PREDICTION|LATCH)' ambiguous.log || true
   group:
-    if: inputs.only_variant == '' || inputs.only_variant == 'group'
+    if: inputs.only_variant == '' || startsWith(inputs.only_variant, 'group')
     name: group control (declared domain only)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
       KOG_REF: ${{ inputs.kog_ref }}
+      GROUP_ARM: ${{ inputs.only_variant == 'group-after' && 'after' || 'before' }}
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
@@ -165,7 +166,7 @@ jobs:
         run: hack/ci/federation-proof/group.sh 2>&1 | tee group.log
       - name: result lines
         if: always()
-        run: grep -E '^(PROOF-|g-state|ATTR)' group.log || true
+        run: grep -E '^(PROOF-|g-state|ATTR|GROUP-|WIRE-|SAVED)' group.log || true
   recovery:
     if: inputs.only_variant == 'recovery'
     name: recovery after a 5xx before the create (g)
