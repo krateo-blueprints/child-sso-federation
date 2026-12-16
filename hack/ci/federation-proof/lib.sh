@@ -286,11 +286,15 @@ wait_keystone_snapshot() { # <seconds> <pw> <domain> <project> <issuer>
   done
 }
 # The auth bridge's state at the moment of a failure: status, restarts, readiness, and the first timeout a controller logged.
-bridge_diag() {
-  echo "BRIDGE-AUTH-AT-FAILURE $(date -u +%T) code=$(bridge_auth_code) (transitions: $(tr '\n' ';' < "$KS_DIR/bridge-auth.log" 2>/dev/null))"
-  echo "--- auth-bridge pods at $(date -u +%T): name phase ready restarts"
+bridge_snapshot() { # pod phase/ready/restarts/start time and whether the Service has ready endpoints
+  echo "BRIDGE-SNAPSHOT at $(date -u +%T)"
   kubectl -n "$NS" get pods -o json 2>/dev/null | jq -r '.items[]|select(.metadata.name|test("auth-bri"))|"BRIDGE-POD \(.metadata.name) phase=\(.status.phase) ready=\([.status.containerStatuses[]?.ready]|all) restarts=\([.status.containerStatuses[]?.restartCount]|add) started=\(.status.startTime) last-state=\([.status.containerStatuses[]?.lastState|keys[]?]|join(","))"' || true
   kubectl -n "$NS" get endpoints -o json 2>/dev/null | jq -r '.items[]|select(.metadata.name|test("auth-bri"))|"BRIDGE-ENDPOINTS \(.metadata.name) ready-addresses=\([.subsets[]?.addresses[]?]|length) not-ready=\([.subsets[]?.notReadyAddresses[]?]|length)"' || true
+}
+bridge_diag() {
+  echo "BRIDGE-AUTH-AT-FAILURE $(date -u +%T) code=$(bridge_auth_code) (transitions: $(tr '\n' ';' < "$KS_DIR/bridge-auth.log" 2>/dev/null))"
+  bridge_snapshot
+  echo "--- transitions of GET /_bridge/auth and the bridge state at each (first refusal included):"; cat "$KS_DIR/bridge-auth.log" 2>/dev/null || true
   for d in $(kubectl -n "$NS" get deploy -o name 2>/dev/null | grep -i 'identity\|domain\|project\|controller'); do kubectl -n "$NS" logs "$d" --timestamps 2>/dev/null | grep -m1 -E 'Client.Timeout|context deadline|timeout' | sed "s|^|FIRST-TIMEOUT $d |" | cut -c1-420; done || true
 }
 dump_state() {
@@ -488,6 +492,6 @@ bridge_auth_wait() { # <seconds>: wait for 200, logging BRIDGE-AUTH <code> <elap
 }
 bridge_auth_watch_start() { # background poller, one line per change, kept for bridge_diag
   bridge_proxy_start
-  ( last=''; while :; do c=$(bridge_auth_code); [ "$c" != "$last" ] && { echo "$(date -u +%T) $c" >> "$KS_DIR/bridge-auth.log"; last=$c; }; sleep 3; done ) >/dev/null 2>&1 &
+  ( last=''; while :; do c=$(bridge_auth_code); [ "$c" != "$last" ] && { { echo "BRIDGE-AUTH-TRANSITION $(date -u +%T) code=$c"; bridge_snapshot; } >> "$KS_DIR/bridge-auth.log" 2>&1; last=$c; }; sleep 3; done ) >/dev/null 2>&1 &
   echo $! > "$KS_DIR/bridge-watch.pid"
 }

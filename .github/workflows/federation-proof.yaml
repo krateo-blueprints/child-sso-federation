@@ -65,7 +65,7 @@ jobs:
         run: hack/ci/federation-proof/fresh.sh 2>&1 | tee fresh.log
       - name: result lines
         if: always()
-        run: grep -E '^PROOF-' fresh.log || true
+        run: grep -aE '^(PROOF-|BRIDGE-|FIRST-TIMEOUT)' fresh.log || true
   upgrade:
     if: inputs.only_variant == ''
     name: upgrade from the released chart
@@ -405,4 +405,4 @@ jobs:
           esac 2>&1 | tee rdc-proof.log
       - name: result lines
         if: always()
-        run: grep -aE '^(PROOF-|f-state|g-state|ATTR|PREDICTION|LATCH|RDC-|G-|G4-|H-|WEDGE-|DELETE-|GROUP-|WIRE-|SAVED)' rdc-proof.log || true
+        run: grep -aE '^(PROOF-|BRIDGE-|FIRST-TIMEOUT|f-state|g-state|ATTR|PREDICTION|LATCH|RDC-|G-|G4-|H-|WEDGE-|DELETE-|GROUP-|WIRE-|SAVED)' rdc-proof.log || true
