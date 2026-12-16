@@ -87,7 +87,7 @@ if horizon_schema_path:
     hschema = json.load(open(horizon_schema_path))
     herrs = list(jsonschema.Draft7Validator(hschema).iter_errors(hz))
     assert not herrs, "componentValues.horizon invalid against the horizon schema:\n" + "\n".join(e.message for e in herrs)
-    # Report-only walk: a leaf the schema neither declares nor leaves open would be pruned by the CRD.
+    # Asserted walk: a key the schema neither declares nor leaves open (preserve-unknown-fields) would be pruned by the CRD.
     def undeclared(node, sch, path):
         if not isinstance(node, dict):
             return []
