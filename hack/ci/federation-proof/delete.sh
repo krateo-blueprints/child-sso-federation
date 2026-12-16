@@ -67,7 +67,7 @@ for k in sys.argv[1].split("."):
     c[k]={};p=c;c=c[k]
 p[sys.argv[1].split(".")[-1]]=False
 print(json.dumps(d))' "$EPATH")
-  echo "G3-PATCH $PATCH"
+  echo "G3-PATCH $PATCH (expected path: spec.domain.enabled; found in schema: $EPATH)"
   kubectl -n $NS patch $R --type merge -p "$PATCH"
   until [ "$(get "domains?name=$DOMAIN" | jq '.domains[0].enabled')" = false ] || [ $((SECONDS)) -gt 9999 ]; do sleep 3; n=$((n+1)); [ ${n:-0} -ge 40 ] && break; done
   echo "G3-ENABLED-AT-KEYSTONE after the CR patch: $(get "domains?name=$DOMAIN" | jq -c '.domains[0].enabled')"
@@ -89,6 +89,10 @@ if [ "$MODE" != cleared ]; then
   elif [ "$NDEL" -ge 1 ] && grep -aq '^REQ DELETE /v3/domains.* -> 403' "$KS_DIR/proxy.log"; then echo "G3-KEYSTONE-REFUSES-ENABLED-DELETE: the DELETE was sent $NDEL time(s) and answered 403 (body above)"; OUT=REFUSED; echo "DELETE-WEDGED"
   elif [ "$NDEL" = 0 ]; then echo "H-SCOPE-BROADER: no DELETE was sent while the object was being deleted"; OUT=NO-DELETE-SENT; echo "DELETE-WEDGED"
   else echo "DELETE-WEDGED: DELETE sent $NDEL time(s), not answered 403; see statuses"; OUT=WEDGED; fi
+  if [ "$MODE" = disable-via-cr ]; then
+    echo "G3-ATTRIBUTED-PATCH $(kubectl -n $NS logs attr-logger 2>/dev/null | grep -a '^CALL ' | awk '$5=="PATCH"' | wc -l | tr -d ' ') PATCH /domains call(s) from the controller; Keystone enabled flag after the CR patch is in G3-ENABLED-AT-KEYSTONE above"
+    if [ "$OUT" = OK ]; then echo "G3-TWO-STEP-OK: spec.domain.enabled=false reached Keystone, then the DELETE succeeded, the finalizer was released and 0 domains remain"; else echo "G3-TWO-STEP-FAILS: outcome $OUT, statuses and body above"; fi
+  fi
   print_requests; echo "PROOF-RESULT delete[$MODE]: $OUT"; [ "$OUT" = OK ]; exit
 fi
 # ---- cleared (g4)
