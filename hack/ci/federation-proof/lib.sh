@@ -287,6 +287,7 @@ wait_keystone_snapshot() { # <seconds> <pw> <domain> <project> <issuer>
 }
 # The auth bridge's state at the moment of a failure: status, restarts, readiness, and the first timeout a controller logged.
 bridge_diag() {
+  echo "BRIDGE-AUTH-AT-FAILURE $(date -u +%T) code=$(bridge_auth_code) (transitions: $(tr '\n' ';' < "$KS_DIR/bridge-auth.log" 2>/dev/null))"
   echo "--- auth-bridge pods at $(date -u +%T): name phase ready restarts"
   kubectl -n "$NS" get pods -o json 2>/dev/null | jq -r '.items[]|select(.metadata.name|test("auth-bri"))|"BRIDGE-POD \(.metadata.name) phase=\(.status.phase) ready=\([.status.containerStatuses[]?.ready]|all) restarts=\([.status.containerStatuses[]?.restartCount]|add) started=\(.status.startTime) last-state=\([.status.containerStatuses[]?.lastState|keys[]?]|join(","))"' || true
   kubectl -n "$NS" get endpoints -o json 2>/dev/null | jq -r '.items[]|select(.metadata.name|test("auth-bri"))|"BRIDGE-ENDPOINTS \(.metadata.name) ready-addresses=\([.subsets[]?.addresses[]?]|length) not-ready=\([.subsets[]?.notReadyAddresses[]?]|length)"' || true
@@ -461,4 +462,32 @@ wedge_dump() { # <resource, e.g. identitydomains.identity.openstack.krateo.io/fe
   if echo "$ann" | jq -e 'keys|any(test("latched-absence"))' >/dev/null || echo "$ev" | grep -q "AbsenceLatchedWhileCreatePending"; then echo "WEDGE-BRANCH-A: the latch (latched-absence-* annotation or AbsenceLatchedWhileCreatePending event)"
   elif echo "$ev" | grep -P '^Warning\tCreated\t' | grep -qi "being deleted\|deletion"; then echo "WEDGE-BRANCH-B: a Created Warning says the create was refused because the resource is being deleted"
   else echo "WEDGE-BRANCH-UNKNOWN: no latched-absence-* annotation, no AbsenceLatchedWhileCreatePending event, no Created Warning about deletion"; fi
+}
+
+# ---------- auth-bridge /_bridge/auth ----------
+# The bridge's readiness means "serving"; GET /_bridge/auth is 503 until Keystone accepts the credentials. Reached through
+# kubectl proxy so it survives a pod restart.
+bridge_proxy_start() {
+  [ -f "$KS_DIR/kproxy.pid" ] && kill -0 "$(cat "$KS_DIR/kproxy.pid")" 2>/dev/null && return 0
+  nohup kubectl proxy --port 18001 >"$KS_DIR/kproxy.log" 2>&1 & echo $! > "$KS_DIR/kproxy.pid"; sleep 2
+}
+bridge_auth_code() { # prints the HTTP status of GET /_bridge/auth ("000" when unreachable)
+  local svc; svc=$(kubectl -n "$NS" get svc -o name 2>/dev/null | grep -m1 'auth-bri' | sed 's#service/##')
+  [ -n "$svc" ] || { echo 000; return; }
+  curl -s -o /dev/null --max-time 5 -w '%{http_code}' "http://127.0.0.1:18001/api/v1/namespaces/$NS/services/$svc:8080/proxy/_bridge/auth" || true
+}
+bridge_auth_wait() { # <seconds>: wait for 200, logging BRIDGE-AUTH <code> <elapsed>s on every poll
+  bridge_proxy_start
+  local t0=$SECONDS end=$(( SECONDS + $1 )) c
+  while :; do
+    c=$(bridge_auth_code); echo "BRIDGE-AUTH $c $((SECONDS-t0))s"
+    [ "$c" = 200 ] && return 0
+    [ $SECONDS -lt $end ] || return 1
+    sleep 5
+  done
+}
+bridge_auth_watch_start() { # background poller, one line per change, kept for bridge_diag
+  bridge_proxy_start
+  ( last=''; while :; do c=$(bridge_auth_code); [ "$c" != "$last" ] && { echo "$(date -u +%T) $c" >> "$KS_DIR/bridge-auth.log"; last=$c; }; sleep 3; done ) >/dev/null 2>&1 &
+  echo $! > "$KS_DIR/bridge-watch.pid"
 }

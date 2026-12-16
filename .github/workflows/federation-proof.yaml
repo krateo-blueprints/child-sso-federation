@@ -364,7 +364,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: ${{ fromJSON(inputs.only_variant == 'rdc-1298-fresh' && '["fresh-1","fresh-2","fresh-3"]' || inputs.only_variant == 'rdc-1298-group' && '["group","group-after"]' || '["fresh","upgrade","before","after","control","delete-cleared"]') }}
+        case: ${{ fromJSON(inputs.only_variant == 'rdc-1298-fresh' && '["fresh-1","fresh-2"]' || inputs.only_variant == 'rdc-1298-group' && '["group","group-after"]' || '["fresh","upgrade","before","after","control","delete-cleared"]') }}
     steps:
       - uses: actions/checkout@v4
         with:

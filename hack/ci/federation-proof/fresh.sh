@@ -62,9 +62,12 @@ ids_after=$(for k in $IDENTITY_KINDS; do kubectl -n $NS get "$k.identity.opensta
 
 # ---- (b) Keystone wiped and recreated with a new admin password
 log "Keystone is wiped and recreated with a new admin password; the admin Secret follows (as the blueprint does)"
+bridge_auth_watch_start
 ks_wipe "$P2"
 expect_fail "b-d: right after the wipe the check finds nothing (no stale pass)" ks_snapshot "$P2" "$DOMAIN" "$PROJECT" "$ISSUER"
 admin_secret "$P2"
+# the readiness contract of the bridge: wait until GET /_bridge/auth answers 200 (Keystone accepts the credentials)
+if bridge_auth_wait 600; then pass "b0: GET /_bridge/auth answers 200 after the wipe"; else fail "b0: GET /_bridge/auth never answered 200"; fi
 if wait_keystone_snapshot 900 "$P2" "$DOMAIN" "$PROJECT" "$ISSUER"; then
   pass "b1: after the wipe Keystone holds every object again with no manual step: $(jq -c . "$KS_DIR/snapshot.json")"
 else fail "b1: objects did not come back after the wipe"; cr_states; fi
