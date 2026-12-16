@@ -120,8 +120,15 @@ ks_init() { # <admin password>
     --bootstrap-admin-url "$KS_URL_IN_CLUSTER" --bootstrap-public-url "$KS_URL_IN_CLUSTER" --bootstrap-internal-url "$KS_URL_IN_CLUSTER"
 }
 ks_start() {
+  # keystone's app factory parses sys.argv with oslo.config: hide gunicorn's own arguments from it
+  cat > "$KS_DIR/ksapp.py" <<'PY'
+import sys
+sys.argv = ["keystone"]
+from keystone.server.wsgi import initialize_public_application
+application = initialize_public_application()
+PY
   OS_KEYSTONE_CONFIG_FILES="$KS_DIR/keystone.conf" nohup "$KS_DIR/venv/bin/gunicorn" --bind 0.0.0.0:5000 \
-    --workers 1 --threads 8 --timeout 120 'keystone.server.wsgi:initialize_public_application()' \
+    --workers 1 --threads 8 --timeout 120 --chdir "$KS_DIR" ksapp:application \
     > "$KS_DIR/gunicorn.log" 2>&1 &
   echo $! > "$KS_DIR/gunicorn.pid"
   log "gunicorn started pid $(cat "$KS_DIR/gunicorn.pid")"
