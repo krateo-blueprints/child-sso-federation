@@ -353,14 +353,24 @@ bridge_diag() {
   echo "--- transitions of GET /_bridge/auth and the bridge state at each (first refusal included):"; cat "$KS_DIR/bridge-auth.log" 2>/dev/null || true
   for d in $(kubectl -n "$NS" get deploy -o name 2>/dev/null | grep -i 'identity\|domain\|project\|controller'); do kubectl -n "$NS" logs "$d" --timestamps 2>/dev/null | grep -m1 -E 'Client.Timeout|context deadline|timeout' | sed "s|^|FIRST-TIMEOUT $d |" | cut -c1-420; done || true
 }
-stall_fingerprint() { # one line per CR that is not Ready: STALL-FINGERPRINT (Ready=False reason Pending + external-create-not-requested, no external-create-pending) or STALL-OTHER
+# Classifier over one CR object on stdin. external-create-pending is stamped before EVERY create attempt (declined ones too)
+# and never removed; outcomes are separate later timestamps. So the fingerprint is: Ready=False reason Pending, both annotations
+# present, and not-requested >= pending (the create finished and was declined; it is not in flight).
+STALL_JQ='def ts: sub("\\.[0-9]+";"") | fromdateiso8601;
+  ((.status.conditions//[])|map(select(.type=="Ready"))|.[0]) as $r | (.metadata.annotations//{}) as $a
+  | $a["krateo.io/external-create-pending"] as $p | $a["krateo.io/external-create-not-requested"] as $n
+  | (if ($r.status=="False" and $r.reason=="Pending" and $p!=null and $n!=null and (($n|ts) >= ($p|ts))) then "STALL-FINGERPRINT" else "STALL-OTHER" end)
+    + " \(.kind // "?")/\(.metadata.name) ready=\($r.status//"-") reason=\($r.reason//"-") create-pending=\($p//"absent") create-not-requested=\($n//"absent")"'
+stall_planted_control() { # synthetic objects: not-requested newer (must be FINGERPRINT) and pending newer (in flight, must be OTHER)
+  echo '{"kind":"Synthetic","metadata":{"name":"declined","annotations":{"krateo.io/external-create-pending":"2026-12-16T23:20:09Z","krateo.io/external-create-not-requested":"2026-12-16T23:20:09.715Z"}},"status":{"conditions":[{"type":"Ready","status":"False","reason":"Pending"}]}}' | jq -r "$STALL_JQ" | sed 's/^/STALL-CONTROL declined-create: /'
+  echo '{"kind":"Synthetic","metadata":{"name":"in-flight","annotations":{"krateo.io/external-create-not-requested":"2026-12-16T23:20:09Z","krateo.io/external-create-pending":"2026-12-16T23:20:11Z"}},"status":{"conditions":[{"type":"Ready","status":"False","reason":"Pending"}]}}' | jq -r "$STALL_JQ" | sed 's/^/STALL-CONTROL in-flight: /'
+}
+stall_fingerprint() { # one line per CR that is not Ready
+  stall_planted_control || true
   local k
   for k in $IDENTITY_KINDS; do
     timeout 30 kubectl -n "$NS" get "$k.identity.openstack.krateo.io" -o json 2>/dev/null \
-    | jq -r --arg k "$k" '.items[]|select(((.status.conditions//[])|map(select(.type=="Ready"))|.[0].status//"-")!="True")
-      | ((.status.conditions//[])|map(select(.type=="Ready"))|.[0]) as $r | (.metadata.annotations//{}) as $a
-      | (if ($r.status=="False" and $r.reason=="Pending" and ($a|has("krateo.io/external-create-not-requested")) and (($a|has("krateo.io/external-create-pending"))|not)) then "STALL-FINGERPRINT" else "STALL-OTHER" end)
-        + " \($k)/\(.metadata.name) ready=\($r.status//"-") reason=\($r.reason//"-") not-requested=\($a|has("krateo.io/external-create-not-requested")) create-pending=\($a|has("krateo.io/external-create-pending"))"'
+    | jq -r '.items[]|select(((.status.conditions//[])|map(select(.type=="Ready"))|.[0].status//"-")!="True")|'"$STALL_JQ" || true
   done
 }
 dump_state() {
