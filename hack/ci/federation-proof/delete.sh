@@ -82,9 +82,9 @@ cnt() { kubectl -n $NS logs attr-logger 2>/dev/null | grep '^CALL ' | awk -v s="
 if [ "$MODE" != cleared ]; then
   echo "G3-RESULT delete $([ $gone = 1 ] && echo "completed in $((D1-D0))s" || echo "NOT-COMPLETED after $((D1-D0))s"); DELETE /domains/{id} requests: $(cnt $T_DEL DELETE); domains named $DOMAIN at Keystone: before=$ND0 after=$(get "domains?name=$DOMAIN" | jq '.domains|length')"
   wait "$ATTR_PID" || true; cat "$KS_DIR/attr.log"; print_attributed
-  NDEL=$(grep -ac '^REQ DELETE /v3/domains' "$KS_DIR/proxy.log" || true)
+  NDEL=$(grep -ac '^REQ DELETE /v3/domains' "$KS_DIR/proxy.log" || true); [ -n "$NDEL" ] || NDEL=0
   echo "G3-DELETE-STATUSES $(grep -a '^REQ DELETE /v3/domains' "$KS_DIR/proxy.log" | awk '{print $5}' | sort | uniq -c | tr '\n' ' ')"
-  grep -a '^RESP-BODY DELETE' "$KS_DIR/proxy.log" | head -1 | sed 's/^/G3-KEYSTONE-BODY /'
+  { grep -a '^RESP-BODY DELETE' "$KS_DIR/proxy.log" | head -1 | sed 's/^/G3-KEYSTONE-BODY /'; } || true
   if [ $gone = 1 ] && [ "$(get "domains?name=$DOMAIN" | jq '.domains|length')" = 0 ]; then echo "DELETE-OK"; OUT=OK
   elif [ "$NDEL" -ge 1 ] && grep -aq '^REQ DELETE /v3/domains.* -> 403' "$KS_DIR/proxy.log"; then echo "G3-KEYSTONE-REFUSES-ENABLED-DELETE: the DELETE was sent $NDEL time(s) and answered 403 (body above)"; OUT=REFUSED; echo "DELETE-WEDGED"
   elif [ "$NDEL" = 0 ]; then echo "H-SCOPE-BROADER: no DELETE was sent while the object was being deleted"; OUT=NO-DELETE-SENT; echo "DELETE-WEDGED"
@@ -103,7 +103,7 @@ T_CLR=$(python3 -c 'import time;print(time.time())'); ATTR_SINCE=$T_CLR; C0=$(da
 POSTC0=$(grep -c 'REQ POST /v3/domains' "$KS_DIR/proxy.log" || true)
 kubectl -n $NS annotate $R krateo.io/external-create-pending- || true
 echo "G4-ANNOTATED removed only krateo.io/external-create-pending; object now: $(kubectl -n $NS get $R -o json 2>&1 | jq -c '.metadata.annotations//{}' 2>/dev/null || echo 'already gone')"
-gone=0
+gone=0; last=''
 for i in $(seq 1 120); do
   c="gone=$(kubectl -n $NS get $R >/dev/null 2>&1 && echo no || echo yes) posts=$(( $(grep -c 'REQ POST /v3/domains' "$KS_DIR/proxy.log" || true) - POSTC0 )) domains=$(get "domains?name=$DOMAIN" | jq '.domains|length' || echo ?)"
   [ "$c" != "$last" ] && { echo "G4-WATCH t+$(( $(date +%s) - C0 ))s $c"; last=$c; }
