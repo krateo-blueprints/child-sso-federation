@@ -51,8 +51,8 @@ kubectl -n $NS wait --for=condition=complete "$JOB" --timeout=15m
 n=$(for k in $IDENTITY_KINDS; do kubectl -n $NS get "$k.identity.openstack.krateo.io" -o name; done | wc -l)
 [ "$n" = 5 ] && pass "c3: this chart's job 10 declared the five federation resources over the live child" || fail "c3: expected 5 resources, found $n"
 
-log "waiting up to 10 minutes for every resource to be Ready (adopted)"
-if wait_ready 600; then pass "c4: all five resources Ready: adopted without a conflict"
+log "waiting up to 4 minutes for every resource to be Ready (adopted)"
+if wait_ready 240; then pass "c4: all five resources Ready: adopted without a conflict"
 else fail "c4: resources not Ready after the upgrade (see states above)"; cr_states; fi
 cr_states | sed 's/^/c-state: /'
 
