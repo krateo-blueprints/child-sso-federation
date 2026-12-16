@@ -288,7 +288,7 @@ wait_keystone_snapshot() { # <seconds> <pw> <domain> <project> <issuer>
 # The auth bridge's state at the moment of a failure: status, restarts, readiness, and the first timeout a controller logged.
 runner_load() { echo "RUNNER-LOAD $1 $(date -u +%T) loadavg=[$(cat /proc/loadavg 2>/dev/null)] nproc=$(nproc 2>/dev/null)"; }
 bridge_snapshot() { # pod phase/ready/restarts/start time, image digest, last termination, and whether the Service has ready endpoints
-  echo "BRIDGE-SNAPSHOT at $(date -u +%T)"; runner_load snapshot; bridge_svc_state
+  echo "BRIDGE-SNAPSHOT at $(date -u +%T)"; runner_load snapshot; bridge_svc_state; bridge_tcp_probe || true
   local nb; nb=$(kubectl -n "$NS" get pods -l app.kubernetes.io/component=auth-bridge -o name 2>/dev/null | wc -l | tr -d ' ')
   if [ "$nb" = 1 ]; then echo "BRIDGE-POD-CAPTURED pods=1"; else echo "BRIDGE-POD-NOT-CAPTURED pods=$nb (the selector app.kubernetes.io/component=auth-bridge matched $nb pods)"; fi
   kubectl -n "$NS" get pods -l app.kubernetes.io/component=auth-bridge -o json 2>/dev/null | jq -r '.items[]|"BRIDGE-POD \(.metadata.name) phase=\(.status.phase) ready=\([.status.containerStatuses[]?.ready]|all) restarts=\([.status.containerStatuses[]?.restartCount]|add) started=\(.status.startTime) imageID=\(.status.containerStatuses[0].imageID // "none") image=\(.spec.containers[0].image) lastTerminated=\(.status.containerStatuses[0].lastState.terminated // "none"|tojson) state=\(.status.containerStatuses[0].state|keys|join(","))"' || true
@@ -314,6 +314,31 @@ bridge_svc_state() { # the bridge Service's ClusterIP, its EndpointSlice address
     done
   fi
   [ -z "$eps" ] && echo "NO-ENDPOINT-AT-REFUSAL no EndpointSlice address at $(date -u +%T)" || true
+}
+bridge_tcp_probe() { # throwaway pod (the bridge's own image, already on the node) TCP-connects to the ClusterIP and to the endpoint pod IP, 3 s timeout
+  local img cip pip
+  img=$(kubectl -n "$NS" get pods -l app.kubernetes.io/component=auth-bridge -o jsonpath='{.items[0].spec.containers[0].image}' 2>/dev/null)
+  cip=$(kubectl -n "$NS" get svc -o json 2>/dev/null | jq -r '.items[]|select(.metadata.name|test("auth-bri"))|.spec.clusterIP' | head -1)
+  pip=$(kubectl -n "$NS" get pods -l app.kubernetes.io/component=auth-bridge -o jsonpath='{.items[0].status.podIP}' 2>/dev/null)
+  [ -n "$img" ] && [ -n "$cip" ] || { echo "PROBE-SKIPPED no bridge image/ClusterIP"; return 0; }
+  if ! kubectl -n "$NS" get pod proof-probe >/dev/null 2>&1; then
+    kubectl -n "$NS" run proof-probe --image="$img" --image-pull-policy=IfNotPresent --restart=Never --command -- sleep 3600 >/dev/null 2>&1
+    kubectl -n "$NS" wait --for=condition=Ready pod/proof-probe --timeout=60s >/dev/null 2>&1 || true
+  fi
+  local t r ip
+  for t in "CLUSTERIP $cip" "PODIP $pip"; do
+    set -- $t; ip=$2
+    r=$(kubectl -n "$NS" exec proof-probe -- python3 -c "import socket,sys
+s=socket.socket(); s.settimeout(3)
+try:
+    s.connect(('$ip',8080)); print('ok')
+except ConnectionRefusedError: print('refused')
+except Exception as e: print('error:'+type(e).__name__)" 2>&1 | tail -1)
+    echo "PROBE-$1 $ip:8080 ${r:-no-output}"
+    eval "PR_$1=\"\${r:-no-output}\""
+  done
+  local ready; ready=$(kubectl -n "$NS" get endpointslices -o json 2>/dev/null | jq -r '[.items[].endpoints[]?|select(.conditions.ready==true)]|length')
+  if [ "$PR_CLUSTERIP" = refused ] && [ "$PR_PODIP" = ok ] && [ "${ready:-0}" -gt 0 ]; then echo "KUBE-PROXY-NOT-PROGRAMMED ClusterIP refused, pod IP ok, EndpointSlice ready=$ready"; fi
 }
 bridge_logs() { # previous and current container logs of the bridge pod(s), tail 50
   local p
