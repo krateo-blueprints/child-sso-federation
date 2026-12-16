@@ -13,7 +13,9 @@ NS=krateo-system
 KS_DIR="${KS_DIR:-${RUNNER_TEMP:-/tmp}/ks}"
 KS_VERSION="${KS_VERSION:-29.1.0}"
 KS_URL_IN_CLUSTER="http://keystone-api.${NS}.svc.cluster.local:5000/v3"
-KS_LOCAL="http://127.0.0.1:5000/v3"
+# the runner talks to Keystone directly; only the cluster goes through the fault proxy on :5000, so the proxy's
+# log holds exactly the calls the controllers made
+KS_LOCAL="http://127.0.0.1:5010/v3"
 OASGEN_VERSION="${OASGEN_VERSION:-1.11.0}"
 KIND_VERSION=v0.32.0
 KIND_NODE='kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5'

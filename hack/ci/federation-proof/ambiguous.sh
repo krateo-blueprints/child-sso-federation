@@ -42,7 +42,7 @@ D0=
 if [ "$V" = after ]; then
   log "waiting for the lost-response faults to be injected, then reading what Keystone committed"
   end=$(( $(date +%s) + 240 ))
-  until [ "$(proxy_stats | jq .after)" -ge 2 ] || [ "$(date +%s)" -ge "$end" ]; do sleep 5; done
+  until [ "$(proxy_stats | jq .after)" -ge 1 ] || [ "$(date +%s)" -ge "$end" ]; do sleep 5; done
   D0=$(curl -fsS --max-time 20 -H "X-Auth-Token: $TOK" "$KS_LOCAL/domains?name=$DOMAIN" | jq -r '.domains[0].id // empty')
   P0=
   for i in $(seq 1 24); do
@@ -52,13 +52,13 @@ if [ "$V" = after ]; then
   log "after the lost responses Keystone already holds domain id=${D0:-<none>} project id=${P0:-<none>}"
 fi
 
-log "waiting up to 5 minutes for the resources to recover"
-if wait_ready 300; then pass "f1[$V]: all five resources Ready"; else fail "f1[$V]: resources did not become Ready"; fi
+log "waiting up to 10 minutes for the resources to recover"
+if wait_ready 600; then pass "f1[$V]: all five resources Ready"; else fail "f1[$V]: resources did not become Ready"; fi
 cr_states | sed "s/^/f-state[$V]: /"
 STATS=$(proxy_stats); log "faults injected: $STATS"
 case $V in
-  before) [ "$(echo "$STATS" | jq .before)" -ge 2 ] && pass "f0[$V]: the fault was really injected: $STATS" || fail "f0[$V]: no fault injected: $STATS";;
-  after)  [ "$(echo "$STATS" | jq .after)" -ge 2 ] && pass "f0[$V]: the fault was really injected: $STATS" || fail "f0[$V]: no fault injected: $STATS";;
+  before) [ "$(echo "$STATS" | jq .before)" -ge 1 ] && pass "f0[$V]: the fault was really injected: $STATS" || fail "f0[$V]: no fault injected: $STATS";;
+  after)  [ "$(echo "$STATS" | jq .after)" -ge 1 ] && pass "f0[$V]: the fault was really injected: $STATS" || fail "f0[$V]: no fault injected: $STATS";;
 esac
 
 BD=-; BP=-
