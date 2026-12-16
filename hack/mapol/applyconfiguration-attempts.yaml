@@ -1,12 +1,11 @@
 # The ApplyConfiguration form, tried first. ac-typed writes only typed fields; ac-untyped writes below the
-# untyped componentValues.horizon. Both read the parameter ConfigMap the chart renders.
+# untyped componentValues.horizon. They take no parameter ConfigMap: in this cluster a policy that was deleted and created again on the same paramKind did not find its parameter (see the probe mode).
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingAdmissionPolicy
 metadata: {name: ac-typed}
 spec:
   failurePolicy: Fail
   reinvocationPolicy: Never
-  paramKind: {apiVersion: v1, kind: ConfigMap}
   matchConstraints:
     resourceRules:
       - {apiGroups: [mapol.example.test], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [widgets]}
@@ -27,7 +26,6 @@ kind: MutatingAdmissionPolicyBinding
 metadata: {name: ac-typed}
 spec:
   policyName: ac-typed
-  paramRef: {name: platform-defaults, namespace: krateo-system, parameterNotFoundAction: Deny}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingAdmissionPolicy
@@ -35,7 +33,6 @@ metadata: {name: ac-untyped}
 spec:
   failurePolicy: Fail
   reinvocationPolicy: Never
-  paramKind: {apiVersion: v1, kind: ConfigMap}
   matchConstraints:
     resourceRules:
       - {apiGroups: [mapol.example.test], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [widgets]}
@@ -58,4 +55,3 @@ kind: MutatingAdmissionPolicyBinding
 metadata: {name: ac-untyped}
 spec:
   policyName: ac-untyped
-  paramRef: {name: platform-defaults, namespace: krateo-system, parameterNotFoundAction: Deny}

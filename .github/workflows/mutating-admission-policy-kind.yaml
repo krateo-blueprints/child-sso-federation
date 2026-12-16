@@ -12,6 +12,10 @@ permissions:
   contents: read
 jobs:
   kind:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [cases, probe]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -27,4 +31,4 @@ jobs:
       - name: Run the cases
         run: |
           set -o pipefail
-          bash hack/mapol/run.sh 2>&1 | tee "$RUNNER_TEMP/mapol.log"
+          bash hack/mapol/run.sh ${{ matrix.mode == 'probe' && 'probe' || '' }} 2>&1 | tee "$RUNNER_TEMP/mapol.log"
