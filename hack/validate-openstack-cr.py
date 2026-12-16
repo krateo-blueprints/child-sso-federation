@@ -30,7 +30,9 @@ horizon_schema_path = sys.argv[5] if len(sys.argv) > 5 else None
 schema = json.load(open(schema_path))
 
 r0 = subprocess.run(["helm", "template", "t", chart, "--set", "baseHost=acme-krateo.krateo.dev",
-                     "--set", "demoUser=acme"], capture_output=True, text=True)
+                     "--set", "tenantUser.username=example-user", "--set", "openstack.project=example-project",
+                     "--set", "mfa.username=example-user", "--set", "mfa.adminGroup=example-admins"],
+                    capture_output=True, text=True)
 assert r0.returncode == 0, "helm template of the chart failed:\n" + r0.stderr
 out = r0.stdout
 cr = None
