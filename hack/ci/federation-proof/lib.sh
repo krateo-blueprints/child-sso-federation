@@ -190,19 +190,20 @@ kog_apply() { # <chart version> <CR name>
 IDENTITY_KINDS="identitydomains identityprojects identityfederationproviders identitymappings identityfederationprotocols"
 cr_states() { # one line per CR: kind/name Ready Synced
   for k in $IDENTITY_KINDS; do
-    kubectl -n "$NS" get "$k.identity.openstack.krateo.io" -o json 2>/dev/null \
+    timeout 30 kubectl -n "$NS" get "$k.identity.openstack.krateo.io" -o json 2>/dev/null \
     | jq -r --arg k "$k" '.items[]|"\($k)/\(.metadata.name) Ready=\((.status.conditions//[])|map(select(.type=="Ready"))|.[0].status//"-") Synced=\((.status.conditions//[])|map(select(.type=="Synced"))|.[0].status//"-") \((.status.conditions//[])|map(select(.status!="True"))|.[0].message//"")"'
   done
 }
 all_ready() { # exit 0 when all five resource CRs exist and are Ready=True
   local n
-  n=$(for k in $IDENTITY_KINDS; do kubectl -n "$NS" get "$k.identity.openstack.krateo.io" -o json 2>/dev/null | jq -r '.items[]|((.status.conditions//[])|map(select(.type=="Ready" and .status=="True"))|length)'; done | grep -c '^1$' || true)
+  n=$(for k in $IDENTITY_KINDS; do timeout 30 kubectl -n "$NS" get "$k.identity.openstack.krateo.io" -o json 2>/dev/null | jq -r '.items[]|((.status.conditions//[])|map(select(.type=="Ready" and .status=="True"))|length)'; done | grep -c '^1$' || true)
   [ "$n" = 5 ]
 }
 wait_ready() { # <seconds>
-  local end=$(( $(date +%s) + $1 ))
+  local end=$(( $(date +%s) + $1 )) n=0
   until all_ready; do
-    [ "$(date +%s)" -lt "$end" ] || { cr_states; return 1; }
+    if [ "$(date +%s)" -ge "$end" ]; then log "wait_ready: timed out"; cr_states; return 1; fi
+    n=$((n+1)); [ $((n % 6)) = 0 ] && { log "wait_ready: still waiting"; cr_states; }
     sleep 10
   done
 }
