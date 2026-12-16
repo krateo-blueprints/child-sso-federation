@@ -289,6 +289,8 @@ wait_keystone_snapshot() { # <seconds> <pw> <domain> <project> <issuer>
 runner_load() { echo "RUNNER-LOAD $1 $(date -u +%T) loadavg=[$(cat /proc/loadavg 2>/dev/null)] nproc=$(nproc 2>/dev/null)"; }
 bridge_snapshot() { # pod phase/ready/restarts/start time, image digest, last termination, and whether the Service has ready endpoints
   echo "BRIDGE-SNAPSHOT at $(date -u +%T)"; runner_load snapshot
+  local nb; nb=$(kubectl -n "$NS" get pods -l app.kubernetes.io/component=auth-bridge -o name 2>/dev/null | wc -l | tr -d ' ')
+  if [ "$nb" = 1 ]; then echo "BRIDGE-POD-CAPTURED pods=1"; else echo "BRIDGE-POD-NOT-CAPTURED pods=$nb (the selector app.kubernetes.io/component=auth-bridge matched $nb pods)"; fi
   kubectl -n "$NS" get pods -l app.kubernetes.io/component=auth-bridge -o json 2>/dev/null | jq -r '.items[]|"BRIDGE-POD \(.metadata.name) phase=\(.status.phase) ready=\([.status.containerStatuses[]?.ready]|all) restarts=\([.status.containerStatuses[]?.restartCount]|add) started=\(.status.startTime) imageID=\(.status.containerStatuses[0].imageID // "none") image=\(.spec.containers[0].image) lastTerminated=\(.status.containerStatuses[0].lastState.terminated // "none"|tojson) state=\(.status.containerStatuses[0].state|keys|join(","))"' || true
   kubectl -n "$NS" get endpoints -o json 2>/dev/null | jq -r '.items[]|select(.metadata.name|test("auth-bri"))|"BRIDGE-ENDPOINTS \(.metadata.name) ready-addresses=\([.subsets[]?.addresses[]?]|length) not-ready=\([.subsets[]?.notReadyAddresses[]?]|length)"' || true
 }
