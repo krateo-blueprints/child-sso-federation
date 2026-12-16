@@ -42,7 +42,16 @@ expect_fail() { # a negative control: the command must fail
 cluster_up() {
   sudo curl -fsSLo /usr/local/bin/kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
   sudo chmod +x /usr/local/bin/kind
-  kind create cluster --name proof --image "$KIND_NODE" --wait 120s
+  # Docker Hub answers 429 when many runs start together: retry the pull, then take the SAME digest from a public mirror
+  local n=0 img="$KIND_NODE" ok=0
+  for n in 1 2 3 4 5 6; do
+    if docker pull -q "$KIND_NODE" >/dev/null 2>&1; then ok=1; break; fi
+    log "node image pull attempt $n failed; sleeping $((n*20))s"; sleep $((n*20))
+  done
+  if [ $ok = 0 ]; then
+    docker pull -q "mirror.gcr.io/${KIND_NODE%%@*}@${KIND_NODE##*@}" >/dev/null && { docker tag "mirror.gcr.io/${KIND_NODE%%@*}@${KIND_NODE##*@}" "${KIND_NODE%%@*}"; img="${KIND_NODE%%@*}"; log "node image taken from the mirror at the pinned digest"; } || log "node image: mirror failed too"
+  fi
+  kind create cluster --name proof --image "$img" --wait 120s
   kubectl create namespace "$NS"
   helm install oasgen-provider-crds oci://ghcr.io/krateo-platformops/charts/oasgen-provider-crds --version "$OASGEN_VERSION" -n "$NS" --wait
   helm install oasgen-provider oci://ghcr.io/krateo-platformops/charts/oasgen-provider --version "$OASGEN_VERSION" -n "$NS" --wait --timeout 5m
