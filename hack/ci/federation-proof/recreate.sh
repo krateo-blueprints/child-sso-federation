@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# Case (g2): a MEASUREMENT, not a recovery procedure. Usage: recreate.sh domain|set
+# Case (g2): delete-and-recreate after a 503, create outcome UNKNOWN. A MEASUREMENT, not a recovery procedure and
+# not a claim that delete-and-recreate is safe. NOT covered: the sibling where the create SUCCEEDED but no id reached
+# status (a widened findby could then delete another scope's object): a different precondition.
+# Readiness/create claims come from the IdentityDomain CR's own conditions only; mode `set` is for the
+# finalizer/teardown claim only. Usage: recreate.sh domain|set
 # Start from case (g)'s stuck state (the first POST /v3/domains answered 503 without reaching Keystone, the
 # IdentityDomain sits in the unknown-outcome state). Then delete the stuck object (`domain`: the IdentityDomain
 # only; `set`: all five federation resources; the parent composition itself is a stub in CI), re-apply it
@@ -66,6 +70,12 @@ echo "G2-DELETE-LEFT: domain CR present=$([ $gone = 1 ] && echo no || echo yes);
 echo "--- Keystone requests the controllers sent since the delete started (attributed)"
 wait "$ATTR_PID" || true; cat "$KS_DIR/attr.log"
 print_attributed
+# assert ZERO vendor requests from the domain controller while the unknown-outcome object is deleted
+kubectl get pods -A -o json | jq -r '.items[]|select(.status.podIP)|"\(.status.podIP) \(.metadata.name)"' > "$KS_DIR/ip-name.map"
+DOMCTL_IPS=$(awk '$2 ~ /-domain-controller-/{print $1}' "$KS_DIR/ip-name.map")
+NREQ=$(kubectl -n $NS logs attr-logger 2>/dev/null | grep '^CALL ' | awk -v s="$T_DEL" -v ips="$DOMCTL_IPS" 'BEGIN{n=split(ips,a," ");for(i=1;i<=n;i++)m[a[i]]=1} $2>=s && ($4 in m)' | wc -l | tr -d ' ')
+echo "G2-ZERO-CHECK requests sent by the domain controller since the delete started: $NREQ"
+[ "$NREQ" = 0 ] && pass "g2-zero: the delete of an unknown-outcome IdentityDomain sent zero vendor requests from the domain controller" || fail "g2-zero: the domain controller sent $NREQ requests during the delete"
 kubectl -n $NS logs attr-logger 2>/dev/null | grep '^CALL ' | awk -v s="$T_DEL" '$2>=s && $5=="DELETE"' | sed 's/^/G2-DELETE-REQUEST /' || true
 echo "G2-DELETE-REQUESTS-COUNT $(kubectl -n $NS logs attr-logger 2>/dev/null | grep '^CALL ' | awk -v s="$T_DEL" '$2>=s && $5=="DELETE"' | wc -l | tr -d ' ')"
 
@@ -82,7 +92,9 @@ ready=0; for i in $(seq 1 120); do [ "$(cond)" = "True/Available" ] || kubectl -
 A1=$(date +%s)
 POST1=$(grep -c 'REQ POST /v3/domains' "$KS_DIR/proxy.log" || true)
 ND=$(get "domains?name=$DOMAIN" | jq '.domains|length')
-echo "G2-RECREATE domain Ready=$ready after $((A1-A0))s; POST /v3/domains seen at the proxy since re-apply: $((POST1-POST0)); domains named $DOMAIN at Keystone: $ND; condition now: $(cond)"
+PA=$(kubectl -n $NS logs attr-logger 2>/dev/null | grep '^CALL ' | awk -v s="$(python3 -c 'import time;print(time.time()-'"$((A1-A0))"'-5)')" '$2>=s && $5=="POST" && $6=="/domains"' | wc -l | tr -d ' ')
+echo "G2-POSTS-ATTRIBUTED (window: since re-apply) $PA"
+echo "G2-RECREATE (readiness from the IdentityDomain CR's own conditions only) domain Ready=$ready after $((A1-A0))s; POST /v3/domains seen at the proxy since re-apply: $((POST1-POST0)); domains named $DOMAIN at Keystone: $ND; condition now: $(cond)"
 # the project on its own?
 pready=0; for i in $(seq 1 60); do kubectl -n $NS get identityprojects.identity.openstack.krateo.io/federation-project -o json 2>/dev/null | jq -e '(.status.conditions//[])|any(.type=="Ready" and .status=="True")' >/dev/null && { pready=1; break; }; sleep 5; done
 echo "G2-PROJECT Ready=$pready after $(( $(date +%s)-A1 ))s more; annotations now: $(kubectl -n $NS get identityprojects.identity.openstack.krateo.io/federation-project -o json | jq -c '.metadata.annotations//{}'); projects named $PROJECT at Keystone: $(get "projects?name=$PROJECT" | jq '.projects|length')"
@@ -90,6 +102,10 @@ cr_states | sed 's/^/g2-state: /'
 if [ "$ND" -gt 1 ]; then echo "RECREATE-DUPLICATE: $ND domains named $DOMAIN at Keystone (the worst outcome)"; OUT=RECREATE-DUPLICATE
 elif [ $ready = 1 ] && [ "$ND" = 1 ] && [ $((POST1-POST0)) = 1 ]; then echo "RECREATE-OK"; OUT=OK
 else echo "RECREATE-WEDGED: domain Ready=$ready, domains at Keystone=$ND, creates=$((POST1-POST0))"; OUT=WEDGED; fi
+# Keystone's own duplicate policy, readable later: a second same-named domain POSTed directly (nothing is created if it refuses)
+DUP=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Auth-Token: $TOK" -H 'Content-Type: application/json' "$KS_LOCAL/domains" -d '{"domain":{"name":"'"$DOMAIN"'"}}')
+echo "G2-KEYSTONE-DUPLICATE-POLICY this is the REAL Keystone 29.1.0 (not a decoy); a second domain named $DOMAIN answers $DUP ($([ "$DUP" = 409 ] && echo refused || echo ACCEPTED, duplicates are possible))"
+echo "G2-NOT-COVERED the sibling where the create succeeded but no id reached status (widened findby, possible delete of another scope's object)"
 print_requests
 echo "PROOF-RESULT recreate[$MODE]: $OUT"
 [ "$OUT" = OK ]
