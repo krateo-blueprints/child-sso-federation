@@ -362,8 +362,50 @@ EOP
 print_attributed() {
   kubectl -n "$NS" get pods -o wide 2>&1 | sed 's/^/PROOF-PODS /'
   kubectl get pods -A -o json | jq -r '.items[]|select(.status.podIP)|"\(.status.podIP) \(.metadata.namespace)/\(.metadata.name) labels=\([.metadata.labels//{}|to_entries[]|"\(.key)=\(.value)"]|join(","))"' > "$KS_DIR/pods.map"
-  kubectl -n "$NS" logs attr-logger 2>/dev/null | grep '^CALL ' | grep -E " /(${ATTR_PATHS:-domains|projects})" | while read -r _ ip m path arrow st; do
-    who=$(awk -v ip="$ip" '$1==ip{ $1=""; print substr($0,2); exit}' "$KS_DIR/pods.map")
-    echo "PROOF-REQ-ATTR ${who:-caller=unknown($ip)} $m /v3$path -> $st"
-  done
+  kubectl -n "$NS" logs attr-logger 2>/dev/null | grep '^CALL ' > "$KS_DIR/calls.log" || true
+  python3 -c '
+import re,sys,time
+pods={}
+for l in open(sys.argv[1]):
+    ip,rest=l.rstrip("\n").split(" ",1); pods[ip]=rest
+paths=sys.argv[3]
+for l in open(sys.argv[2]):
+    _,t0,t1,ip,m,path,_,st=l.split()
+    if not re.match("/("+paths+")",path): continue
+    who=pods.get(ip,"caller=unknown(%s)"%ip)
+    f=lambda t:time.strftime("%H:%M:%S",time.gmtime(float(t)))+".%03d"%(float(t)%1*1000)
+    print("PROOF-REQ-ATTR %s..%s %s %s /v3%s -> %s"%(f(t0),f(t1),who,m,path,st))
+' "$KS_DIR/pods.map" "$KS_DIR/calls.log" "${ATTR_PATHS:-domains|projects}"
+}
+# The rest-dynamic-controller owners' prediction for the project: the second domains-by-name lookup comes from the
+# IdentityProject controller's CREATE path, and that controller sends NO domains-by-name GET between the start
+# of its findby GET /projects?name=... and that request's response. Either outcome is a valid result.
+check_prediction() {
+  python3 -c '
+import re,sys
+pods={}
+for l in open(sys.argv[1]):
+    ip,rest=l.rstrip("\n").split(" ",1); pods[ip]=rest
+rows=[]
+for l in open(sys.argv[2]):
+    _,t0,t1,ip,m,path,_,st=l.split()
+    rows.append((float(t0),float(t1),ip,m,path,st,pods.get(ip,"caller=unknown(%s)"%ip)))
+dom=[r for r in rows if r[3]=="GET" and re.match(r"/domains\?name=",r[4])]
+unk=[r for r in dom if r[6].startswith("caller=unknown")]
+isproj=lambda r:"identityproject" in r[6].lower().replace("-","").replace("_","") and "configuration" not in r[6].lower()
+pf=[r for r in rows if isproj(r) and r[3]=="GET" and re.match(r"/projects\?name=",r[4])]
+print("PREDICTION-INPUT domains-by-name GETs: %d, unattributed: %d, project-controller findby GETs: %d"%(len(dom),len(unk),len(pf)))
+ok=True; why=[]
+if unk: ok=False; why.append("some domains-by-name GET has no caller")
+if len(dom)<2: ok=False; why.append("fewer than two domains-by-name GETs")
+else:
+    second=sorted(dom)[1]
+    if not isproj(second): ok=False; why.append("the second domains-by-name GET is from "+second[6])
+if not pf: ok=False; why.append("no project findby from the project controller found")
+for f in pf:
+    inside=[r for r in dom if isproj(r) and r[0]>=f[0] and r[0]<=f[1]]
+    if inside: ok=False; why.append("project controller sent a domains-by-name GET inside its findby window")
+    print("PREDICTION-WINDOW findby %s %.3f..%.3f -> %s ; domains GETs from the same controller inside the window: %d"%(f[4],f[0],f[1],f[5],len(inside)))
+print("PREDICTION-HOLDS" if ok else "PREDICTION-FAILS: "+"; ".join(why))
+' "$KS_DIR/pods.map" "$KS_DIR/calls.log"
 }

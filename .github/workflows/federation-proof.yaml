@@ -128,7 +128,7 @@ jobs:
         run: hack/ci/federation-proof/ambiguous.sh ${{ matrix.variant }} 2>&1 | tee ambiguous.log
       - name: result lines
         if: always()
-        run: grep -E '^(PROOF-|f-state|ATTR)' ambiguous.log || true
+        run: grep -E '^(PROOF-|f-state|ATTR|PREDICTION|LATCH)' ambiguous.log || true
   group:
     if: inputs.only_variant == '' || inputs.only_variant == 'group'
     name: group control (declared domain only)

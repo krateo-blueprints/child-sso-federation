@@ -79,7 +79,13 @@ for k in identitydomains/federation-domain identityprojects/federation-project; 
   echo "PROOF-META $k annotations: $(kubectl -n $NS get ${k%%/*}.identity.openstack.krateo.io/${k#*/} -o json 2>/dev/null | jq -c '.metadata.annotations//{}')"
   echo "PROOF-META $k conditions: $(kubectl -n $NS get ${k%%/*}.identity.openstack.krateo.io/${k#*/} -o json 2>/dev/null | jq -c '[.status.conditions[]?|{type,status,reason,message:(.message//""|.[0:160])}]')"
 done
+for k in identitydomains/federation-domain identityprojects/federation-project; do
+  ann=$(kubectl -n $NS get ${k%%/*}.identity.openstack.krateo.io/${k#*/} -o json 2>/dev/null | jq -c '.metadata.annotations//{}')
+  sig=$(echo "$ann" | jq -r '."krateo.io/latched-absence-signature" // empty'); rep=$(echo "$ann" | jq -r '."krateo.io/latched-absence-repeats" // empty'); pend=$(echo "$ann" | jq -r '."krateo.io/external-create-pending" // empty')
+  echo "PROOF-LATCH $k latched-absence-signature=[$sig] latched-absence-repeats=[$rep] external-create-pending=[$pend]"
+  if [ -n "$sig" ] && [ -n "$rep" ]; then echo "LATCH-CONFIRMED $k"; else echo "LATCH-NOT-FOUND $k; all annotations: $ann"; fi
+done
 print_requests
-if [ "${ATTRIBUTE:-}" = 1 ]; then wait "$ATTR_PID" || true; cat "$KS_DIR/attr.log"; print_attributed; fi
+if [ "${ATTRIBUTE:-}" = 1 ]; then wait "$ATTR_PID" || true; cat "$KS_DIR/attr.log"; print_attributed; check_prediction; fi
 [ "$FAILED" = 0 ] || { echo "PROOF-RESULT ambiguous[$V]: FAILED"; exit 1; }
 echo "PROOF-RESULT ambiguous[$V]: all checks passed"

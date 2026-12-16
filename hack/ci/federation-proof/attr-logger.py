@@ -5,7 +5,7 @@ The controllers call the bridge Service; the Service is pointed at this pod, whi
 unchanged to the real bridge pod (TARGET) and prints `CALL <client ip> <method> <path> -> <status>`. A pod
 talking to a ClusterIP Service keeps its own address, so the client ip is the controller pod's ip.
 """
-import http.client, os, sys
+import http.client, os, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOST, PORT = os.environ["TARGET"].rsplit(":", 1)
@@ -19,6 +19,7 @@ class H(BaseHTTPRequestHandler):
         pass
 
     def handle_any(self):
+        t0 = time.time()
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n) if n else b""
         try:
@@ -29,7 +30,7 @@ class H(BaseHTTPRequestHandler):
             status, hdrs = r.status, r.getheaders()
         except Exception as e:
             status, hdrs, data = 502, [], ('{"error":"attr-logger upstream: %s"}' % e).encode()
-        print("CALL %s %s %s -> %s" % (self.client_address[0], self.command, self.path, status), flush=True)
+        print("CALL %.3f %.3f %s %s %s -> %s" % (t0, time.time(), self.client_address[0], self.command, self.path, status), flush=True)
         self.send_response(status)
         for k, v in hdrs:
             if k.lower() not in HOP:
