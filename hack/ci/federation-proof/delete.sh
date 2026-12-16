@@ -14,11 +14,11 @@
 cd "$(dirname "$0")/../../.."
 . hack/ci/federation-proof/lib.sh
 FAILED=0
-MODE=${1:?healthy|cleared}
+MODE=${1:?healthy|disable-via-cr|cleared}
 ATTRIBUTE=1
 ks_install
-if grep -q "^KIND_NODE='mirror.gcr.io/" lib.sh && grep -q 'mirror.gcr.io/library/mariadb:11@sha256:' lib.sh; then MIRROR=post-mirror-fix; else MIRROR=PRE-mirror-fix; fi
-echo "PROOF-BUILD sha=$(git rev-parse --short HEAD) $MIRROR (decided from the image references in lib.sh)"
+if git merge-base --is-ancestor 756b8be HEAD 2>/dev/null; then MIRROR=post-mirror-fix; else MIRROR=PRE-mirror-fix; fi
+echo "PROOF-BUILD sha=$(git rev-parse --short HEAD) $MIRROR (ancestry of 756b8be, the commit where pulls became mirror.gcr.io@digest)"
 trap 'rc=$?; dump_state || true; [ -f "$KS_DIR/calls.log" ] || true; print_attributed || true; exit $rc' ERR
 
 DOMAIN=keycloak
@@ -56,11 +56,21 @@ fi
 echo "G-STATE mode=$MODE annotations=$(kubectl -n $NS get $R -o json | jq -c '.metadata.annotations//{}') ready=$(cond) stored-id=[$(kubectl -n $NS get $R -o jsonpath='{.status.domain.id}' 2>/dev/null)] domains-at-keystone=$(get "domains?name=$DOMAIN" | jq '.domains|length') faults=$(proxy_stats)"
 
 ND0=$(get "domains?name=$DOMAIN" | jq '.domains|length')
-if [ "$MODE" = healthy ]; then
-  # Keystone refuses to delete an ENABLED domain (403). Disable it at Keystone first so the delete measures the controller.
-  DID=$(get "domains?name=$DOMAIN" | jq -r '.domains[0].id')
-  echo "G3-PREP Keystone refuses DELETE on an enabled domain (403); disabling domain $DID at Keystone first (runner, direct port)"
-  curl -fsS --max-time 20 -X PATCH -H "X-Auth-Token: $TOK" -H 'Content-Type: application/json' "$KS_LOCAL/domains/$DID" -d '{"domain":{"enabled":false}}' | jq -c '{enabled:.domain.enabled}'
+if [ "$MODE" = disable-via-cr ]; then
+  # The operator route the KOG offers: set enabled=false in the CR spec, wait for it to reach Keystone, then delete.
+  CRD=$(kubectl get crd -o name | grep -i 'identitydomains' | head -1)
+  EPATH=$(kubectl get "$CRD" -o json | jq -r '[.spec.versions[]|select(.served)|.schema.openAPIV3Schema|paths(type=="object" and has("type"))|select(.[-1]=="enabled")]|.[0]//empty|map(select(.!="properties" and .!="items"))|join(".")')
+  echo "G3-SCHEMA served schema of $CRD has property: [$EPATH] (empty = the published schema has no enabled)"
+  if [ -z "$EPATH" ]; then echo "G3-NO-ENABLED-IN-SCHEMA"; print_requests; echo "PROOF-RESULT delete[disable-via-cr]: NO-ENABLED-IN-SCHEMA"; exit 0; fi
+  PATCH=$(python3 -c 'import json,sys;d={};c=d
+for k in sys.argv[1].split("."):
+    c[k]={};p=c;c=c[k]
+p[sys.argv[1].split(".")[-1]]=False
+print(json.dumps(d))' "$EPATH")
+  echo "G3-PATCH $PATCH"
+  kubectl -n $NS patch $R --type merge -p "$PATCH"
+  until [ "$(get "domains?name=$DOMAIN" | jq '.domains[0].enabled')" = false ] || [ $((SECONDS)) -gt 9999 ]; do sleep 3; n=$((n+1)); [ ${n:-0} -ge 40 ] && break; done
+  echo "G3-ENABLED-AT-KEYSTONE after the CR patch: $(get "domains?name=$DOMAIN" | jq -c '.domains[0].enabled')"
 fi
 T_DEL=$(python3 -c 'import time;print(time.time())'); ATTR_SINCE=$T_DEL; D0=$(date +%s)
 echo "G-DELETE finalizers-before=$(kubectl -n $NS get $R -o json | jq -c '.metadata.finalizers//[]')"
@@ -69,11 +79,17 @@ gone=0
 for i in $(seq 1 36); do if ! kubectl -n $NS get $R >/dev/null 2>&1; then gone=1; break; fi; sleep 5; done
 D1=$(date +%s)
 cnt() { kubectl -n $NS logs attr-logger 2>/dev/null | grep '^CALL ' | awk -v s="$1" -v m="$2" '$2>=s && $5==m && $6 ~ /^\/domains/' | wc -l | tr -d ' '; }
-if [ "$MODE" = healthy ]; then
+if [ "$MODE" != cleared ]; then
   echo "G3-RESULT delete $([ $gone = 1 ] && echo "completed in $((D1-D0))s" || echo "NOT-COMPLETED after $((D1-D0))s"); DELETE /domains/{id} requests: $(cnt $T_DEL DELETE); domains named $DOMAIN at Keystone: before=$ND0 after=$(get "domains?name=$DOMAIN" | jq '.domains|length')"
   wait "$ATTR_PID" || true; cat "$KS_DIR/attr.log"; print_attributed
-  if [ $gone = 1 ] && [ "$(cnt $T_DEL DELETE)" -ge 1 ] && [ "$(get "domains?name=$DOMAIN" | jq '.domains|length')" = 0 ]; then echo "DELETE-OK"; OUT=OK; else echo "DELETE-WEDGED (or domain still at Keystone)"; OUT=WEDGED; [ $gone = 0 ] && echo "G3-DELETE-STATUSES $(grep -a 'REQ DELETE /v3/domains' "$KS_DIR/proxy.log" | awk '{print $5}' | sort | uniq -c | tr '\n' ' ')"; [ $gone = 0 ] && grep -aq 'REQ DELETE /v3/domains.* -> 40[0-9]' "$KS_DIR/proxy.log" || echo "H-SCOPE-BROADER: a healthy, disabled domain delete wedges although Keystone accepted it, so it is not only unknown-outcome creates"; fi
-  print_requests; echo "PROOF-RESULT delete[healthy]: $OUT"; [ "$OUT" = OK ]; exit
+  NDEL=$(grep -ac '^REQ DELETE /v3/domains' "$KS_DIR/proxy.log" || true)
+  echo "G3-DELETE-STATUSES $(grep -a '^REQ DELETE /v3/domains' "$KS_DIR/proxy.log" | awk '{print $5}' | sort | uniq -c | tr '\n' ' ')"
+  grep -a '^RESP-BODY DELETE' "$KS_DIR/proxy.log" | head -1 | sed 's/^/G3-KEYSTONE-BODY /'
+  if [ $gone = 1 ] && [ "$(get "domains?name=$DOMAIN" | jq '.domains|length')" = 0 ]; then echo "DELETE-OK"; OUT=OK
+  elif [ "$NDEL" -ge 1 ] && grep -aq '^REQ DELETE /v3/domains.* -> 403' "$KS_DIR/proxy.log"; then echo "G3-KEYSTONE-REFUSES-ENABLED-DELETE: the DELETE was sent $NDEL time(s) and answered 403 (body above)"; OUT=REFUSED; echo "DELETE-WEDGED"
+  elif [ "$NDEL" = 0 ]; then echo "H-SCOPE-BROADER: no DELETE was sent while the object was being deleted"; OUT=NO-DELETE-SENT; echo "DELETE-WEDGED"
+  else echo "DELETE-WEDGED: DELETE sent $NDEL time(s), not answered 403; see statuses"; OUT=WEDGED; fi
+  print_requests; echo "PROOF-RESULT delete[$MODE]: $OUT"; [ "$OUT" = OK ]; exit
 fi
 # ---- cleared (g4)
 if [ $gone = 1 ]; then echo "G4-NOT-WEDGED: the delete completed in $((D1-D0))s before the annotation was touched (this is the 0.4.3 control behaviour)"; wait "$ATTR_PID" || true; cat "$KS_DIR/attr.log"; print_attributed; print_requests; echo "PROOF-RESULT delete[cleared]: NOT-WEDGED"; exit 0; fi
@@ -81,11 +97,11 @@ echo "G4-WEDGED deletionTimestamp=$(kubectl -n $NS get $R -o jsonpath='{.metadat
 wedge_dump "$R"
 T_CLR=$(python3 -c 'import time;print(time.time())'); ATTR_SINCE=$T_CLR; C0=$(date +%s)
 POSTC0=$(grep -c 'REQ POST /v3/domains' "$KS_DIR/proxy.log" || true)
-kubectl -n $NS annotate $R krateo.io/external-create-pending-
+kubectl -n $NS annotate $R krateo.io/external-create-pending- || true
 echo "G4-ANNOTATED removed only krateo.io/external-create-pending; object now: $(kubectl -n $NS get $R -o json 2>&1 | jq -c '.metadata.annotations//{}' 2>/dev/null || echo 'already gone')"
 gone=0
 for i in $(seq 1 120); do
-  c="gone=$(kubectl -n $NS get $R >/dev/null 2>&1 && echo no || echo yes) posts=$(( $(grep -c 'REQ POST /v3/domains' "$KS_DIR/proxy.log" || true) - POSTC0 )) domains=$(get "domains?name=$DOMAIN" | jq '.domains|length')"
+  c="gone=$(kubectl -n $NS get $R >/dev/null 2>&1 && echo no || echo yes) posts=$(( $(grep -c 'REQ POST /v3/domains' "$KS_DIR/proxy.log" || true) - POSTC0 )) domains=$(get "domains?name=$DOMAIN" | jq '.domains|length' || echo ?)"
   [ "$c" != "$last" ] && { echo "G4-WATCH t+$(( $(date +%s) - C0 ))s $c"; last=$c; }
   case "$c" in gone=yes*) gone=1; break;; esac
   sleep 5

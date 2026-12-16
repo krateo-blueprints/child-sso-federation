@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       only_variant:
-        description: "Run only one case: before, after, control (ambiguous create, with caller attribution), group, group / group-after (decoy group planted before / after the declared-domain group), recovery (manual recovery), recreate-domain / recreate-set (delete and re-apply measurement), annotate (remove external-create-pending), delete-healthy / delete-cleared (delete measurements); empty runs the default set"
+        description: "Run only one case: before, after, control (ambiguous create, with caller attribution), group, group / group-after (decoy group planted before / after the declared-domain group), recovery (manual recovery), recreate-domain / recreate-set (delete and re-apply measurement), annotate (remove external-create-pending), delete-healthy / delete-disable-via-cr / delete-cleared (delete measurements); empty runs the default set"
         required: false
         default: ""
       recovery_steps:
@@ -275,16 +275,18 @@ jobs:
         if: always()
         run: grep -E '^(PROOF-|H-|h-state)' annotate.log || true
   delete:
-    # Measurement, dispatch-only (only_variant=delete-healthy or delete-cleared).
+    # Measurement, dispatch-only (only_variant=delete-healthy, delete-disable-via-cr or delete-cleared).
     if: ${{ startsWith(inputs.only_variant, 'delete-') }}
     name: delete an IdentityDomain, healthy (g3) or wedged then cleared (g4)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
       KOG_REF: ${{ inputs.kog_ref }}
-      DELETE_MODE: ${{ inputs.only_variant == 'delete-cleared' && 'cleared' || 'healthy' }}
+      DELETE_MODE: ${{ inputs.only_variant == 'delete-cleared' && 'cleared' || (inputs.only_variant == 'delete-disable-via-cr' && 'disable-via-cr' || 'healthy') }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: azure/setup-helm@v4
         with:
           version: v3.19.0

@@ -79,6 +79,9 @@ class H(BaseHTTPRequestHandler):
             self._log_req("%s committed, 502 injected" % r.status)
             return self._send(502, b'{"error":{"code":502,"message":"injected: response lost after commit"}}')
         self._log_req(r.status)
+        if self.command == "DELETE" and r.status >= 400 and self.path.startswith("/v3/domains"):
+            # Keystone's own error body (an error message, no credentials) so a refusal is quoted, not inferred
+            print("RESP-BODY DELETE %s -> %s %s" % (self.path, r.status, data[:400].decode("utf-8", "replace").replace("\n", " ")), flush=True)
         self._send(r.status, data, r.getheaders())
 
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = handle_any
