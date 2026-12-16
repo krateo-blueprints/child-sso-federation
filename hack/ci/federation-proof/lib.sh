@@ -421,8 +421,10 @@ for l in open(sys.argv[2]):
 dom=[r for r in rows if r[3]=="GET" and re.match(r"/domains\?name=",r[4])]
 unk=[r for r in dom if r[6].startswith("caller=unknown")]
 isproj=lambda r:"-project-controller-" in r[6]
-pf=[r for r in rows if isproj(r) and r[3]=="GET" and re.match(r"/projects\?name=",r[4])]
-print("PREDICTION-INPUT domains-by-name GETs: %d, unattributed: %d, project-controller findby GETs: %d"%(len(dom),len(unk),len(pf)))
+# the project findby is /projects?name=... on the released rest-dynamic-controller and /projects?domain_id=...&name=... once the
+# dependent lookup is resolved on the read path (oasgen-provider #1298): both are the project findby
+pf=[r for r in rows if isproj(r) and r[3]=="GET" and re.match(r"/projects\?(?:[a-z_]+=[^&\s]+&)*name=",r[4])]
+print("PREDICTION-INPUT domains-by-name GETs: %d, unattributed: %d, project-controller findby GETs: %d (with domain_id on the wire: %d)"%(len(dom),len(unk),len(pf),len([r for r in pf if "domain_id=" in r[4]])))
 ok=True; why=[]
 if unk: ok=False; why.append("some domains-by-name GET has no caller")
 if len(dom)<2: ok=False; why.append("fewer than two domains-by-name GETs")
