@@ -9,6 +9,15 @@ on:
       - ".github/workflows/federation-proof.yaml"
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      kog_ref:
+        description: >-
+          Full 40-character commit SHA of krateo-blueprints/openstack-keystone-operator-kog. When set, the proof
+          installs the chart packaged from that source inside the job instead of the published version. Empty
+          (the default, and every pull_request run) uses the published version pinned in values.yaml.
+        required: false
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -16,11 +25,28 @@ jobs:
     name: declared before Keystone exists; Keystone recreated
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
         with:
           version: v3.19.0
+      - name: validate kog_ref
+        if: env.KOG_REF != ''
+        run: |
+          [[ "$KOG_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kog_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - name: checkout the keystone KOG at kog_ref
+        if: env.KOG_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/openstack-keystone-operator-kog
+          ref: ${{ inputs.kog_ref }}
+          path: kog-src
+      - name: package the KOG chart from source
+        if: env.KOG_REF != ''
+        shell: bash
+        run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
       - name: proof (a, b, negative controls)
         shell: bash
         run: hack/ci/federation-proof/fresh.sh 2>&1 | tee fresh.log
@@ -31,11 +57,28 @@ jobs:
     name: upgrade from the released chart
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
         with:
           version: v3.19.0
+      - name: validate kog_ref
+        if: env.KOG_REF != ''
+        run: |
+          [[ "$KOG_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kog_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - name: checkout the keystone KOG at kog_ref
+        if: env.KOG_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/openstack-keystone-operator-kog
+          ref: ${{ inputs.kog_ref }}
+          path: kog-src
+      - name: package the KOG chart from source
+        if: env.KOG_REF != ''
+        shell: bash
+        run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
       - name: proof (c, negative controls)
         shell: bash
         run: hack/ci/federation-proof/upgrade.sh 2>&1 | tee upgrade.log
@@ -46,6 +89,8 @@ jobs:
     name: ambiguous create recovers (${{ matrix.variant }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
     strategy:
       fail-fast: false
       matrix:
@@ -55,6 +100,21 @@ jobs:
       - uses: azure/setup-helm@v4
         with:
           version: v3.19.0
+      - name: validate kog_ref
+        if: env.KOG_REF != ''
+        run: |
+          [[ "$KOG_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kog_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - name: checkout the keystone KOG at kog_ref
+        if: env.KOG_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/openstack-keystone-operator-kog
+          ref: ${{ inputs.kog_ref }}
+          path: kog-src
+      - name: package the KOG chart from source
+        if: env.KOG_REF != ''
+        shell: bash
+        run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
       - name: proof (f)
         shell: bash
         run: hack/ci/federation-proof/ambiguous.sh ${{ matrix.variant }} 2>&1 | tee ambiguous.log

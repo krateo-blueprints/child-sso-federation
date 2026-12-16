@@ -183,10 +183,17 @@ print(yaml.safe_dump_all(docs))
 }
 kog_version() { python3 -c "import yaml,sys; print(yaml.safe_load(open('$SRC_CHART_DIR/values.yaml'))['charts']['keystoneKog']['version'])"; }
 # helm install/upgrade of the keystone KOG with the values its Composition CR carries (core-provider's job).
-kog_apply() { # <chart version> <CR name>
+kog_apply() { # <published chart version> <CR name>; KOG_CHART_TGZ (set by kog-from-source.sh) wins
   kubectl -n "$NS" get openstackkeystoneoperatorkogs.composition.krateo.io "$2" -o json | jq '.spec' > "$KS_DIR/kog-values.json"
-  helm upgrade --install "$KOG_RELEASE" oci://ghcr.io/krateo-blueprints/charts/openstack-keystone-operator-kog \
-    --version "$1" -n "$NS" -f "$KS_DIR/kog-values.json" --timeout 5m
+  local ref
+  if [ -n "${KOG_CHART_TGZ:-}" ] && [ "$1" = "$(kog_version)" ]; then
+    ref=$KOG_CHART_TGZ
+    echo "PROOF-KOG under test: ${KOG_SOURCE_DESC}"
+  else
+    ref="oci://ghcr.io/krateo-blueprints/charts/openstack-keystone-operator-kog --version $1"
+    echo "PROOF-KOG under test: published openstack-keystone-operator-kog $1"
+  fi
+  helm upgrade --install "$KOG_RELEASE" $ref -n "$NS" -f "$KS_DIR/kog-values.json" --timeout 5m
 }
 
 # ---------- assertions ----------
