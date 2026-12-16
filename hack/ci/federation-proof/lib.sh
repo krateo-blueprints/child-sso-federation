@@ -7,7 +7,7 @@
 # here: core-provider (the Composition CRs are stubbed CRDs; the KOG chart is helm-installed with exactly the
 # values the Composition CR carries) and Keystone's Apache/OIDC image (the objects under test are plain
 # Keystone v3 API objects).
-set -euo pipefail
+set -Eeuo pipefail
 
 NS=krateo-system
 KS_DIR="${KS_DIR:-${RUNNER_TEMP:-/tmp}/ks}"
@@ -92,7 +92,8 @@ ks_install() {
 ks_conf() {
   cat > "$KS_DIR/keystone.conf" <<CONF
 [DEFAULT]
-log_dir = $KS_DIR/log
+use_stderr = true
+debug = false
 [database]
 connection = sqlite:///$KS_DIR/keystone.db
 [token]
@@ -107,7 +108,7 @@ CONF
 }
 ks_init() { # <admin password>
   ks_conf
-  mkdir -p "$KS_DIR/log" "$KS_DIR/fernet-keys" "$KS_DIR/credential-keys"
+  mkdir -p "$KS_DIR/fernet-keys" "$KS_DIR/credential-keys"
   local m=(keystone-manage --config-file "$KS_DIR/keystone.conf")
   "${m[@]}" db_sync
   "${m[@]}" fernet_setup --keystone-user "$(id -un)" --keystone-group "$(id -gn)"
