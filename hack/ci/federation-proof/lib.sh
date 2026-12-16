@@ -90,7 +90,13 @@ ks_install() {
   "$KS_DIR/venv/bin/pip" install -q "keystone==$KS_VERSION" gunicorn pyyaml pymysql
   # MariaDB, as the OpenStack blueprint runs Keystone on (sqlite refuses concurrent writes: "database is locked")
   if ! docker ps -a --format '{{.Names}}' | grep -qx ksdb; then
-    docker run -d --name ksdb -e MARIADB_ROOT_PASSWORD=proof -e MARIADB_DATABASE=keystone -p 127.0.0.1:3306:3306 mariadb:11 >/dev/null
+    # Docker Hub answers 429 when many runs start together: retry, then fall back to the same image from a public mirror
+    local img n=0
+    for img in mariadb:11 mirror.gcr.io/library/mariadb:11 mariadb:11 mirror.gcr.io/library/mariadb:11 mariadb:11; do
+      n=$((n+1)); log "pulling $img (attempt $n)"
+      if docker pull -q "$img" >/dev/null 2>&1; then break; fi; sleep $((n*15))
+    done
+    docker run -d --name ksdb -e MARIADB_ROOT_PASSWORD=proof -e MARIADB_DATABASE=keystone -p 127.0.0.1:3306:3306 "$img" >/dev/null
   fi
   local i; for i in $(seq 1 60); do docker exec ksdb mariadb -uroot -pproof -e 'select 1' >/dev/null 2>&1 && break; sleep 2; done
   rm -rf "$CHART_DIR"; cp -r "$SRC_CHART_DIR" "$CHART_DIR"
