@@ -45,6 +45,20 @@ if wait_keystone_snapshot 120 "$P1" "$DOMAIN" "$PROJECT" "$ISSUER"; then
 else fail "a3: Keystone does not hold the objects"; fi
 cp "$KS_DIR/snapshot.json" "$KS_DIR/before.json"
 
+# ---- (e) kept data: the instance is deleted and recreated on the same database, key repositories and password
+log "kept-data case: Keystone stopped and started again on the same database (same password)"
+ids_before=$(for k in $IDENTITY_KINDS; do kubectl -n $NS get "$k.identity.openstack.krateo.io" -o json | jq -r '.items[]|"\(.kind)=\(.status.domain.id // .status.project.id // .status.identity_provider.id // .status.id // "-")"'; done | sort)
+ks_stop
+expect_fail "e-d: with Keystone stopped the Keystone-side check fails" ks_snapshot "$P1" "$DOMAIN" "$PROJECT" "$ISSUER"
+ks_start
+sleep 30
+if wait_keystone_snapshot 300 "$P1" "$DOMAIN" "$PROJECT" "$ISSUER" && diff <(jq -S . "$KS_DIR/before.json") <(jq -S . "$KS_DIR/snapshot.json"); then
+  pass "e1: kept data: Keystone holds the same objects with the same ids after the restart"
+else fail "e1: kept-data restart changed or lost objects"; fi
+if wait_ready 300; then pass "e2: kept data: all five resources Ready again with no manual step"; else fail "e2: resources not Ready after the kept-data restart"; fi
+ids_after=$(for k in $IDENTITY_KINDS; do kubectl -n $NS get "$k.identity.openstack.krateo.io" -o json | jq -r '.items[]|"\(.kind)=\(.status.domain.id // .status.project.id // .status.identity_provider.id // .status.id // "-")"'; done | sort)
+[ "$ids_before" = "$ids_after" ] && pass "e3: kept data: the resources' stored ids are unchanged ($(echo "$ids_after" | tr '\n' ' '))" || fail "e3: stored ids changed: before=[$ids_before] after=[$ids_after]"
+
 # ---- (b) Keystone wiped and recreated with a new admin password
 log "Keystone is wiped and recreated with a new admin password; the admin Secret follows (as the blueprint does)"
 ks_wipe "$P2"
@@ -54,7 +68,7 @@ if wait_keystone_snapshot 900 "$P2" "$DOMAIN" "$PROJECT" "$ISSUER"; then
   pass "b1: after the wipe Keystone holds every object again with no manual step: $(jq -c . "$KS_DIR/snapshot.json")"
 else fail "b1: objects did not come back after the wipe"; cr_states; fi
 if [ "$(jq -r .domain "$KS_DIR/before.json")" != "$(jq -r .domain "$KS_DIR/snapshot.json")" ] && [ "$(jq -r .project "$KS_DIR/before.json")" != "$(jq -r .project "$KS_DIR/snapshot.json")" ]; then
-  pass "b2: domain and project carry NEW server-generated ids (they were recreated, not found)"
+  pass "b2: domain and project carry NEW server-generated ids (they were recreated, not found); the resources' stored ids: $(for k in $IDENTITY_KINDS; do kubectl -n $NS get "$k.identity.openstack.krateo.io" -o json | jq -r '.items[]|"\(.kind)=\(.status.domain.id // .status.project.id // .status.identity_provider.id // .status.id // "-")"'; done | tr '\n' ' ')"
 else fail "b2: ids unchanged, so this was not a recreate"; fi
 if wait_ready 300; then pass "b3: all five resources Ready again"; else fail "b3: resources not Ready after recovery"; fi
 # d: the old admin password is rejected by the wiped Keystone, so b1 cannot have passed on stale credentials
