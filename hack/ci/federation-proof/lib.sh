@@ -188,10 +188,10 @@ kog_apply() { # <published chart version> <CR name>; KOG_CHART_TGZ (set by kog-f
   local ref
   if [ -n "${KOG_CHART_TGZ:-}" ] && [ "$1" = "$(kog_version)" ]; then
     ref=$KOG_CHART_TGZ
-    echo "PROOF-KOG under test: ${KOG_SOURCE_DESC}"
+    echo "PROOF-KOG used: ${KOG_SOURCE_DESC}"
   else
     ref="oci://ghcr.io/krateo-blueprints/charts/openstack-keystone-operator-kog --version $1"
-    echo "PROOF-KOG under test: published openstack-keystone-operator-kog $1"
+    echo "PROOF-KOG used: published openstack-keystone-operator-kog $1"
   fi
   helm upgrade --install "$KOG_RELEASE" $ref -n "$NS" -f "$KS_DIR/kog-values.json" --timeout 5m
 }
