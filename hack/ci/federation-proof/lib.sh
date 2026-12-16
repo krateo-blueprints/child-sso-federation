@@ -128,7 +128,7 @@ from keystone.server.wsgi import initialize_public_application
 application = initialize_public_application()
 PY
   OS_KEYSTONE_CONFIG_FILES="$KS_DIR/keystone.conf" nohup "$KS_DIR/venv/bin/gunicorn" --bind 0.0.0.0:5000 \
-    --workers 1 --threads 8 --timeout 120 --chdir "$KS_DIR" ksapp:application \
+    --workers 1 --threads 8 --timeout 120 --access-logfile - --chdir "$KS_DIR" ksapp:application \
     > "$KS_DIR/gunicorn.log" 2>&1 &
   echo $! > "$KS_DIR/gunicorn.pid"
   log "gunicorn started pid $(cat "$KS_DIR/gunicorn.pid")"
@@ -226,6 +226,7 @@ dump_state() {
   echo "::group::state"; kubectl get pods -A 2>&1 | tail -40; cr_states || true
   kubectl -n "$NS" get restdefinitions 2>&1 | tail -20
   for d in $(kubectl -n "$NS" get deploy -o name 2>/dev/null | grep -i 'rdc\|identity\|auth-bridge'); do echo "--- $d"; kubectl -n "$NS" logs "$d" --tail=25 2>&1 | tail -25; done
-  tail -30 "$KS_DIR/gunicorn.log" 2>/dev/null || true
+  echo "--- first Keystone errors"; grep -n -m1 -B3 -A40 "Traceback\|ERROR keystone" "$KS_DIR/gunicorn.log" 2>/dev/null | cut -c1-260 | head -80 || true
+  echo "--- Keystone request log tail"; grep -E '"(GET|POST|PUT|PATCH|DELETE) ' "$KS_DIR/gunicorn.log" 2>/dev/null | tail -25 || true
   echo "::endgroup::"
 }
