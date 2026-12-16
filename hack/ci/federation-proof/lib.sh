@@ -368,14 +368,14 @@ import re,sys,time
 pods={}
 for l in open(sys.argv[1]):
     ip,rest=l.rstrip("\n").split(" ",1); pods[ip]=rest
-paths=sys.argv[3]
+paths=sys.argv[3]; since=float(sys.argv[4])
 for l in open(sys.argv[2]):
     _,t0,t1,ip,m,path,_,st=l.split()
-    if not re.match("/("+paths+")",path): continue
+    if not re.match("/("+paths+")",path) or float(t0)<since: continue
     who=pods.get(ip,"caller=unknown(%s)"%ip)
     f=lambda t:time.strftime("%H:%M:%S",time.gmtime(float(t)))+".%03d"%(float(t)%1*1000)
     print("PROOF-REQ-ATTR %s..%s %s %s /v3%s -> %s"%(f(t0),f(t1),who,m,path,st))
-' "$KS_DIR/pods.map" "$KS_DIR/calls.log" "${ATTR_PATHS:-domains|projects}"
+' "$KS_DIR/pods.map" "$KS_DIR/calls.log" "${ATTR_PATHS:-domains|projects}" "${ATTR_SINCE:-0}"
 }
 # The rest-dynamic-controller owners' prediction for the project: the second domains-by-name lookup comes from the
 # IdentityProject controller's CREATE path, and that controller sends NO domains-by-name GET between the start
