@@ -190,5 +190,41 @@ for d in yaml.safe_load_all(sys.stdin):
   for j in $(seq 1 20); do out="$(mk "c8b-$j" v1 '{}' | kubectl create -f - 2>&1)"; case "$out" in *created*) sleep 2;; *) break;; esac; done
   echo "after recreating the binding, attempt $j: $out"
   case "$out" in *created*) res 8 FAIL "creation was NOT refused with the parameter missing, even after the binding was recreated";; *) res 8 PASS "refused only after the binding was recreated (the parameter deletion alone was not noticed)";; esac;; *) res 8 PASS "creation refused with the parameter missing (failurePolicy Fail / parameterNotFoundAction Deny)";; esac
+echo "== isolated parameter probe (the platform policy removed): does a policy see a changed or deleted parameter?"
+kubectl delete mutatingadmissionpolicybinding platform-defaults --ignore-not-found >/dev/null
+kubectl delete mutatingadmissionpolicy platform-defaults --ignore-not-found >/dev/null
+kubectl create configmap probe-params -n krateo-system --from-literal=v=one >/dev/null
+kubectl apply -f - >/dev/null <<'P'
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata: {name: param-probe}
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: Never
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [mapol.example.test], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [widgets]}
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: '[JSONPatch{op: "add", path: "/spec/componentValues/keystone/probe", value: params.data.v}]'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata: {name: param-probe}
+spec:
+  policyName: param-probe
+  paramRef: {name: probe-params, namespace: krateo-system, parameterNotFoundAction: Deny}
+P
+probe() { mk "$1" v1 '{"componentValues":{"keystone":{}}}' | kubectl create -f - 2>&1 | tail -1; get "$1" 2>/dev/null | jq -c '.spec.componentValues.keystone'; }
+for i in 1 2 3 4 5 6 7 8 9 10; do o="$(probe "pp-$i")"; case "$o" in *one*) break;; esac; sleep 2; done
+echo "probe, parameter v=one: $o"
+kubectl patch configmap probe-params -n krateo-system --type merge -p '{"data":{"v":"two"}}' >/dev/null
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do o="$(probe "pq-$i")"; case "$o" in *two*) break;; esac; sleep 2; done
+echo "probe after the parameter changed to two (attempt $i): $o"
+kubectl delete configmap probe-params -n krateo-system >/dev/null
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do o="$(probe "pr-$i")"; case "$o" in *created*) sleep 2;; *) break;; esac; done
+echo "probe after the parameter was deleted (attempt $i): $o"
 echo "== summary: $fails failing case(s)"
 [ "$fails" = 0 ]
