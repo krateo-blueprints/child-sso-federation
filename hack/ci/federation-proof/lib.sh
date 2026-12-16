@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+# Shared helpers for the federation proof (CI only). Sourced, not run.
+#
+# The cluster is a kind cluster. Keystone is the REAL Keystone (pip `keystone`, sqlite, gunicorn) running
+# on the runner, and reached from the cluster through a Service without a selector whose Endpoints are the
+# docker bridge gateway. The Keystone KOG and oasgen-provider are the published charts. What is NOT real
+# here: core-provider (the Composition CRs are stubbed CRDs; the KOG chart is helm-installed with exactly the
+# values the Composition CR carries) and Keystone's Apache/OIDC image (the objects under test are plain
+# Keystone v3 API objects).
+set -euo pipefail
+
+NS=krateo-system
+KS_DIR="${KS_DIR:-${RUNNER_TEMP:-/tmp}/ks}"
+KS_VERSION="${KS_VERSION:-29.1.0}"
+KS_URL_IN_CLUSTER="http://keystone-api.${NS}.svc.cluster.local:5000/v3"
+KS_LOCAL="http://127.0.0.1:5000/v3"
+OASGEN_VERSION="${OASGEN_VERSION:-1.11.0}"
+KIND_VERSION=v0.32.0
+KIND_NODE='kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5'
+CHART_DIR="${CHART_DIR:-helm/child-sso-federation}"
+RELEASED_VERSION="${RELEASED_VERSION:-0.1.22}"
+VALUES_FILE="${VALUES_FILE:-$CHART_DIR/ci/render-values.yaml}"
+KOG_RELEASE=openstack-keystone-kog
+export PATH="$KS_DIR/venv/bin:$PATH"
+
+val() { python3 -c "import yaml,sys;d=yaml.safe_load(open('$VALUES_FILE'))
+for k in sys.argv[1:]: d=d[k]
+print(d)" "$@"; }
+log()  { printf '%s [proof] %s\n' "$(date -u +%H:%M:%S)" "$*"; }
+# PASS/FAIL lines are what the PR quotes; keep their shape stable.
+pass() { printf 'PROOF-PASS %s\n' "$*"; }
+fail() { printf 'PROOF-FAIL %s\n' "$*"; FAILED=1; }
+expect_fail() { # a negative control: the command must fail
+  local what=$1; shift
+  if "$@" >/dev/null 2>&1; then fail "negative control did not trip: $what"; else pass "negative control tripped: $what"; fi
+}
+
+# ---------- cluster ----------
+cluster_up() {
+  sudo curl -fsSLo /usr/local/bin/kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+  sudo chmod +x /usr/local/bin/kind
+  kind create cluster --name proof --image "$KIND_NODE" --wait 120s
+  kubectl create namespace "$NS"
+  helm install oasgen-provider-crds oci://ghcr.io/krateo-platformops/charts/oasgen-provider-crds --version "$OASGEN_VERSION" -n "$NS" --wait
+  helm install oasgen-provider oci://ghcr.io/krateo-platformops/charts/oasgen-provider --version "$OASGEN_VERSION" -n "$NS" --wait --timeout 5m
+  # The Composition kinds job 10 applies. core-provider is not part of this proof: it is replaced by
+  # permissive CRDs, and the keystone KOG is helm-installed below with the values its CR carries.
+  for spec in "keycloaks Keycloak" "keycloakconfigkogs KeycloakConfigKog" "openstackkeystoneoperatorkogs OpenstackKeystoneOperatorKog"; do
+    set -- $spec
+    kubectl apply -f - <<CRD
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: $1.composition.krateo.io}
+spec:
+  group: composition.krateo.io
+  scope: Namespaced
+  names: {plural: $1, kind: $2, singular: $(echo "$2" | tr 'A-Z' 'a-z')}
+  versions:
+$(for v in v0-1-3 v0-2-3 v0-4-3; do printf '  - {name: %s, served: true, storage: %s, schema: {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}}\n' "$v" "$([ "$v" = v0-4-3 ] && echo true || echo false)"; done)
+CRD
+  done
+  # Keystone's Service. No Endpoints until Keystone runs: until then a call gets "connection refused".
+  kubectl -n "$NS" apply -f - <<SVC
+apiVersion: v1
+kind: Service
+metadata: {name: keystone-api}
+spec:
+  ports: [{name: api, port: 5000, targetPort: 5000}]
+SVC
+}
+
+keystone_endpoints() {
+  local gw
+  gw=$(docker network inspect kind -f '{{range .IPAM.Config}}{{.Gateway}} {{end}}' | tr ' ' '\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+  kubectl -n "$NS" apply -f - <<EP
+apiVersion: v1
+kind: Endpoints
+metadata: {name: keystone-api}
+subsets: [{addresses: [{ip: $gw}], ports: [{name: api, port: 5000}]}]
+EP
+}
+
+# ---------- Keystone ----------
+ks_install() {
+  mkdir -p "$KS_DIR"
+  python3 -m venv "$KS_DIR/venv"
+  "$KS_DIR/venv/bin/pip" install -q "keystone==$KS_VERSION" gunicorn pyyaml
+}
+ks_conf() {
+  cat > "$KS_DIR/keystone.conf" <<CONF
+[DEFAULT]
+log_dir = $KS_DIR/log
+[database]
+connection = sqlite:///$KS_DIR/keystone.db
+[token]
+provider = fernet
+[fernet_tokens]
+key_repository = $KS_DIR/fernet-keys
+[credential]
+key_repository = $KS_DIR/credential-keys
+[auth]
+methods = password,token
+CONF
+}
+ks_init() { # <admin password>
+  ks_conf
+  mkdir -p "$KS_DIR/log" "$KS_DIR/fernet-keys" "$KS_DIR/credential-keys"
+  local m=(keystone-manage --config-file "$KS_DIR/keystone.conf")
+  "${m[@]}" db_sync
+  "${m[@]}" fernet_setup --keystone-user "$(id -un)" --keystone-group "$(id -gn)"
+  "${m[@]}" credential_setup --keystone-user "$(id -un)" --keystone-group "$(id -gn)"
+  "${m[@]}" bootstrap --bootstrap-password "$1" --bootstrap-username admin --bootstrap-project-name admin \
+    --bootstrap-role-name admin --bootstrap-service-name keystone --bootstrap-region-id RegionOne \
+    --bootstrap-admin-url "$KS_URL_IN_CLUSTER" --bootstrap-public-url "$KS_URL_IN_CLUSTER" --bootstrap-internal-url "$KS_URL_IN_CLUSTER"
+}
+ks_start() {
+  OS_KEYSTONE_CONFIG_FILES="$KS_DIR/keystone.conf" nohup "$KS_DIR/venv/bin/gunicorn" --bind 0.0.0.0:5000 \
+    --workers 1 --threads 8 --timeout 120 'keystone.server.wsgi:initialize_public_application()' \
+    > "$KS_DIR/gunicorn.log" 2>&1 &
+  echo $! > "$KS_DIR/gunicorn.pid"
+  local i
+  for i in $(seq 1 60); do curl -fsS "http://127.0.0.1:5000/v3" >/dev/null 2>&1 && return 0; sleep 1; done
+  tail -50 "$KS_DIR/gunicorn.log" >&2; return 1
+}
+ks_stop() { [ -f "$KS_DIR/gunicorn.pid" ] && kill "$(cat "$KS_DIR/gunicorn.pid")" 2>/dev/null || true; pkill -f 'keystone.server.wsgi' 2>/dev/null || true; sleep 1; }
+ks_wipe() { # <new admin password>: Keystone recreated from nothing, with a new password and new fernet keys
+  ks_stop
+  rm -rf "$KS_DIR/keystone.db" "$KS_DIR/fernet-keys" "$KS_DIR/credential-keys"
+  ks_init "$1"; ks_start
+}
+ks_token() { # <admin password>
+  curl -fsS -D - -o /dev/null -X POST "$KS_LOCAL/auth/tokens" -H 'Content-Type: application/json' \
+    -d '{"auth":{"identity":{"methods":["password"],"password":{"user":{"name":"admin","domain":{"id":"default"},"password":"'"$1"'"}}},"scope":{"project":{"name":"admin","domain":{"id":"default"}}}}}' \
+    | tr -d '\r' | awk 'tolower($1)=="x-subject-token:"{print $2}'
+}
+admin_secret() { # <password>: the OpenStack blueprint's openrc Secret
+  kubectl -n "$NS" create secret generic keystone-keystone-admin \
+    --from-literal=OS_AUTH_URL="$KS_URL_IN_CLUSTER" --from-literal=OS_REGION_NAME=RegionOne \
+    --from-literal=OS_INTERFACE=internal --from-literal=OS_IDENTITY_API_VERSION=3 \
+    --from-literal=OS_USERNAME=admin --from-literal=OS_PASSWORD="$1" --from-literal=OS_PROJECT_NAME=admin \
+    --from-literal=OS_USER_DOMAIN_NAME=Default --from-literal=OS_PROJECT_DOMAIN_NAME=Default \
+    --dry-run=client -o yaml | kubectl apply -f -
+}
+
+# ---------- chart rendering ----------
+render() { # <chart ref> <template> [helm args]
+  local ref=$1 tpl=$2; shift 2
+  helm template t "$ref" -n "$NS" -f "$VALUES_FILE" --show-only "templates/$tpl" "$@"
+}
+# A rendered Job without its wait-loop initContainer (the gate polls for the Deployments of a real child).
+apply_job_no_wait() { # stdin: rendered yaml
+  python3 - <<'PY' | kubectl apply -f -
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(sys.stdin) if d]
+for d in docs:
+    if d.get("kind") == "Job":
+        d["spec"]["template"]["spec"].pop("initContainers", None)
+print(yaml.safe_dump_all(docs))
+PY
+}
+kog_version() { python3 -c "import yaml,sys; print(yaml.safe_load(open('$CHART_DIR/values.yaml'))['charts']['keystoneKog']['version'])"; }
+# helm install/upgrade of the keystone KOG with the values its Composition CR carries (core-provider's job).
+kog_apply() { # <chart version> <CR name>
+  kubectl -n "$NS" get openstackkeystoneoperatorkogs.composition.krateo.io "$2" -o json | jq '.spec' > "$KS_DIR/kog-values.json"
+  helm upgrade --install "$KOG_RELEASE" oci://ghcr.io/krateo-blueprints/charts/openstack-keystone-operator-kog \
+    --version "$1" -n "$NS" -f "$KS_DIR/kog-values.json" --timeout 5m
+}
+
+# ---------- assertions ----------
+IDENTITY_KINDS="identitydomains identityprojects identityfederationproviders identitymappings identityfederationprotocols"
+cr_states() { # one line per CR: kind/name Ready Synced
+  for k in $IDENTITY_KINDS; do
+    kubectl -n "$NS" get "$k.identity.openstack.krateo.io" -o json 2>/dev/null \
+    | jq -r --arg k "$k" '.items[]|"\($k)/\(.metadata.name) Ready=\((.status.conditions//[])|map(select(.type=="Ready"))|.[0].status//"-") Synced=\((.status.conditions//[])|map(select(.type=="Synced"))|.[0].status//"-") \((.status.conditions//[])|map(select(.status!="True"))|.[0].message//"")"'
+  done
+}
+all_ready() { # exit 0 when all five resource CRs exist and are Ready=True
+  local n
+  n=$(for k in $IDENTITY_KINDS; do kubectl -n "$NS" get "$k.identity.openstack.krateo.io" -o json 2>/dev/null | jq -r '.items[]|((.status.conditions//[])|map(select(.type=="Ready" and .status=="True"))|length)'; done | grep -c '^1$' || true)
+  [ "$n" = 5 ]
+}
+wait_ready() { # <seconds>
+  local end=$(( $(date +%s) + $1 ))
+  until all_ready; do
+    [ "$(date +%s)" -lt "$end" ] || { cr_states; return 1; }
+    sleep 10
+  done
+}
+# What Keystone itself holds: the check that the objects exist where it matters, not only that the CRs say so.
+# Prints a JSON snapshot on stdout and fails when any object is missing or wrong.
+ks_snapshot() { # <admin password> <domain> <project> <issuer>
+  local pw=$1 domain=$2 project=$3 issuer=$4 tok did pid idp map proto
+  tok=$(ks_token "$pw") || return 1
+  [ -n "$tok" ] || return 1
+  g() { curl -fsS -H "X-Auth-Token: $tok" "$KS_LOCAL$1"; }
+  did=$(g "/domains?name=$domain" | jq -r '.domains[0].id // empty'); [ -n "$did" ] || return 1
+  pid=$(g "/projects?name=$project&domain_id=$did" | jq -r '.projects[0].id // empty'); [ -n "$pid" ] || return 1
+  idp=$(g "/OS-FEDERATION/identity_providers/keycloak"); [ "$(echo "$idp" | jq -r '.identity_provider.domain_id')" = "$did" ] || return 1
+  echo "$idp" | jq -e --arg i "$issuer" '.identity_provider.remote_ids|index($i)' >/dev/null || return 1
+  map=$(g "/OS-FEDERATION/mappings/keycloak_mapping"); echo "$map" | jq -e --arg p "$project" '.mapping.rules[0].local[1].projects[0].name==$p' >/dev/null || return 1
+  proto=$(g "/OS-FEDERATION/identity_providers/keycloak/protocols/openid"); [ "$(echo "$proto" | jq -r '.protocol.mapping_id')" = keycloak_mapping ] || return 1
+  jq -n --arg d "$did" --arg p "$pid" '{domain:$d,project:$p,idp:"keycloak",mapping:"keycloak_mapping",protocol:"openid"}'
+}
+wait_keystone_snapshot() { # <seconds> <pw> <domain> <project> <issuer>
+  local end=$(( $(date +%s) + $1 )); shift
+  until ks_snapshot "$@" >"$KS_DIR/snapshot.json" 2>/dev/null; do
+    [ "$(date +%s)" -lt "$end" ] || return 1
+    sleep 10
+  done
+}
+dump_state() {
+  echo "::group::state"; kubectl get pods -A 2>&1 | tail -40; cr_states || true
+  kubectl -n "$NS" get restdefinitions 2>&1 | tail -20
+  for d in $(kubectl -n "$NS" get deploy -o name 2>/dev/null | grep -i 'rdc\|identity\|auth-bridge'); do echo "--- $d"; kubectl -n "$NS" logs "$d" --tail=25 2>&1 | tail -25; done
+  tail -30 "$KS_DIR/gunicorn.log" 2>/dev/null || true
+  echo "::endgroup::"
+}

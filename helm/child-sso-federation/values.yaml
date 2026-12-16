@@ -53,6 +53,10 @@ tenantUser:
   #   key: password
 
 openstack:
+  # Create the tenant's Openstack CR (once, never re-patched). Set false when the platform leaves creating
+  # the instance to the tenant (a portal form): the federation objects below are declared either way and
+  # connect as soon as the tenant's Keystone exists.
+  instantiate: true
   profile: identity      # identity = MariaDB+Memcached+Keystone+Glance+Horizon
   # The tunnel NIC MTU of the nodes the child's OpenStack runs on, set as the Openstack CR's
   # network.underlayMTU. openstack 0.3.74 refuses to start neutron's OVS agent when the node MTU is
@@ -63,23 +67,11 @@ openstack:
   # The Keystone project federated users are auto-provisioned into. REQUIRED, no default.
   project: ""
 
-# Keystone admin credentials (OSH-created RC secret) used to drive the Keystone
-# REST API for federation setup + tenant-cred provisioning.
+# The Keystone admin credentials Secret the OpenStack blueprint creates (OS_* keys). The keystone KOG's
+# auth bridge mounts it directly (authBridge.openrcSecret) and re-reads it while running, so a rotated
+# or recreated admin password needs no step here and no copy of it is written anywhere else.
 keystone:
   adminSecret: keystone-keystone-admin
-  # keys within adminSecret (OSH openrc shape); fallbacks apply if a key is empty.
-  keys:
-    username: OS_USERNAME
-    password: OS_PASSWORD
-    projectName: OS_PROJECT_NAME
-    userDomainName: OS_USER_DOMAIN_NAME
-    projectDomainName: OS_PROJECT_DOMAIN_NAME
-  # Fernet resilience: on a fresh install a keystone helm re-render can wipe the
-  # keystone-fernet-keys Secret (credential-keys survive, fernet doesn't) -> token
-  # 500s (KeysNotFound). This Job repopulates the keyset if it is EMPTY + rolls
-  # keystone-api. Idempotent: a no-op when the keyset already has entries.
-  fernetEnsure:
-    enabled: true
 
 # Published charts registered as CompositionDefinitions / instantiated.
 charts:
@@ -91,7 +83,7 @@ charts:
     version: "0.4.3"
   keystoneKog:
     url: "oci://ghcr.io/krateo-blueprints/charts/openstack-keystone-operator-kog"
-    version: "0.2.3"
+    version: "0.4.3"
   openstack:
     url: "oci://ghcr.io/krateo-blueprints/charts/openstack"
     version: "0.3.6"
@@ -102,8 +94,12 @@ charts:
 compositionApiVersions:
   keycloak: "composition.krateo.io/v0-1-3"
   keycloakConfigKog: "composition.krateo.io/v0-4-3"
-  keystoneKog: "composition.krateo.io/v0-2-3"
+  keystoneKog: "composition.krateo.io/v0-4-3"
   openstack: "composition.krateo.io/v0-3-74"
+  # apiVersions of the objects the keystone KOG generates (its OpenAPI document's version and the
+  # per-kind Configuration): the Keystone federation objects declared in 10-job-preflight.
+  keystoneIdentity: "identity.openstack.krateo.io/v3-0"
+  keystoneIdentityConfiguration: "identity.openstack.krateo.io/v1alpha1"
 
 # In-cluster service endpoints (server-to-server; NOT the issuer). Admin/token
 # calls take these fast in-cluster paths, unaffected by external TLS.

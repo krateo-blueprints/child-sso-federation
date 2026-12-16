@@ -26,7 +26,7 @@ roleRef:
   name: csso-crd-reader
 subjects:
 {{- $ns := include "child-sso.namespace" . }}
-{{- range $sa := list "csso-preflight" "csso-keycloak-bootstrap" "csso-realm-apply" "csso-authn-oidcconfig" "csso-openstack-instantiate" "csso-keystone-federation" "csso-bridge-tenant-cred" "csso-keystone-fernet" "csso-mfa-bootstrap" }}
+{{- range $sa := list "csso-preflight" "csso-keycloak-bootstrap" "csso-realm-apply" "csso-authn-oidcconfig" "csso-openstack-instantiate" "csso-mfa-bootstrap" }}
   - kind: ServiceAccount
     name: {{ $sa }}
     namespace: {{ $ns }}

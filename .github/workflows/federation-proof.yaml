@@ -1,0 +1,44 @@
+name: federation-proof
+# Runs the real Keystone (pip), the published oasgen-provider and keystone KOG charts, and this chart's own
+# job 10, on kind. See hack/ci/federation-proof/lib.sh for what is real and what is replaced.
+on:
+  pull_request:
+    paths:
+      - "helm/child-sso-federation/**"
+      - "hack/ci/federation-proof/**"
+      - ".github/workflows/federation-proof.yaml"
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  fresh:
+    name: declared before Keystone exists; Keystone recreated
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: proof (a, b, negative controls)
+        shell: bash
+        run: hack/ci/federation-proof/fresh.sh 2>&1 | tee fresh.log
+      - name: result lines
+        if: always()
+        run: grep -E '^PROOF-' fresh.log || true
+  upgrade:
+    name: upgrade from the released chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: proof (c, negative controls)
+        shell: bash
+        run: hack/ci/federation-proof/upgrade.sh 2>&1 | tee upgrade.log
+      - name: result lines
+        if: always()
+        run: grep -E '^PROOF-' upgrade.log || true
