@@ -1,23 +1,33 @@
-{{- if .Values.demoUser }}
+{{- if .Values.tenantUser.username }}
 {{- $ns := include "child-sso.namespace" . }}
-{{- $user := .Values.demoUser }}
+{{- $user := .Values.tenantUser.username }}
 {{- $secretName := printf "%s-password" $user }}
-{{/* 07 — a krateo-auth-basic User matching demoUser, so the child-portal login
-     identity EQUALS the token-bridge tenant mapping. The bridge maps the caller's
-     Krateo JWT `username` -> TENANT_CRED_DIR/<username>.json, and bridge-tenant-cred
-     writes the cred file keyed on demoUser (sso-bridge-<demoUser>). Without a login
-     user == demoUser, the only basic users are the installer defaults (admin/cyberjoker)
-     and the bridge 403s ("no tenant mapping"). The User CRD comes from krateo-auth-basic
-     (installer catalog); child-sso-federation runs after the installer so it exists.
-     Password is lookup-preserved: reuse the live Secret if present, else demoUserPassword
-     or a generated one -> byte-stable across re-renders. Read it from Secret
-     <demoUser>-password for programmatic login. */}}
+{{/* 07 — a krateo-auth-basic User for the tenant identity (tenantUser.username), so the
+     child-portal login identity equals the federated identity. The User CRD comes from
+     krateo-auth-basic (installer catalog); child-sso-federation runs after the installer so it
+     exists.
+
+     Password, two modes:
+       - tenantUser.passwordSecretRef set: the User's passwordRef points straight at that
+         existing Secret at runtime. Nothing is read at render time and no Secret is emitted,
+         so the value never passes through values or a rendered manifest.
+       - unset: a random password is generated and lookup-preserved in Secret
+         <username>-password (reuse the live Secret if present) -> byte-stable across
+         re-renders. (The Secret name predates the rename and is kept so live Secrets carry
+         over.) */}}
+{{- $ref := .Values.tenantUser.passwordSecretRef }}
+{{- $pwName := $secretName }}
+{{- $pwKey := "password" }}
+{{- if $ref }}
+{{-   $pwName = required "tenantUser.passwordSecretRef.name is required" $ref.name }}
+{{-   $pwKey = required "tenantUser.passwordSecretRef.key is required" $ref.key }}
+{{- else }}
 {{- $existing := (lookup "v1" "Secret" $ns $secretName) }}
 {{- $pw := "" }}
 {{- if and $existing $existing.data (hasKey $existing.data "password") }}
 {{-   $pw = index $existing.data "password" | b64dec }}
 {{- else }}
-{{-   $pw = .Values.demoUserPassword | default (randAlphaNum 20) }}
+{{-   $pw = randAlphaNum 20 }}
 {{- end }}
 apiVersion: v1
 kind: Secret
@@ -30,6 +40,7 @@ type: kubernetes.io/basic-auth
 stringData:
   password: {{ $pw | quote }}
 ---
+{{- end }}
 apiVersion: basic.authn.krateo.io/v1alpha1
 kind: User
 metadata:
@@ -41,13 +52,13 @@ spec:
   displayName: {{ $user | title }}
   # 0.1.5: avatarURL is a REQUIRED field on basic.authn.krateo.io/User — omitting it
   # fails admission ("spec.avatarURL: Required value") so the User never lands (while the
-  # password Secret does), and portal login as demoUser 404s.
-  avatarURL: {{ .Values.demoUserAvatarURL | default "https://www.gravatar.com/avatar/?d=identicon" | quote }}
+  # password Secret does), and portal login as the tenant user 404s.
+  avatarURL: {{ .Values.tenantUser.avatarURL | default "https://www.gravatar.com/avatar/?d=identicon" | quote }}
   groups:
     - admins
     - devs
   passwordRef:
-    key: password
-    name: {{ $secretName }}
+    key: {{ $pwKey }}
+    name: {{ $pwName }}
     namespace: {{ $ns }}
 {{- end }}

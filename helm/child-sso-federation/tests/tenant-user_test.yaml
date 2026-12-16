@@ -1,0 +1,98 @@
+suite: tenant user
+templates:
+  - templates/07-basic-user.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: renders nothing without a username
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: username renders into the User and the generated Secret name
+    set:
+      tenantUser.username: alice
+    asserts:
+      - hasDocuments:
+          count: 2
+      - documentIndex: 0
+        isKind:
+          of: Secret
+      - documentIndex: 0
+        equal:
+          path: metadata.name
+          value: alice-password
+      - documentIndex: 1
+        isKind:
+          of: User
+      - documentIndex: 1
+        equal:
+          path: metadata.name
+          value: alice
+      - documentIndex: 1
+        equal:
+          path: spec.passwordRef
+          value:
+            key: password
+            name: alice-password
+            namespace: krateo-system
+  - it: generated path stays 20 random chars with default avatar
+    set:
+      tenantUser.username: alice
+    asserts:
+      - documentIndex: 0
+        matchRegex:
+          path: stringData.password
+          pattern: "^[A-Za-z0-9]{20}$"
+      - documentIndex: 1
+        equal:
+          path: spec.avatarURL
+          value: https://www.gravatar.com/avatar/?d=identicon
+  - it: passwordSecretRef points the User at the existing Secret and emits no Secret
+    set:
+      tenantUser.username: alice
+      tenantUser.avatarURL: https://example.com/a.png
+      tenantUser.passwordSecretRef:
+        name: my-pw
+        key: pw
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: User
+      - equal:
+          path: spec.passwordRef
+          value:
+            key: pw
+            name: my-pw
+            namespace: krateo-system
+      - equal:
+          path: spec.avatarURL
+          value: https://example.com/a.png
+  - it: passwordSecretRef needs both name and key
+    set:
+      tenantUser.username: alice
+      tenantUser.passwordSecretRef:
+        name: my-pw
+    asserts:
+      - failedTemplate: {}
+  - it: refuses the removed demoUser key
+    set:
+      tenantUser.username: alice
+      demoUser: alice
+    asserts:
+      - failedTemplate: {}
+  - it: refuses the removed demoUserPassword key
+    set:
+      tenantUser.username: alice
+      demoUserPassword: hunter2
+    asserts:
+      - failedTemplate: {}
+  - it: refuses the removed demoUserAvatarURL key
+    set:
+      tenantUser.username: alice
+      demoUserAvatarURL: x
+    asserts:
+      - failedTemplate: {}

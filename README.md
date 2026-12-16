@@ -8,13 +8,38 @@ It delivers, per tenant, idempotently and wave-sequenced via plain bootstrap Job
 hooks):
 
 - **Keycloak IdP** (realm `krateo`, clients, https issuer) + **Keystone OIDC federation**
-  (IdentityProvider / mapping / protocol, `keycloak` domain, `demo` project) + **Horizon WebSSO**.
+  (IdentityProvider / mapping / protocol, `keycloak` domain, the project named by `openstack.project`) + **Horizon WebSSO**.
 - **basic-auth token-bridge**: verifies a Krateo authn JWT locally (HS256) and mints a native
   Keystone token → Horizon logs the user straight in (no second login).
 - **step-up MFA** on the child apiserver: a Keycloak `browser-mfa` flow + a `kubernetes` public
-  client + a demo user with TOTP, plus a `ValidatingAdmissionPolicy` requiring `acr=2` (a fresh
+  client + a user with TOTP (`mfa.username`), plus a `ValidatingAdmissionPolicy` requiring `acr=2` (a fresh
   second factor) to DELETE a `composition.krateo.io` — enforced against the child's own apiserver
   (paired with `selfservice-krateo` ≥ 0.2.4 which wires `--authentication-config`).
+
+## Required values (no defaults)
+Run-specific values are inputs, never baked defaults. The render fails with a message naming the key when one is missing:
+
+| key | required when | meaning |
+|---|---|---|
+| `baseHost` | always | the child external base host |
+| `openstack.project` | always | Keystone project federated users are provisioned into |
+| `mfa.username` | `mfa.enabled` (default true) | Keycloak user enrolled with password + TOTP |
+| `mfa.adminGroup` | `mfa.enabled` | Keycloak group allowed to delete Compositions after step-up |
+
+Optional: `mfa.email`, `mfa.firstName`, `mfa.lastName` (names default to the username; email is omitted when empty).
+
+**Breaking values change** (callers that relied on the old defaults): `mfa.demoUser` is renamed `mfa.username`,
+`openstack.demoProject` is renamed `openstack.project`, and the old defaults for `mfa.demoUser`, `mfa.adminGroup` and
+`openstack.demoProject` are removed. Callers must now pass `openstack.project`, and `mfa.username` + `mfa.adminGroup`
+unless they set `mfa.enabled=false`. The user is no longer created with a generated email address; set `mfa.email` if
+the realm requires one.
+
+**Breaking values change (tenant identity)**: `demoUser` is renamed `tenantUser.username`, `demoUserAvatarURL` is renamed
+`tenantUser.avatarURL`, and `demoUserPassword` (a plaintext password in values) is removed. To use a password you
+manage, create a Secret in `namespace` and set `tenantUser.passwordSecretRef: {name, key}`; the User's `passwordRef`
+points at it at runtime and the chart never reads it. With no reference the chart still generates a random password,
+lookup-preserved in Secret `<username>-password` (the name is unchanged, so live Secrets carry over). The schema
+refuses the three removed keys, so a stale values file fails the render instead of being ignored.
 
 ## Publish (CI only — never `helm push` locally)
 Merge to `main`, then push a semver tag from `main`:
