@@ -38,7 +38,7 @@ log "auth bridge before the admin Secret exists: $phase"
 expect_fail "a-d: the Keystone-side check fails when Keystone is absent" ks_snapshot "$P1" "$DOMAIN" "$PROJECT" "$ISSUER"
 
 log "Keystone appears (password 1) and the blueprint's admin Secret is created"
-ks_init "$P1"; ks_start; keystone_endpoints; admin_secret "$P1"
+ks_init "$P1"; log "init done"; ks_start; log "keystone up"; keystone_endpoints; log "endpoints set"; admin_secret "$P1"; log "admin secret set"
 if wait_ready 900; then pass "a2: all five resources Ready after Keystone appeared"; else fail "a2: resources did not become Ready"; fi
 if wait_keystone_snapshot 120 "$P1" "$DOMAIN" "$PROJECT" "$ISSUER"; then
   pass "a3: Keystone holds domain/project/identity provider/mapping/protocol: $(jq -c . "$KS_DIR/snapshot.json")"

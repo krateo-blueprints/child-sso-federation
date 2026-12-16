@@ -111,11 +111,11 @@ CONF
 ks_init() { # <admin password>
   ks_conf
   mkdir -p "$KS_DIR/fernet-keys" "$KS_DIR/fernet-receipt-keys" "$KS_DIR/credential-keys"
-  local m=(keystone-manage --config-file "$KS_DIR/keystone.conf")
-  "${m[@]}" db_sync
+  local m=(timeout 120 keystone-manage --config-file "$KS_DIR/keystone.conf")
+  log "keystone db_sync"; "${m[@]}" db_sync
   "${m[@]}" fernet_setup --keystone-user "$(id -un)" --keystone-group "$(id -gn)"
   "${m[@]}" credential_setup --keystone-user "$(id -un)" --keystone-group "$(id -gn)"
-  "${m[@]}" bootstrap --bootstrap-password "$1" --bootstrap-username admin --bootstrap-project-name admin \
+  log "keystone bootstrap"; "${m[@]}" bootstrap --bootstrap-password "$1" --bootstrap-username admin --bootstrap-project-name admin \
     --bootstrap-role-name admin --bootstrap-service-name keystone --bootstrap-region-id RegionOne \
     --bootstrap-admin-url "$KS_URL_IN_CLUSTER" --bootstrap-public-url "$KS_URL_IN_CLUSTER" --bootstrap-internal-url "$KS_URL_IN_CLUSTER"
 }
@@ -124,6 +124,7 @@ ks_start() {
     --workers 1 --threads 8 --timeout 120 'keystone.server.wsgi:initialize_public_application()' \
     > "$KS_DIR/gunicorn.log" 2>&1 &
   echo $! > "$KS_DIR/gunicorn.pid"
+  log "gunicorn started pid $(cat "$KS_DIR/gunicorn.pid")"
   local i
   for i in $(seq 1 60); do curl -fsS "http://127.0.0.1:5000/v3" >/dev/null 2>&1 && return 0; sleep 1; done
   tail -50 "$KS_DIR/gunicorn.log" >&2; return 1
