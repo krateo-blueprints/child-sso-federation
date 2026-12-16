@@ -174,7 +174,7 @@ jobs:
         run: hack/ci/federation-proof/group.sh 2>&1 | tee group.log
       - name: result lines
         if: always()
-        run: grep -E '^(PROOF-|g-state|ATTR|GROUP-|WIRE-|SAVED|CWRAP)' group.log || true
+        run: grep -E '^(PROOF-|BRIDGE-|g-state|ATTR|GROUP-|WIRE-|SAVED|CWRAP)' group.log || true
   recovery:
     if: inputs.only_variant == 'recovery'
     name: recovery after a 5xx before the create (g)

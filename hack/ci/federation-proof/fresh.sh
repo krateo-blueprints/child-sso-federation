@@ -16,6 +16,7 @@ P1="proof-pw-one-$RANDOM$RANDOM"; P2="proof-pw-two-$RANDOM$RANDOM"
 log "domain=$DOMAIN project=$PROJECT issuer=$ISSUER"
 
 cluster_up
+bridge_auth_watch_start
 
 log "apply the chart's preflight Job (job 10) before Keystone exists"
 render "$CHART_DIR" 01-rbac-crd-reader.yaml | kubectl apply -f -
@@ -62,7 +63,6 @@ ids_after=$(for k in $IDENTITY_KINDS; do kubectl -n $NS get "$k.identity.opensta
 
 # ---- (b) Keystone wiped and recreated with a new admin password
 log "Keystone is wiped and recreated with a new admin password; the admin Secret follows (as the blueprint does)"
-bridge_auth_watch_start
 ks_wipe "$P2"
 expect_fail "b-d: right after the wipe the check finds nothing (no stale pass)" ks_snapshot "$P2" "$DOMAIN" "$PROJECT" "$ISSUER"
 admin_secret "$P2"

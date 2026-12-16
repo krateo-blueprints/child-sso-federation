@@ -15,6 +15,7 @@ PROJECT=$(val openstack project)
 ISSUER="https://keycloak.$(val baseHost)/realms/krateo"
 P1="proof-pw-one-$RANDOM$RANDOM"
 cluster_up
+bridge_auth_watch_start
 ks_init "$P1"; ks_start; keystone_endpoints; admin_secret "$P1"
 
 TOK=$(ks_token "$P1")
