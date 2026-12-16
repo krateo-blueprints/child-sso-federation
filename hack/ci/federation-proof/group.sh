@@ -48,7 +48,7 @@ log "planted group $GROUP in another domain ($odom) with id $OG; declared domain
 
 end=$(( $(date +%s) + 300 ))
 until kubectl -n $NS get crd identitygroups.identity.openstack.krateo.io identitygroupconfigurations.identity.openstack.krateo.io >/dev/null 2>&1 || [ "$(date +%s)" -ge "$end" ]; do sleep 5; done
-GV=$(val compositionApiVersions keystoneIdentity); GCV=$(val compositionApiVersions keystoneIdentityConfiguration)
+GV=$(VALUES_FILE=$SRC_CHART_DIR/values.yaml val compositionApiVersions keystoneIdentity); GCV=$(VALUES_FILE=$SRC_CHART_DIR/values.yaml val compositionApiVersions keystoneIdentityConfiguration)
 for i in $(seq 1 30); do
 kubectl apply -f - <<EOG && break || sleep 10
 apiVersion: $GCV
