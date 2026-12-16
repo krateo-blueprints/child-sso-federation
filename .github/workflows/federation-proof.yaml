@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       only_variant:
-        description: "Run only one case: before, after, control (ambiguous create, with caller attribution), group, group / group-after (decoy group planted before / after the declared-domain group), recovery (manual recovery), recreate-domain / recreate-set (delete and re-apply measurement), annotate (remove external-create-pending), delete-healthy / delete-disable-via-cr / delete-cleared (delete measurements), rdc-1298 (the default cases and delete-cleared) or rdc-1298-group (group, group-after) against a rest-dynamic-controller built from rdc_ref; empty runs the default set"
+        description: "Run only one case: before, after, control (ambiguous create, with caller attribution), group, group / group-after (decoy group planted before / after the declared-domain group), recovery (manual recovery), recreate-domain / recreate-set (delete and re-apply measurement), annotate (remove external-create-pending), delete-healthy / delete-disable-via-cr / delete-cleared (delete measurements), rdc-1298 (the default cases and delete-cleared) or rdc-1298-group (group, group-after) or rdc-1298-fresh (fresh three times); fresh alone runs the fresh job on the published controller against a rest-dynamic-controller built from rdc_ref; empty runs the default set"
         required: false
         default: ""
       rdc_ref:
@@ -34,7 +34,7 @@ permissions:
   contents: read
 jobs:
   fresh:
-    if: inputs.only_variant == ''
+    if: ${{ inputs.only_variant == '' || inputs.only_variant == 'fresh' }}
     name: declared before Keystone exists; Keystone recreated
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -100,7 +100,7 @@ jobs:
         if: always()
         run: grep -E '^PROOF-' upgrade.log || true
   ambiguous:
-    if: ${{ !startsWith(inputs.only_variant, 'group') && inputs.only_variant != 'recovery' && !startsWith(inputs.only_variant, 'recreate') && inputs.only_variant != 'annotate' && !startsWith(inputs.only_variant, 'delete-') && !startsWith(inputs.only_variant, 'rdc-1298') }}
+    if: ${{ !startsWith(inputs.only_variant, 'group') && inputs.only_variant != 'recovery' && !startsWith(inputs.only_variant, 'recreate') && inputs.only_variant != 'annotate' && !startsWith(inputs.only_variant, 'delete-') && !startsWith(inputs.only_variant, 'rdc-1298') && inputs.only_variant != 'fresh' }}
     name: ambiguous create recovers (${{ matrix.variant }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -396,7 +396,7 @@ jobs:
         run: |
           export RDC_IMAGE_TAR="$RUNNER_TEMP/rdc.tar" RDC_IMAGE_REF="kind.local/krateo-platformops/rest-dynamic-controller:pr1298-${RDC_BUILD_SHA:0:8}"
           case "${{ matrix.case }}" in
-            fresh) hack/ci/federation-proof/fresh.sh ;;
+            fresh|fresh-*) hack/ci/federation-proof/fresh.sh ;;
             upgrade) hack/ci/federation-proof/upgrade.sh ;;
             delete-cleared) hack/ci/federation-proof/delete.sh cleared ;;
             group) GROUP_ARM=before hack/ci/federation-proof/group.sh ;;

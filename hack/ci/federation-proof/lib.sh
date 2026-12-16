@@ -258,7 +258,7 @@ all_ready() { # exit 0 when all five resource CRs exist and are Ready=True
 wait_ready() { # <seconds>
   local end=$(( $(date +%s) + $1 )) n=0
   until all_ready; do
-    if [ "$(date +%s)" -ge "$end" ]; then log "wait_ready: timed out"; cr_states; return 1; fi
+    if [ "$(date +%s)" -ge "$end" ]; then log "wait_ready: timed out"; cr_states; bridge_diag || true; return 1; fi
     n=$((n+1)); [ $((n % 6)) = 0 ] && { log "wait_ready: still waiting"; cr_states; }
     sleep 10
   done
@@ -285,7 +285,15 @@ wait_keystone_snapshot() { # <seconds> <pw> <domain> <project> <issuer>
     sleep 10
   done
 }
+# The auth bridge's state at the moment of a failure: status, restarts, readiness, and the first timeout a controller logged.
+bridge_diag() {
+  echo "--- auth-bridge pods at $(date -u +%T): name phase ready restarts"
+  kubectl -n "$NS" get pods -o json 2>/dev/null | jq -r '.items[]|select(.metadata.name|test("auth-bri"))|"BRIDGE-POD \(.metadata.name) phase=\(.status.phase) ready=\([.status.containerStatuses[]?.ready]|all) restarts=\([.status.containerStatuses[]?.restartCount]|add) started=\(.status.startTime) last-state=\([.status.containerStatuses[]?.lastState|keys[]?]|join(","))"' || true
+  kubectl -n "$NS" get endpoints -o json 2>/dev/null | jq -r '.items[]|select(.metadata.name|test("auth-bri"))|"BRIDGE-ENDPOINTS \(.metadata.name) ready-addresses=\([.subsets[]?.addresses[]?]|length) not-ready=\([.subsets[]?.notReadyAddresses[]?]|length)"' || true
+  for d in $(kubectl -n "$NS" get deploy -o name 2>/dev/null | grep -i 'identity\|domain\|project\|controller'); do kubectl -n "$NS" logs "$d" --timestamps 2>/dev/null | grep -m1 -E 'Client.Timeout|context deadline|timeout' | sed "s|^|FIRST-TIMEOUT $d |" | cut -c1-420; done || true
+}
 dump_state() {
+  bridge_diag || true
   print_requests || true
   echo "::group::state"; kubectl get pods -A 2>&1 | tail -40; cr_states || true
   kubectl -n "$NS" get restdefinitions 2>&1 | tail -20
