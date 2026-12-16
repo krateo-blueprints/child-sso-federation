@@ -13,7 +13,7 @@ chk() { # <case> <object> <jq expression that must be true> <label>
   local o; o="$(get "$2" 2>&1)" || { res "$1" FAIL "$4: cannot read $2: $o"; return; }
   if echo "$o" | jq -e "$3" >/dev/null; then res "$1" PASS "$4"; else res "$1" FAIL "$4 :: spec=$(echo "$o" | jq -c .spec)"; fi
 }
-ALL='.spec.console == {url:"https://horizon.tenant.example.com",label:"Console"}
+ALL='.spec.console == {url:"https://horizon.tenant.example.com"}
  and .spec.scheduling.controlPlaneNodeLabel == {key:"kubernetes.io/os",value:"linux"}
  and (.spec.componentValues.horizon.conf.horizon.local_settings.config
       | .use_ssl=="True" and .csrf_cookie_secure=="True" and .session_cookie_secure=="True" and .session_cookie_httponly=="True"
@@ -40,8 +40,44 @@ wait_active() { # <jq check on a probe object>: create probes until the policy h
 echo "== cluster"; kubectl version -o json | jq -c '.serverVersion|{gitVersion,major,minor}'
 kubectl api-resources --api-group=admissionregistration.k8s.io | grep -i mutating
 kubectl create namespace krateo-system >/dev/null 2>&1
-kubectl apply -f hack/mapol/crd.yaml >/dev/null && kubectl wait --for=condition=Established crd/widgets.mapol.example.test --timeout=60s
+kubectl apply -f hack/mapol/crd.yaml >/dev/null && kubectl wait --for=condition=Established crd/widgets.mapol.example.test crd/gadgets.mapol.example.test --timeout=60s
 
+echo "== isolated parameter probe (first policy in the cluster): does a policy see a changed or deleted parameter?"
+kubectl create configmap probe-params -n krateo-system --from-literal=v=one >/dev/null
+kubectl apply -f - >/dev/null <<'P'
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata: {name: param-probe}
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: Never
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [mapol.example.test], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [widgets]}
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: '[JSONPatch{op: "add", path: "/spec/componentValues/keystone/probe", value: params.data.v}]'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata: {name: param-probe}
+spec:
+  policyName: param-probe
+  paramRef: {name: probe-params, namespace: krateo-system, parameterNotFoundAction: Deny}
+P
+probe() { mk "$1" v1 '{"componentValues":{"keystone":{}}}' | kubectl create -f - 2>&1 | tail -1; get "$1" 2>/dev/null | jq -c '.spec.componentValues.keystone'; }
+for i in 1 2 3 4 5 6 7 8 9 10; do o="$(probe "pp-$i")"; case "$o" in *one*) break;; esac; sleep 2; done
+echo "probe, parameter v=one: $o"
+kubectl patch configmap probe-params -n krateo-system --type merge -p '{"data":{"v":"two"}}' >/dev/null
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do o="$(probe "pq-$i")"; case "$o" in *two*) break;; esac; sleep 2; done
+echo "probe after the parameter changed to two (attempt $i): $o"
+kubectl delete configmap probe-params -n krateo-system >/dev/null
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do o="$(probe "pr-$i")"; case "$o" in *created*) sleep 2;; *) break;; esac; done
+echo "probe after the parameter was deleted (attempt $i): $o"
+kubectl delete mutatingadmissionpolicybinding param-probe >/dev/null; kubectl delete mutatingadmissionpolicy param-probe >/dev/null
+kubectl delete widgets.mapol.example.test --all -n default >/dev/null
 echo "== case 7: negative control, no policy"
 mk neg v1 '{}' | kubectl create -f - >/dev/null
 chk 7 neg '(.spec.scheduling==null) and (.spec.componentValues==null)' "without the policy the fields are empty"
@@ -104,9 +140,9 @@ mk c1 v1 '{}' | kubectl create -f -
 chk 1 c1 "$ALL" "all fields set"
 
 echo "== case 2: other components and an existing auth block"
-mk c2 v1 '{"componentValues":{"keystone":{"conf":{"keep":1}},"horizon":{"conf":{"horizon":{"local_settings":{"config":{"auth":{"sso":{"enabled":true}},"debug":"x"}},"other":"y"}},"images":{"tag":"t"}}}}' | kubectl create -f -
+mk c2 v1 '{"componentValues":{"keystone":{"conf":{"keep":1}},"horizon":{"labels":{"dashboard":{"node":"mine"}},"conf":{"horizon":{"local_settings":{"config":{"auth":{"sso":{"enabled":true}},"debug":"x"}},"other":"y"}},"images":{"tag":"t"}}}}' | kubectl create -f -
 chk 2 c2 "$ALL" "platform fields set"
-chk 2 c2 '.spec.componentValues.keystone.conf.keep==1 and .spec.componentValues.horizon.conf.horizon.local_settings.config.auth.sso.enabled==true and .spec.componentValues.horizon.conf.horizon.local_settings.config.debug=="x" and .spec.componentValues.horizon.conf.horizon.other=="y" and .spec.componentValues.horizon.images.tag=="t"' "merged, nothing lost"
+chk 2 c2 '.spec.componentValues.keystone.conf.keep==1 and .spec.componentValues.horizon.conf.horizon.local_settings.config.auth.sso.enabled==true and .spec.componentValues.horizon.conf.horizon.local_settings.config.debug=="x" and .spec.componentValues.horizon.conf.horizon.other=="y" and .spec.componentValues.horizon.images.tag=="t" and .spec.componentValues.horizon.labels=={dashboard:{node:"mine"}}' "merged, nothing lost"
 
 echo "== case 3: opposite values sent"
 mk c3 v1 '{"scheduling":{"controlPlaneNodeLabel":{"key":"x","value":"y"}},"componentValues":{"horizon":{"network":{"node_port":{"enabled":true},"dashboard":{"service":{"type":"NodePort"}}},"conf":{"horizon":{"local_settings":{"config":{"use_ssl":"False","csrf_trusted_origins":["http://evil"]}}}}}}}' | kubectl create -f -
@@ -139,6 +175,11 @@ echo "stored (v1-only policy), read as v1: $(get c5b | jq -c .spec)"
 render | kubectl apply -f -
 sleep 6
 
+echo "== case 9: a schema WITHOUT scheduling and console (an older blueprint version), same policy"
+mkg() { printf '{"apiVersion":"mapol.example.test/v1","kind":"Gadget","metadata":{"name":"%s","namespace":"default"},"spec":%s}' "$1" "$2"; }
+mkg g1 '{"componentValues":{"keystone":{"conf":{"keep":1}}}}' | kubectl create -f - && res 9 PASS "object of a schema without the fields is accepted" || res 9 FAIL "object of a schema without the fields is rejected"
+echo "stored: $(kubectl get gadgets.v1.mapol.example.test g1 -o json | jq -c .spec)"
+kubectl get gadgets.v1.mapol.example.test g1 -o json | jq -e '(.spec.scheduling==null) and (.spec.console==null) and (.spec.componentValues.keystone.conf.keep==1)' >/dev/null && res 9 PASS "scheduling and console are not stored (the schema prunes them); the rest of the object is intact" || res 9 FAIL "unexpected stored shape"
 echo "== case 6: opt-out for a platform whose nodes carry the label"
 kubectl patch configmap platform-defaults -n krateo-system --type merge -p '{"data":{"scheduling":"false"}}' >/dev/null
 # The policy reads the parameter through an informer: poll until a new object shows the changed parameter.
@@ -190,41 +231,5 @@ for d in yaml.safe_load_all(sys.stdin):
   for j in $(seq 1 20); do out="$(mk "c8b-$j" v1 '{}' | kubectl create -f - 2>&1)"; case "$out" in *created*) sleep 2;; *) break;; esac; done
   echo "after recreating the binding, attempt $j: $out"
   case "$out" in *created*) res 8 FAIL "creation was NOT refused with the parameter missing, even after the binding was recreated";; *) res 8 PASS "refused only after the binding was recreated (the parameter deletion alone was not noticed)";; esac;; *) res 8 PASS "creation refused with the parameter missing (failurePolicy Fail / parameterNotFoundAction Deny)";; esac
-echo "== isolated parameter probe (the platform policy removed): does a policy see a changed or deleted parameter?"
-kubectl delete mutatingadmissionpolicybinding platform-defaults --ignore-not-found >/dev/null
-kubectl delete mutatingadmissionpolicy platform-defaults --ignore-not-found >/dev/null
-kubectl create configmap probe-params -n krateo-system --from-literal=v=one >/dev/null
-kubectl apply -f - >/dev/null <<'P'
-apiVersion: admissionregistration.k8s.io/v1
-kind: MutatingAdmissionPolicy
-metadata: {name: param-probe}
-spec:
-  failurePolicy: Fail
-  reinvocationPolicy: Never
-  paramKind: {apiVersion: v1, kind: ConfigMap}
-  matchConstraints:
-    resourceRules:
-      - {apiGroups: [mapol.example.test], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [widgets]}
-  mutations:
-    - patchType: JSONPatch
-      jsonPatch:
-        expression: '[JSONPatch{op: "add", path: "/spec/componentValues/keystone/probe", value: params.data.v}]'
----
-apiVersion: admissionregistration.k8s.io/v1
-kind: MutatingAdmissionPolicyBinding
-metadata: {name: param-probe}
-spec:
-  policyName: param-probe
-  paramRef: {name: probe-params, namespace: krateo-system, parameterNotFoundAction: Deny}
-P
-probe() { mk "$1" v1 '{"componentValues":{"keystone":{}}}' | kubectl create -f - 2>&1 | tail -1; get "$1" 2>/dev/null | jq -c '.spec.componentValues.keystone'; }
-for i in 1 2 3 4 5 6 7 8 9 10; do o="$(probe "pp-$i")"; case "$o" in *one*) break;; esac; sleep 2; done
-echo "probe, parameter v=one: $o"
-kubectl patch configmap probe-params -n krateo-system --type merge -p '{"data":{"v":"two"}}' >/dev/null
-for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do o="$(probe "pq-$i")"; case "$o" in *two*) break;; esac; sleep 2; done
-echo "probe after the parameter changed to two (attempt $i): $o"
-kubectl delete configmap probe-params -n krateo-system >/dev/null
-for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do o="$(probe "pr-$i")"; case "$o" in *created*) sleep 2;; *) break;; esac; done
-echo "probe after the parameter was deleted (attempt $i): $o"
 echo "== summary: $fails failing case(s)"
 [ "$fails" = 0 ]
