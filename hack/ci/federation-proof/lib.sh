@@ -135,7 +135,7 @@ from keystone.server.wsgi import initialize_public_application
 application = initialize_public_application()
 PY
   OS_KEYSTONE_CONFIG_FILES="$KS_DIR/keystone.conf" nohup "$KS_DIR/venv/bin/gunicorn" --bind 127.0.0.1:5010 \
-    --workers 1 --threads 8 --timeout 120 --access-logfile - --chdir "$KS_DIR" ksapp:application \
+    --workers 3 --threads 8 --timeout 120 --keep-alive 0 --access-logfile - --chdir "$KS_DIR" ksapp:application \
     > "$KS_DIR/gunicorn.log" 2>&1 &
   echo $! > "$KS_DIR/gunicorn.pid"
   # every call to Keystone passes through a transparent proxy on :5000 (faults only when armed)

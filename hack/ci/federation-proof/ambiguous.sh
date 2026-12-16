@@ -10,7 +10,7 @@ cd "$(dirname "$0")/../../.."
 FAILED=0
 V=${1:?variant}
 ks_install
-trap 'rc=$?; dump_state || true; echo "--- fault proxy: $(proxy_stats 2>&1)"; exit $rc' ERR
+trap 'rc=$?; dump_state || true; [ "${ATTRIBUTE:-}" = 1 ] && { cat "$KS_DIR/attr.log" 2>/dev/null; print_attributed || true; check_prediction || true; }; echo "--- fault proxy: $(proxy_stats 2>&1)"; exit $rc' ERR
 
 DOMAIN=keycloak
 PROJECT=$(val openstack project)
