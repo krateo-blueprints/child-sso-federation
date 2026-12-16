@@ -17,8 +17,8 @@ FAILED=0
 MODE=${1:?healthy|cleared}
 ATTRIBUTE=1
 ks_install
-if git merge-base --is-ancestor 756b8be HEAD 2>/dev/null; then MIRROR=post-mirror-fix; else MIRROR=PRE-mirror-fix; fi
-echo "PROOF-BUILD sha=$(git rev-parse --short HEAD) $MIRROR (pulls are mirror.gcr.io@digest from 756b8be on)"
+if grep -q "^KIND_NODE='mirror.gcr.io/" lib.sh && grep -q 'mirror.gcr.io/library/mariadb:11@sha256:' lib.sh; then MIRROR=post-mirror-fix; else MIRROR=PRE-mirror-fix; fi
+echo "PROOF-BUILD sha=$(git rev-parse --short HEAD) $MIRROR (decided from the image references in lib.sh)"
 trap 'rc=$?; dump_state || true; [ -f "$KS_DIR/calls.log" ] || true; print_attributed || true; exit $rc' ERR
 
 DOMAIN=keycloak
@@ -56,6 +56,12 @@ fi
 echo "G-STATE mode=$MODE annotations=$(kubectl -n $NS get $R -o json | jq -c '.metadata.annotations//{}') ready=$(cond) stored-id=[$(kubectl -n $NS get $R -o jsonpath='{.status.domain.id}' 2>/dev/null)] domains-at-keystone=$(get "domains?name=$DOMAIN" | jq '.domains|length') faults=$(proxy_stats)"
 
 ND0=$(get "domains?name=$DOMAIN" | jq '.domains|length')
+if [ "$MODE" = healthy ]; then
+  # Keystone refuses to delete an ENABLED domain (403). Disable it at Keystone first so the delete measures the controller.
+  DID=$(get "domains?name=$DOMAIN" | jq -r '.domains[0].id')
+  echo "G3-PREP Keystone refuses DELETE on an enabled domain (403); disabling domain $DID at Keystone first (runner, direct port)"
+  curl -fsS --max-time 20 -X PATCH -H "X-Auth-Token: $TOK" -H 'Content-Type: application/json' "$KS_LOCAL/domains/$DID" -d '{"domain":{"enabled":false}}' | jq -c '{enabled:.domain.enabled}'
+fi
 T_DEL=$(python3 -c 'import time;print(time.time())'); ATTR_SINCE=$T_DEL; D0=$(date +%s)
 echo "G-DELETE finalizers-before=$(kubectl -n $NS get $R -o json | jq -c '.metadata.finalizers//[]')"
 kubectl -n $NS delete $R --wait=false
@@ -66,7 +72,7 @@ cnt() { kubectl -n $NS logs attr-logger 2>/dev/null | grep '^CALL ' | awk -v s="
 if [ "$MODE" = healthy ]; then
   echo "G3-RESULT delete $([ $gone = 1 ] && echo "completed in $((D1-D0))s" || echo "NOT-COMPLETED after $((D1-D0))s"); DELETE /domains/{id} requests: $(cnt $T_DEL DELETE); domains named $DOMAIN at Keystone: before=$ND0 after=$(get "domains?name=$DOMAIN" | jq '.domains|length')"
   wait "$ATTR_PID" || true; cat "$KS_DIR/attr.log"; print_attributed
-  if [ $gone = 1 ] && [ "$(cnt $T_DEL DELETE)" -ge 1 ] && [ "$(get "domains?name=$DOMAIN" | jq '.domains|length')" = 0 ]; then echo "DELETE-OK"; OUT=OK; else echo "DELETE-WEDGED (or domain still at Keystone)"; OUT=WEDGED; [ $gone = 0 ] && echo "H-SCOPE-BROADER: a healthy delete wedges, so it is not only unknown-outcome creates"; fi
+  if [ $gone = 1 ] && [ "$(cnt $T_DEL DELETE)" -ge 1 ] && [ "$(get "domains?name=$DOMAIN" | jq '.domains|length')" = 0 ]; then echo "DELETE-OK"; OUT=OK; else echo "DELETE-WEDGED (or domain still at Keystone)"; OUT=WEDGED; [ $gone = 0 ] && echo "G3-DELETE-STATUSES $(grep -a 'REQ DELETE /v3/domains' "$KS_DIR/proxy.log" | awk '{print $5}' | sort | uniq -c | tr '\n' ' ')"; [ $gone = 0 ] && grep -aq 'REQ DELETE /v3/domains.* -> 40[0-9]' "$KS_DIR/proxy.log" || echo "H-SCOPE-BROADER: a healthy, disabled domain delete wedges although Keystone accepted it, so it is not only unknown-outcome creates"; fi
   print_requests; echo "PROOF-RESULT delete[healthy]: $OUT"; [ "$OUT" = OK ]; exit
 fi
 # ---- cleared (g4)
@@ -76,7 +82,7 @@ wedge_dump "$R"
 T_CLR=$(python3 -c 'import time;print(time.time())'); ATTR_SINCE=$T_CLR; C0=$(date +%s)
 POSTC0=$(grep -c 'REQ POST /v3/domains' "$KS_DIR/proxy.log" || true)
 kubectl -n $NS annotate $R krateo.io/external-create-pending-
-echo "G4-ANNOTATED removed only krateo.io/external-create-pending; annotations now: $(kubectl -n $NS get $R -o json | jq -c '.metadata.annotations//{}')"
+echo "G4-ANNOTATED removed only krateo.io/external-create-pending; object now: $(kubectl -n $NS get $R -o json 2>&1 | jq -c '.metadata.annotations//{}' 2>/dev/null || echo 'already gone')"
 gone=0
 for i in $(seq 1 120); do
   c="gone=$(kubectl -n $NS get $R >/dev/null 2>&1 && echo no || echo yes) posts=$(( $(grep -c 'REQ POST /v3/domains' "$KS_DIR/proxy.log" || true) - POSTC0 )) domains=$(get "domains?name=$DOMAIN" | jq '.domains|length')"
