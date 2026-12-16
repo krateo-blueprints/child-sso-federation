@@ -44,7 +44,7 @@ log "faults injected: $(proxy_stats)"
 if [ -f "$STEPS" ] && grep -qvE '^\s*(#|$)' "$STEPS"; then
   T0=$(date +%s); PRE=$(grep -c 'REQ POST /v3/domains' "$KS_DIR/proxy.log" || true)
   echo "RECOVERY-START steps=$STEPS"
-  . "$STEPS" || fail "g-recovery: the recovery steps exited non-zero"
+  . "$STEPS" || fail "g-recovery: the recovery steps stopped (see the lines above)"
 else
   T0=$(date +%s); PRE=$(grep -c 'REQ POST /v3/domains' "$KS_DIR/proxy.log" || true)
   echo "RECOVERY-NOT-PROVIDED: $STEPS holds no commands"

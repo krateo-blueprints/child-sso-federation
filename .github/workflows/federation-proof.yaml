@@ -200,4 +200,4 @@ jobs:
         run: hack/ci/federation-proof/recovery.sh 2>&1 | tee recovery.log
       - name: result lines
         if: always()
-        run: grep -E '^(PROOF-|g-state|LATCH|RECOVERY)' recovery.log || true
+        run: grep -E '^(PROOF-|g-state|LATCH|RECOVERY|NOTHING|STATUS)' recovery.log || true
