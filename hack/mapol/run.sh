@@ -150,13 +150,20 @@ done
 echo "parameter ConfigMap data now: $(kubectl get cm platform-defaults -n krateo-system -o jsonpath='{.data}')"
 echo "parameter change seen by the policy after $((SECONDS - t0))s ($i object(s))"
 if get "c6-$i" | jq -e '.spec.scheduling!=null' >/dev/null; then
-  echo "-- not seen: recreate the binding and poll again"
+  echo "-- not seen: delete and recreate the policy, the binding and the ConfigMap (scheduling=false) and poll again"
   B="$(mktemp)"
   render | python3 -c '
 import sys,yaml
 for d in yaml.safe_load_all(sys.stdin):
     if d and d["kind"]=="MutatingAdmissionPolicyBinding": print(yaml.safe_dump(d))' > "$B"
-  kubectl delete mutatingadmissionpolicybinding platform-defaults >/dev/null; kubectl apply -f "$B" >/dev/null
+  echo "-- policies and bindings now:"; kubectl get mutatingadmissionpolicy,mutatingadmissionpolicybinding
+  kubectl get mutatingadmissionpolicybinding platform-defaults -o yaml | sed -n '/^spec:/,$p'
+  render | kubectl delete -f - --ignore-not-found --wait=true >/dev/null 2>&1
+  kubectl create configmap platform-defaults -n krateo-system --from-literal=horizonHost=horizon.tenant.example.com --from-literal=scheduling=false >/dev/null
+  render | python3 -c '
+import sys,yaml
+for d in yaml.safe_load_all(sys.stdin):
+    if d and d["kind"]!="ConfigMap": print("---"); print(yaml.safe_dump(d))' | kubectl apply -f - >/dev/null
   for j in $(seq 1 20); do
     mk "c6b-$j" v1 '{}' | kubectl create -f - >/dev/null 2>&1
     if get "c6b-$j" | jq -e '.spec.scheduling==null' >/dev/null; then echo "seen after the binding was recreated (object $j)"; i="b-$j"; break; fi; sleep 2
