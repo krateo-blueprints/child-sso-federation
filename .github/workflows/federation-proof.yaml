@@ -92,7 +92,6 @@ jobs:
         if: always()
         run: grep -E '^PROOF-' upgrade.log || true
   ambiguous:
-    if: inputs.only_variant == '' || inputs.only_variant == matrix.variant
     name: ambiguous create recovers (${{ matrix.variant }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -102,7 +101,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [before, after, control]
+        variant: ${{ fromJSON(inputs.only_variant != '' && format('["{0}"]', inputs.only_variant) || '["before","after","control"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
