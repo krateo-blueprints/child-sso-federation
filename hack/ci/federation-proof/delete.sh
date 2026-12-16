@@ -69,7 +69,7 @@ p[sys.argv[1].split(".")[-1]]=False
 print(json.dumps(d))' "$EPATH")
   echo "G3-PATCH $PATCH (expected path: spec.domain.enabled; found in schema: $EPATH)"
   kubectl -n $NS patch $R --type merge -p "$PATCH"
-  until [ "$(get "domains?name=$DOMAIN" | jq '.domains[0].enabled')" = false ] || [ $((SECONDS)) -gt 9999 ]; do sleep 3; n=$((n+1)); [ ${n:-0} -ge 40 ] && break; done
+  w=0; until [ "$(get "domains?name=$DOMAIN" | jq '.domains[0].enabled')" = false ] || [ $w -ge 40 ]; do sleep 3; w=$((w+1)); done
   echo "G3-ENABLED-AT-KEYSTONE after the CR patch: $(get "domains?name=$DOMAIN" | jq -c '.domains[0].enabled')"
 fi
 T_DEL=$(python3 -c 'import time;print(time.time())'); ATTR_SINCE=$T_DEL; D0=$(date +%s)
