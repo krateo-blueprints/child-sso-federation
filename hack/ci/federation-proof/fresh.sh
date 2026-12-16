@@ -26,6 +26,7 @@ until kubectl -n $NS get openstackkeystoneoperatorkogs.composition.krateo.io ope
 kog_apply "$(kog_version)" openstack-keystone-kog
 log "waiting for job 10 to declare the federation objects (needs the KOG's generated CRDs)"
 kubectl -n $NS wait --for=condition=complete "$JOB" --timeout=15m
+assert_versions
 
 # ---- (a) declared before Keystone exists
 n=$(for k in $IDENTITY_KINDS; do kubectl -n $NS get "$k.identity.openstack.krateo.io" -o name; done | wc -l)

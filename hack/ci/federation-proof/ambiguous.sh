@@ -36,6 +36,7 @@ JOB=$(kubectl -n $NS get job -o name | grep csso-preflight)
 until kubectl -n $NS get openstackkeystoneoperatorkogs.composition.krateo.io openstack-keystone-kog >/dev/null 2>&1; do sleep 3; done
 kog_apply "$(kog_version)" openstack-keystone-kog
 kubectl -n $NS wait --for=condition=complete "$JOB" --timeout=15m
+assert_versions
 
 D0=
 if [ "$V" = after ]; then

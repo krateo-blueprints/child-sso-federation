@@ -48,6 +48,7 @@ JOB=$(kubectl -n $NS get job -o name | grep csso-preflight | tail -1)
 until [ -n "$(kubectl -n $NS get openstackkeystoneoperatorkogs.composition.krateo.io openstack-keystone-kog -o jsonpath='{.spec.authBridge.openrcSecret}' 2>/dev/null)" ]; do sleep 3; done
 kog_apply "$(kog_version)" openstack-keystone-kog
 kubectl -n $NS wait --for=condition=complete "$JOB" --timeout=15m
+assert_versions
 n=$(for k in $IDENTITY_KINDS; do kubectl -n $NS get "$k.identity.openstack.krateo.io" -o name; done | wc -l)
 [ "$n" = 5 ] && pass "c3: this chart's job 10 declared the five federation resources over the live child" || fail "c3: expected 5 resources, found $n"
 

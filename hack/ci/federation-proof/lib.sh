@@ -194,6 +194,22 @@ kog_apply() { # <published chart version> <CR name>; KOG_CHART_TGZ (set by kog-f
     echo "PROOF-KOG used: published openstack-keystone-operator-kog $1"
   fi
   helm upgrade --install "$KOG_RELEASE" $ref -n "$NS" -f "$KS_DIR/kog-values.json" --timeout 5m
+  # asserted, not assumed: the kinds under test are enabled in the values the release actually has
+  helm get values "$KOG_RELEASE" -n "$NS" -a -o json | jq -e '.restdefinitions.domain.enabled==true and .restdefinitions.project.enabled==true' >/dev/null \
+    && pass "restdefinitions.domain.enabled and .project.enabled are true in the installed release" \
+    || { fail "domain/project RestDefinitions are not enabled in the installed release"; return 1; }
+}
+# Print and assert the versions of the controllers that run the KOG's RestDefinitions.
+# oasgen-provider >= 0.58.0 (the KOG's floor); rest-dynamic-controller >= 0.25.0 (item normalisation before matching).
+assert_versions() {
+  local end=$(( $(date +%s) + 180 )) tag
+  until tag=$(kubectl -n "$NS" get deploy -o jsonpath='{range .items[*]}{.spec.template.spec.containers[*].image}{"\n"}{end}' | grep rest-dynamic-controller | head -1 | sed 's/.*://'); [ -n "$tag" ]; do
+    [ "$(date +%s)" -lt "$end" ] || { fail "no rest-dynamic-controller Deployment found"; return 1; }; sleep 5
+  done
+  echo "PROOF-VERSIONS oasgen-provider chart $OASGEN_VERSION, rest-dynamic-controller image tag $tag"
+  [ "$(printf '%s\n0.58.0\n' "$OASGEN_VERSION" | sort -V | head -1)" = 0.58.0 ] || { fail "oasgen-provider $OASGEN_VERSION is older than 0.58.0"; return 1; }
+  [ "$(printf '%s\n0.25.0\n' "$tag" | sort -V | head -1)" = 0.25.0 ] || { fail "rest-dynamic-controller $tag is older than 0.25.0"; return 1; }
+  pass "oasgen-provider $OASGEN_VERSION >= 0.58.0 and rest-dynamic-controller $tag >= 0.25.0"
 }
 
 # ---------- assertions ----------
