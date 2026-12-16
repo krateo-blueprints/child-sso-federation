@@ -65,6 +65,7 @@ metadata:
 spec:
   # Fail: a policy that cannot be evaluated refuses the request (see values.yaml).
   failurePolicy: Fail
+  reinvocationPolicy: {{ .reinvocationPolicy | default "Never" }}
   paramKind:
     apiVersion: v1
     kind: ConfigMap

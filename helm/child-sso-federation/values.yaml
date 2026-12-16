@@ -186,6 +186,8 @@ platformDefaults:
   enabled: false
   # Name of the policy, its binding and the parameter ConfigMap.
   name: platform-defaults
+  # Never or IfNeeded (the API requires one): whether other mutating admission may re-trigger this policy.
+  reinvocationPolicy: Never
   # What the policy applies to. resources and versions are required when enabled; group may be "" (core).
   target:
     group: ""

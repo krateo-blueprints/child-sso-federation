@@ -5,6 +5,7 @@ kind: MutatingAdmissionPolicy
 metadata: {name: ac-typed}
 spec:
   failurePolicy: Fail
+  reinvocationPolicy: Never
   paramKind: {apiVersion: v1, kind: ConfigMap}
   matchConstraints:
     resourceRules:
@@ -33,6 +34,7 @@ kind: MutatingAdmissionPolicy
 metadata: {name: ac-untyped}
 spec:
   failurePolicy: Fail
+  reinvocationPolicy: Never
   paramKind: {apiVersion: v1, kind: ConfigMap}
   matchConstraints:
     resourceRules:

@@ -25,4 +25,6 @@ jobs:
           cluster_name: mapol
           node_image: kindest/node:v1.36.1
       - name: Run the cases
-        run: bash hack/mapol/run.sh 2>&1 | tee "$RUNNER_TEMP/mapol.log"
+        run: |
+          set -o pipefail
+          bash hack/mapol/run.sh 2>&1 | tee "$RUNNER_TEMP/mapol.log"
