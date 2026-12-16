@@ -141,15 +141,23 @@ sleep 6
 
 echo "== case 6: opt-out for a platform whose nodes carry the label"
 kubectl patch configmap platform-defaults -n krateo-system --type merge -p '{"data":{"scheduling":"false"}}' >/dev/null
-sleep 3
-mk c6 v1 '{}' | kubectl create -f -
-chk 6 c6 '(.spec.scheduling==null) and (.spec.componentValues.horizon.network.node_port.enabled==false) and (.spec.componentValues.horizon.conf.horizon.local_settings.config.use_ssl=="True")' "scheduling not set, the rest is"
+# The policy reads the parameter through an informer: poll until a new object shows the changed parameter.
+t0=$SECONDS
+for i in $(seq 1 30); do
+  mk "c6-$i" v1 '{}' | kubectl create -f - >/dev/null 2>&1
+  if get "c6-$i" | jq -e '.spec.scheduling==null' >/dev/null; then break; fi; sleep 2
+done
+echo "parameter change seen by the policy after $((SECONDS - t0))s ($i object(s))"
+chk 6 "c6-$i" '(.spec.scheduling==null) and (.spec.componentValues.horizon.network.node_port.enabled==false) and (.spec.componentValues.horizon.conf.horizon.local_settings.config.use_ssl=="True") and (.spec.console.url=="https://horizon.tenant.example.com")' "scheduling not set, the rest is"
 kubectl patch configmap platform-defaults -n krateo-system --type merge -p '{"data":{"scheduling":"true"}}' >/dev/null
 
-echo "== failurePolicy Fail: parameter ConfigMap missing"
+echo "== failurePolicy Fail: parameter ConfigMap missing (poll: the policy reads the parameter through an informer)"
 kubectl delete configmap platform-defaults -n krateo-system >/dev/null
-sleep 3
-mk c8 v1 '{}' | kubectl create -f - 2>&1 | head -3 && echo "(above: the API server's answer with the parameter missing)"
-
+for i in $(seq 1 30); do
+  out="$(mk "c8-$i" v1 '{}' | kubectl create -f - 2>&1)"
+  case "$out" in *created*) sleep 2;; *) break;; esac
+done
+echo "attempt $i: $out"
+case "$out" in *created*) res 8 FAIL "creation was NOT refused with the parameter missing";; *) res 8 PASS "creation refused with the parameter missing (failurePolicy Fail / parameterNotFoundAction Deny)";; esac
 echo "== summary: $fails failing case(s)"
 [ "$fails" = 0 ]
