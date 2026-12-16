@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       only_variant:
-        description: "Run only one case: before, after, control (ambiguous create, with caller attribution), group, group / group-after (decoy group planted before / after the declared-domain group), recovery (manual recovery), recreate-domain / recreate-set (delete and re-apply measurement); empty runs the default set"
+        description: "Run only one case: before, after, control (ambiguous create, with caller attribution), group, group / group-after (decoy group planted before / after the declared-domain group), recovery (manual recovery), recreate-domain / recreate-set (delete and re-apply measurement), annotate (remove external-create-pending); empty runs the default set"
         required: false
         default: ""
       recovery_steps:
@@ -96,7 +96,7 @@ jobs:
         if: always()
         run: grep -E '^PROOF-' upgrade.log || true
   ambiguous:
-    if: ${{ !startsWith(inputs.only_variant, 'group') && inputs.only_variant != 'recovery' && !startsWith(inputs.only_variant, 'recreate') }}
+    if: ${{ !startsWith(inputs.only_variant, 'group') && inputs.only_variant != 'recovery' && !startsWith(inputs.only_variant, 'recreate') && inputs.only_variant != 'annotate' }}
     name: ambiguous create recovers (${{ matrix.variant }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -240,3 +240,37 @@ jobs:
       - name: result lines
         if: always()
         run: grep -E '^(PROOF-|G2-|RECREATE|g2-state)' recreate.log || true
+  annotate:
+    # Measurement, dispatch-only (only_variant=annotate).
+    if: ${{ inputs.only_variant == 'annotate' }}
+    name: remove external-create-pending after a 5xx before the create (h)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: validate kog_ref
+        if: env.KOG_REF != ''
+        run: |
+          [[ "$KOG_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kog_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - name: checkout the keystone KOG at kog_ref
+        if: env.KOG_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/openstack-keystone-operator-kog
+          ref: ${{ inputs.kog_ref }}
+          path: kog-src
+      - name: package the KOG chart from source
+        if: env.KOG_REF != ''
+        shell: bash
+        run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
+      - name: proof (group control)
+        shell: bash
+        run: hack/ci/federation-proof/annotate.sh 2>&1 | tee annotate.log
+      - name: result lines
+        if: always()
+        run: grep -E '^(PROOF-|H-|h-state)' annotate.log || true
