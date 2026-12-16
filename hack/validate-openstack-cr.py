@@ -29,8 +29,10 @@ umbrella = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] != "-" else None
 horizon_schema_path = sys.argv[5] if len(sys.argv) > 5 else None
 schema = json.load(open(schema_path))
 
-out = subprocess.run(["helm", "template", "t", chart, "--set", "baseHost=acme-krateo.krateo.dev",
-                      "--set", "demoUser=acme"], check=True, capture_output=True, text=True).stdout
+r0 = subprocess.run(["helm", "template", "t", chart, "--set", "baseHost=acme-krateo.krateo.dev",
+                     "--set", "demoUser=acme"], capture_output=True, text=True)
+assert r0.returncode == 0, "helm template of the chart failed:\n" + r0.stderr
+out = r0.stdout
 cr = None
 for doc in yaml.safe_load_all(out):
     if doc and doc.get("kind") == "ConfigMap" and "openstack.yaml" in (doc.get("data") or {}):
