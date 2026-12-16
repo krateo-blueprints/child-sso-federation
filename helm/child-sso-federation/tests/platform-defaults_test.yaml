@@ -1,0 +1,36 @@
+suite: platform defaults policy
+templates:
+  - templates/98-platform-defaults-policy.yaml
+set:
+  baseHost: tenant.example.com
+  tenantUser.username: u
+  openstack.project: p
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: refuses to render enabled without a target
+    set:
+      platformDefaults.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: platformDefaults.target.resources is required
+  - it: fails closed, and takes the target and the paths from values
+    set:
+      platformDefaults:
+        enabled: true
+        target: {group: g.example.test, resources: [things], versions: [v1]}
+        sets:
+          - {path: spec.a.b, value: x}
+          - {path: spec.a.c, value: y}
+    documentIndex: 1
+    asserts:
+      - equal: {path: spec.failurePolicy, value: Fail}
+      - equal: {path: "spec.matchConstraints.resourceRules[0].apiGroups[0]", value: g.example.test}
+      - equal: {path: "spec.matchConstraints.resourceRules[0].resources[0]", value: things}
+      - matchRegex: {path: "spec.mutations[0].jsonPatch.expression", pattern: 'path: "/spec/a/b", value: "x"'}
+      # two leaves below one missing parent create it once
+      - matchRegex: {path: "spec.mutations[0].jsonPatch.expression", pattern: 'path: "/spec/a", value: \{\}\}\] : \[\]\) \+\s+\[JSONPatch'}

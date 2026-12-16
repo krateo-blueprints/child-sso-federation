@@ -169,3 +169,36 @@ mfa:
 
 # Per-Job wait-loop timeout (seconds) before the init-container gives up.
 waitTimeoutSeconds: 1800
+
+# -----------------------------------------------------------------------------
+# Platform defaults on an object (MutatingAdmissionPolicy), OFF by default.
+# Sets platform-owned values on every object of a target group/resource/versions at CREATE and UPDATE,
+# whatever the client sent, so the same values are not repeated in each request (for example below a
+# field the target CRD leaves untyped with x-kubernetes-preserve-unknown-fields).
+#
+# failurePolicy is Fail: if the policy cannot be evaluated (a CEL error, a missing parameter
+# ConfigMap, a CRD whose shape no longer matches), every CREATE and UPDATE of the target resources is
+# REFUSED with the API server's error, rather than stored without the values. Enable it only
+# where that is the wanted failure.
+# Needs a cluster serving admissionregistration.k8s.io/v1 MutatingAdmissionPolicy (Kubernetes 1.36).
+# -----------------------------------------------------------------------------
+platformDefaults:
+  enabled: false
+  # Name of the policy, its binding and the parameter ConfigMap.
+  name: platform-defaults
+  # What the policy applies to. resources and versions are required when enabled; group may be "" (core).
+  target:
+    group: ""
+    resources: []
+    versions: []
+  # Data of the parameter ConfigMap, readable in CEL as params.data.<key>. Edit it to change a
+  # value or switch a `when` without re-rendering the policy.
+  params: {}
+  # One entry per leaf to set:
+  #   path:            dotted path from the object root, e.g. spec.scheduling.key. Every segment must be a CEL
+  #                    identifier (no dots or dashes inside a segment). Missing parents are created as {}.
+  #   value:           a JSON value (string, bool, number, list, map) ...
+  #   valueExpression: ... or a CEL expression (may use `object` and `params`), which wins over value.
+  #   when:            optional CEL boolean (may use `params`); the entry, and the parents only it needs,
+  #                    are skipped when it is false.
+  sets: []

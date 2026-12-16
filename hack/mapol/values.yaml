@@ -1,0 +1,38 @@
+# Chart values for the spike: the generic policy pointed at the test CRD, with the values under test.
+baseHost: tenant.example.com
+tenantUser: {username: example-user}
+openstack: {project: example-project}
+mfa: {username: example-user, adminGroup: example-admins}
+platformDefaults:
+  enabled: true
+  name: platform-defaults
+  target:
+    group: mapol.example.test
+    resources: [widgets]
+    versions: [v1, v2]
+  params:
+    horizonHost: horizon.tenant.example.com
+    scheduling: "true"
+  sets:
+    - path: spec.scheduling.controlPlaneNodeLabel
+      value: {key: kubernetes.io/os, value: linux}
+      when: "params.data.scheduling == 'true'"
+    # The path is a chart value like the others; this one is a placeholder.
+    - path: spec.publicHosts.horizon
+      valueExpression: params.data.horizonHost
+    - path: spec.componentValues.horizon.conf.horizon.local_settings.config.use_ssl
+      value: "True"
+    - path: spec.componentValues.horizon.conf.horizon.local_settings.config.csrf_cookie_secure
+      value: "True"
+    - path: spec.componentValues.horizon.conf.horizon.local_settings.config.session_cookie_secure
+      value: "True"
+    - path: spec.componentValues.horizon.conf.horizon.local_settings.config.session_cookie_httponly
+      value: "True"
+    - path: spec.componentValues.horizon.conf.horizon.local_settings.config.secure_proxy_ssl_header
+      value: true
+    - path: spec.componentValues.horizon.conf.horizon.local_settings.config.csrf_trusted_origins
+      valueExpression: "['https://' + params.data.horizonHost]"
+    - path: spec.componentValues.horizon.network.dashboard.service.type
+      value: ClusterIP
+    - path: spec.componentValues.horizon.network.node_port.enabled
+      value: false

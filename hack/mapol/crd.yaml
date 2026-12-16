@@ -1,0 +1,55 @@
+# A minimal CRD with the shape of the composition this policy targets: a typed `scheduling`, and a
+# `componentValues` whose components keep unknown fields. v2 is served too, with no `scheduling`, to
+# see what the policy does for a version whose schema lacks a field it sets.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: widgets.mapol.example.test
+spec:
+  group: mapol.example.test
+  scope: Namespaced
+  names: {kind: Widget, plural: widgets, singular: widget}
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                # Placeholder for the instance's public Horizon host name; the real field name is not final.
+                publicHosts:
+                  type: object
+                  properties:
+                    horizon: {type: string}
+                scheduling:
+                  type: object
+                  properties:
+                    controlPlaneNodeLabel:
+                      type: object
+                      properties:
+                        key: {type: string}
+                        value: {type: string}
+                componentValues:
+                  type: object
+                  properties:
+                    horizon: {type: object, x-kubernetes-preserve-unknown-fields: true}
+                    keystone: {type: object, x-kubernetes-preserve-unknown-fields: true}
+    - name: v2
+      served: true
+      storage: false
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                componentValues:
+                  type: object
+                  properties:
+                    horizon: {type: object, x-kubernetes-preserve-unknown-fields: true}
+                    keystone: {type: object, x-kubernetes-preserve-unknown-fields: true}

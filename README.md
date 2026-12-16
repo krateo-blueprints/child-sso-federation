@@ -41,6 +41,20 @@ points at it at runtime and the chart never reads it. With no reference the char
 lookup-preserved in Secret `<username>-password` (the name is unchanged, so live Secrets carry over). The schema
 refuses the three removed keys, so a stale values file fails the render instead of being ignored.
 
+## Platform defaults on an object (`platformDefaults`, off by default)
+
+A `MutatingAdmissionPolicy` (admissionregistration.k8s.io/v1, Kubernetes 1.36) that sets platform-owned values on every
+object of a configured group, resources and versions at CREATE and UPDATE, whatever the client sent (see `values.yaml`,
+`templates/98-platform-defaults-policy.yaml`, and the kind cases in `hack/mapol/`). The policy uses `failurePolicy: Fail`:
+if it cannot be evaluated (a CEL error, a missing parameter ConfigMap, a CRD that no longer has the shape the paths expect),
+creating or updating the target objects is refused with the API server's error, rather than stored without the values.
+
+**GitOps drift.** The values are written by the API server after the client's request, so the live object differs from the
+manifest in Git. A tool that compares Git with the cluster (Argo CD, Flux) shows those fields as drift, and may try to
+remove them, which the policy then sets again. Either keep the same values in Git, or have the tool ignore the paths the
+policy sets (Argo CD `ignoreDifferences` with `jsonPointers`, Flux `ignore` rules for the same paths, or server-side apply
+with the policy's fields left unmanaged).
+
 ## Publish (CI only — never `helm push` locally)
 Merge to `main`, then push a semver tag from `main`:
 

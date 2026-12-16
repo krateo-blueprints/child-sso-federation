@@ -1,0 +1,28 @@
+name: mutating-admission-policy-kind
+# A spike: does a MutatingAdmissionPolicy set platform-owned values on an object, including below a field that
+# preserves unknown fields? Runs on a Kubernetes 1.36 kind cluster, never locally.
+on:
+  pull_request:
+    paths:
+      - helm/child-sso-federation/templates/98-platform-defaults-policy.yaml
+      - hack/mapol/**
+      - .github/workflows/mutating-admission-policy-kind.yaml
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  kind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: v3.19.0
+      - name: Create a Kubernetes 1.36 kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: mapol
+          node_image: kindest/node:v1.36.1
+      - name: Run the cases
+        run: bash hack/mapol/run.sh 2>&1 | tee "$RUNNER_TEMP/mapol.log"

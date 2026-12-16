@@ -1,0 +1,59 @@
+# The ApplyConfiguration form, tried first. ac-typed writes only typed fields; ac-untyped writes below the
+# untyped componentValues.horizon. Both read the parameter ConfigMap the chart renders.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata: {name: ac-typed}
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [mapol.example.test], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [widgets]}
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: |-
+          Object{
+            spec: Object.spec{
+              scheduling: Object.spec.scheduling{
+                controlPlaneNodeLabel: Object.spec.scheduling.controlPlaneNodeLabel{key: "kubernetes.io/os", value: "linux"}
+              }
+            }
+          }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata: {name: ac-typed}
+spec:
+  policyName: ac-typed
+  paramRef: {name: platform-defaults, namespace: krateo-system, parameterNotFoundAction: Deny}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata: {name: ac-untyped}
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [mapol.example.test], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [widgets]}
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: |-
+          Object{
+            spec: Object.spec{
+              componentValues: Object.spec.componentValues{
+                horizon: Object.spec.componentValues.horizon{
+                  network: {"dashboard": {"service": {"type": "ClusterIP"}}, "node_port": {"enabled": false}}
+                }
+              }
+            }
+          }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata: {name: ac-untyped}
+spec:
+  policyName: ac-untyped
+  paramRef: {name: platform-defaults, namespace: krateo-system, parameterNotFoundAction: Deny}

@@ -1,0 +1,100 @@
+{{- with .Values.platformDefaults }}
+{{- if .enabled }}
+{{- $ns := include "child-sso.namespace" $ }}
+{{- $t := .target | default dict }}
+{{- $resources := $t.resources | default list }}
+{{- $versions := $t.versions | default list }}
+{{- if not $resources }}{{ fail "platformDefaults.target.resources is required when platformDefaults.enabled" }}{{ end }}
+{{- if not $versions }}{{ fail "platformDefaults.target.versions is required when platformDefaults.enabled" }}{{ end }}
+{{- /* Parent objects to create, in first-seen order, and for each the `when`s of the sets that need it
+       ("" = unconditional). A parent is created once, and only when something that needs it is enabled,
+       so two sets below the same missing parent never overwrite each other. */}}
+{{- $order := list }}
+{{- $users := dict }}
+{{- $maxDepth := 0 }}
+{{- range $s := .sets }}
+  {{- $segs := splitList "." (required "platformDefaults.sets[].path is required" $s.path) }}
+  {{- range $k := until (sub (len $segs) 1 | int) }}
+    {{- $key := join "." (slice $segs 0 (add $k 1 | int)) }}
+    {{- if not (hasKey $users $key) }}{{ $order = append $order $key }}{{ $_ := set $users $key list }}{{ end }}
+    {{- $_ := set $users $key (append (get $users $key) ($s.when | default "")) }}
+    {{- if gt (add $k 1 | int) $maxDepth }}{{ $maxDepth = (add $k 1 | int) }}{{ end }}
+  {{- end }}
+{{- end }}
+{{- $parts := list }}
+{{- range $d := untilStep 1 (add $maxDepth 1 | int) 1 }}
+  {{- range $key := $order }}
+    {{- $segs := splitList "." $key }}
+    {{- if eq (len $segs) $d }}
+      {{- $present := list }}
+      {{- range $i := until (len $segs) }}{{ $present = append $present (printf "has(object.%s)" (join "." (slice $segs 0 (add $i 1 | int)))) }}{{ end }}
+      {{- $whens := get $users $key }}
+      {{- $cond := printf "!(%s)" (join " && " $present) }}
+      {{- if not (has "" $whens) }}{{ $cond = printf "%s && (%s)" $cond (join " || " (without (mustUniq $whens) "")) }}{{ end }}
+      {{- $parts = append $parts (printf "(%s ? [JSONPatch{op: \"add\", path: \"/%s\", value: {}}] : [])" $cond (join "/" $segs)) }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- range $s := .sets }}
+  {{- $segs := splitList "." $s.path }}
+  {{- $v := "" }}
+  {{- if $s.valueExpression }}{{ $v = $s.valueExpression }}{{ else }}{{ $v = (required (printf "platformDefaults.sets[%s] needs value or valueExpression" $s.path) (kindIs "invalid" $s.value | ternary nil (toJson $s.value))) }}{{ end }}
+  {{- $op := printf "JSONPatch{op: \"add\", path: \"/%s\", value: %s}" (join "/" $segs) $v }}
+  {{- if $s.when }}{{ $parts = append $parts (printf "(%s ? [%s] : [])" $s.when $op) }}{{ else }}{{ $parts = append $parts (printf "[%s]" $op) }}{{ end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" $ | nindent 4 }}
+data:
+  {{- if .params }}
+  {{- toYaml .params | nindent 2 }}
+  {{- else }}
+  {}
+  {{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "child-sso.labels" $ | nindent 4 }}
+spec:
+  # Fail: a policy that cannot be evaluated refuses the request (see values.yaml).
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [{{ $t.group | default "" | quote }}]
+        apiVersions: {{ $versions | toJson }}
+        operations: ["CREATE", "UPDATE"]
+        resources: {{ $resources | toJson }}
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: |-
+          {{- if $parts }}
+          {{ join " +\n" $parts | nindent 10 | trim }}
+          {{- else }}
+          []
+          {{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "child-sso.labels" $ | nindent 4 }}
+spec:
+  policyName: {{ .name }}
+  paramRef:
+    name: {{ .name }}
+    namespace: {{ $ns }}
+    parameterNotFoundAction: Deny
+{{- end }}
+{{- end }}
