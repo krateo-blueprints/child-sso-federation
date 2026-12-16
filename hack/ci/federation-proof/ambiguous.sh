@@ -76,8 +76,8 @@ if [ "$V" = control ]; then
 fi
 [ "$V" = control ] || count_control "f[$V]" "$P1" "$PROJECT" "$did"
 for k in identitydomains/federation-domain identityprojects/federation-project; do
-  echo "PROOF-META $k annotations: $(kubectl -n $NS get $k.identity.openstack.krateo.io/${k#*/} -o json 2>/dev/null | jq -c '.metadata.annotations//{}')"
-  echo "PROOF-META $k conditions: $(kubectl -n $NS get $k.identity.openstack.krateo.io/${k#*/} -o json 2>/dev/null | jq -c '[.status.conditions[]?|{type,status,reason,message:(.message//""|.[0:160])}]')"
+  echo "PROOF-META $k annotations: $(kubectl -n $NS get ${k%%/*}.identity.openstack.krateo.io/${k#*/} -o json 2>/dev/null | jq -c '.metadata.annotations//{}')"
+  echo "PROOF-META $k conditions: $(kubectl -n $NS get ${k%%/*}.identity.openstack.krateo.io/${k#*/} -o json 2>/dev/null | jq -c '[.status.conditions[]?|{type,status,reason,message:(.message//""|.[0:160])}]')"
 done
 print_requests
 if [ "${ATTRIBUTE:-}" = 1 ]; then wait "$ATTR_PID" || true; cat "$KS_DIR/attr.log"; print_attributed; fi
