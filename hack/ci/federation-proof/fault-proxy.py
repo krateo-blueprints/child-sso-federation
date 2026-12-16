@@ -45,6 +45,11 @@ class H(BaseHTTPRequestHandler):
                 return state["mode"]
         return None
 
+    def _log_req(self, status):
+        # one line per call to the objects under test, so a run can show the exact lookup URLs the controller sent
+        if self.path.startswith(("/v3/domains", "/v3/projects")):
+            print("REQ %s %s -> %s" % (self.command, self.path, status), flush=True)
+
     def handle_any(self):
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n) if n else b""
@@ -60,6 +65,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(state["injected"]).encode())
         fault = self._fault()
         if fault == "before":
+            self._log_req("503 injected")
             return self._send(503, b'{"error":{"code":503,"message":"injected: keystone starting"}}')
         try:
             c = http.client.HTTPConnection("127.0.0.1", UPSTREAM, timeout=120)
@@ -69,7 +75,9 @@ class H(BaseHTTPRequestHandler):
         except Exception as e:  # real Keystone down
             return self._send(502, ('{"error":"upstream: %s"}' % e).encode())
         if fault == "after":
+            self._log_req("%s committed, 502 injected" % r.status)
             return self._send(502, b'{"error":{"code":502,"message":"injected: response lost after commit"}}')
+        self._log_req(r.status)
         self._send(r.status, data, r.getheaders())
 
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = handle_any

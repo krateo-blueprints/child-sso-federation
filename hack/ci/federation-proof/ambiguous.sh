@@ -74,5 +74,6 @@ if [ "$V" = control ]; then
   [ "$tot" = 2 ] && pass "f-control: two projects of that name exist, one per domain, none deleted" || fail "f-control: $tot projects named $PROJECT"
 fi
 [ "$V" = control ] || count_control "f[$V]" "$P1" "$PROJECT" "$did"
+print_requests
 [ "$FAILED" = 0 ] || { echo "PROOF-RESULT ambiguous[$V]: FAILED"; exit 1; }
 echo "PROOF-RESULT ambiguous[$V]: all checks passed"

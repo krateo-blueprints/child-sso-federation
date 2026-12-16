@@ -256,6 +256,7 @@ wait_keystone_snapshot() { # <seconds> <pw> <domain> <project> <issuer>
   done
 }
 dump_state() {
+  print_requests || true
   echo "::group::state"; kubectl get pods -A 2>&1 | tail -40; cr_states || true
   kubectl -n "$NS" get restdefinitions 2>&1 | tail -20
   for d in $(kubectl -n "$NS" get deploy -o name 2>/dev/null | grep -i 'rdc\|identity\|auth-bridge'); do echo "--- $d"; kubectl -n "$NS" logs "$d" --tail=25 2>&1 | tail -25; done
@@ -311,4 +312,14 @@ count_control() { # <label> <pw> <project name> <domain id>
   curl -fsS -o /dev/null -X DELETE -H "X-Auth-Token: $tok" "$KS_LOCAL/domains/$odom"
   n=$(curl -fsS -H "X-Auth-Token: $tok" "$KS_LOCAL/projects?name=$pname" | jq '.projects|length')
   [ "$n" = 1 ] && pass "$label-control: planted duplicate removed, one project of that name again" || fail "$label-control: $n projects after cleanup"
+}
+
+# The lookups and creates the controller sent for the domain and the project, as Keystone saw them. A lookup
+# without domain_id (wrong-domain adoption) and a response that never maps back (no adoption, a second create)
+# look different here.
+print_requests() {
+  echo "--- calls to /v3/domains and /v3/projects (REQ <method> <url> -> <status>), first 60"
+  grep '^REQ ' "$KS_DIR/proxy.log" 2>/dev/null | head -60 | sed 's/^/PROOF-REQ /'
+  echo "--- lookup URLs (GET with a query) and how often"
+  grep '^REQ GET .*?' "$KS_DIR/proxy.log" 2>/dev/null | sed 's/ -> .*//' | sort | uniq -c | sed 's/^/PROOF-LOOKUP /'
 }

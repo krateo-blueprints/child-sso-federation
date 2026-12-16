@@ -79,5 +79,6 @@ expect_fail "c-d2: the unchanged-ids comparison trips when an object is gone" di
 curl -fsS -o /dev/null -X PATCH -H "X-Auth-Token: $(ks_token "$P1")" -H 'Content-Type: application/json' "$KS_LOCAL/projects/$(jq -r .project "$KS_DIR/post.json")" -d '{"project":{"name":"renamed-by-control"}}'
 expect_fail "c-d3: the check trips when the project is not what the chart declares" ks_snapshot "$P1" "$DOMAIN" "$PROJECT" "$ISSUER"
 
+print_requests
 [ "$FAILED" = 0 ] || { echo "PROOF-RESULT upgrade: FAILED"; exit 1; }
 echo "PROOF-RESULT upgrade: all checks passed"
