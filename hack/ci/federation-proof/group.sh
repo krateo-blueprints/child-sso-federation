@@ -14,6 +14,7 @@ DOMAIN=keycloak
 PROJECT=$(val openstack project)
 ISSUER="https://keycloak.$(val baseHost)/realms/krateo"
 P1="proof-pw-one-$RANDOM$RANDOM"
+runner_load job-start
 cluster_up
 bridge_auth_watch_start
 ks_init "$P1"; ks_start; keystone_endpoints; admin_secret "$P1"

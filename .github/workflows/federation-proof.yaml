@@ -65,7 +65,7 @@ jobs:
         run: hack/ci/federation-proof/fresh.sh 2>&1 | tee fresh.log
       - name: result lines
         if: always()
-        run: grep -aE '^(PROOF-|BRIDGE-|FIRST-TIMEOUT|CWRAP)' fresh.log || true
+        run: grep -aE '^(PROOF-|BRIDGE-|RUNNER-LOAD|FIRST-TIMEOUT|CWRAP)' fresh.log || true
   upgrade:
     if: inputs.only_variant == ''
     name: upgrade from the released chart
@@ -174,7 +174,7 @@ jobs:
         run: hack/ci/federation-proof/group.sh 2>&1 | tee group.log
       - name: result lines
         if: always()
-        run: grep -E '^(PROOF-|BRIDGE-|g-state|ATTR|GROUP-|WIRE-|SAVED|CWRAP)' group.log || true
+        run: grep -E '^(PROOF-|BRIDGE-|RUNNER-LOAD|g-state|ATTR|GROUP-|WIRE-|SAVED|CWRAP)' group.log || true
   recovery:
     if: inputs.only_variant == 'recovery'
     name: recovery after a 5xx before the create (g)
@@ -405,4 +405,4 @@ jobs:
           esac 2>&1 | tee rdc-proof.log
       - name: result lines
         if: always()
-        run: grep -aE '^(PROOF-|BRIDGE-|FIRST-TIMEOUT|CWRAP|f-state|g-state|ATTR|PREDICTION|LATCH|RDC-|G-|G4-|H-|WEDGE-|DELETE-|GROUP-|WIRE-|SAVED)' rdc-proof.log || true
+        run: grep -aE '^(PROOF-|BRIDGE-|RUNNER-LOAD|FIRST-TIMEOUT|CWRAP|f-state|g-state|ATTR|PREDICTION|LATCH|RDC-|G-|G4-|H-|WEDGE-|DELETE-|GROUP-|WIRE-|SAVED)' rdc-proof.log || true

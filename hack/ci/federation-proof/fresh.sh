@@ -15,6 +15,7 @@ ISSUER="https://keycloak.$(val baseHost)/realms/krateo"
 P1="proof-pw-one-$RANDOM$RANDOM"; P2="proof-pw-two-$RANDOM$RANDOM"
 log "domain=$DOMAIN project=$PROJECT issuer=$ISSUER"
 
+runner_load job-start
 cluster_up
 bridge_auth_watch_start
 
