@@ -42,3 +42,22 @@ jobs:
       - name: result lines
         if: always()
         run: grep -E '^PROOF-' upgrade.log || true
+  ambiguous:
+    name: ambiguous create recovers (${{ matrix.variant }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [before, after, control]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: proof (f)
+        shell: bash
+        run: hack/ci/federation-proof/ambiguous.sh ${{ matrix.variant }} 2>&1 | tee ambiguous.log
+      - name: result lines
+        if: always()
+        run: grep -E '^(PROOF-|f-state)' ambiguous.log || true

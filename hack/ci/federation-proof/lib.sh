@@ -132,16 +132,19 @@ sys.argv = ["keystone"]
 from keystone.server.wsgi import initialize_public_application
 application = initialize_public_application()
 PY
-  OS_KEYSTONE_CONFIG_FILES="$KS_DIR/keystone.conf" nohup "$KS_DIR/venv/bin/gunicorn" --bind 0.0.0.0:5000 \
+  OS_KEYSTONE_CONFIG_FILES="$KS_DIR/keystone.conf" nohup "$KS_DIR/venv/bin/gunicorn" --bind 127.0.0.1:5010 \
     --workers 1 --threads 8 --timeout 120 --access-logfile - --chdir "$KS_DIR" ksapp:application \
     > "$KS_DIR/gunicorn.log" 2>&1 &
   echo $! > "$KS_DIR/gunicorn.pid"
+  # every call to Keystone passes through a transparent proxy on :5000 (faults only when armed)
+  nohup python3 "$(dirname "${BASH_SOURCE[0]}")/fault-proxy.py" 5000 5010 > "$KS_DIR/proxy.log" 2>&1 &
+  echo $! > "$KS_DIR/proxy.pid"
   log "gunicorn started pid $(cat "$KS_DIR/gunicorn.pid")"
   local i
   for i in $(seq 1 30); do curl -fsS --max-time 5 "http://127.0.0.1:5000/v3" >/dev/null 2>&1 && return 0; sleep 1; done
   echo "keystone did not answer; gunicorn log:" >&2; tail -60 "$KS_DIR/gunicorn.log" >&2; return 1
 }
-ks_stop() { [ -f "$KS_DIR/gunicorn.pid" ] && kill "$(cat "$KS_DIR/gunicorn.pid")" 2>/dev/null || true; pkill -f 'keystone.server.wsgi' 2>/dev/null || true; sleep 1; }
+ks_stop() { [ -f "$KS_DIR/proxy.pid" ] && kill "$(cat "$KS_DIR/proxy.pid")" 2>/dev/null || true; [ -f "$KS_DIR/gunicorn.pid" ] && kill "$(cat "$KS_DIR/gunicorn.pid")" 2>/dev/null || true; pkill -f 'keystone.server.wsgi' 2>/dev/null || true; sleep 1; }
 ks_wipe() { # <new admin password>: Keystone recreated from nothing, with a new password and new fernet keys
   ks_stop
   docker exec ksdb mariadb -uroot -pproof -e "DROP DATABASE keystone; CREATE DATABASE keystone"
@@ -236,4 +239,11 @@ dump_state() {
   echo "--- first Keystone errors"; grep -n -m1 -B3 -A40 "Traceback\|ERROR keystone" "$KS_DIR/gunicorn.log" 2>/dev/null | cut -c1-260 | head -80 || true
   echo "--- Keystone request log tail"; grep -E '"(GET|POST|PUT|PATCH|DELETE) ' "$KS_DIR/gunicorn.log" 2>/dev/null | tail -25 || true
   echo "::endgroup::"
+}
+
+proxy_arm() { curl -fsS --max-time 5 -X POST "http://127.0.0.1:5000/_proxy/arm" -d "{\"mode\":\"$1\",\"n\":$2}" >/dev/null; }
+proxy_stats() { curl -fsS --max-time 5 "http://127.0.0.1:5000/_proxy/stats"; }
+ks_count() { # <admin password> <kind domains|projects> <name> [domain_id]: how many objects of that name
+  local tok; tok=$(ks_token "$1")
+  curl -fsS --max-time 20 -H "X-Auth-Token: $tok" "$KS_LOCAL/$2?name=$3${4:+&domain_id=$4}" | jq ".$2|length"
 }
