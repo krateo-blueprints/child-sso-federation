@@ -495,3 +495,19 @@ bridge_auth_watch_start() { # background poller, one line per change, kept for b
   ( last=''; while :; do c=$(bridge_auth_code); [ "$c" != "$last" ] && { { echo "BRIDGE-AUTH-TRANSITION $(date -u +%T) code=$c"; bridge_snapshot; } >> "$KS_DIR/bridge-auth.log" 2>&1; last=$c; }; sleep 3; done ) >/dev/null 2>&1 &
   echo $! > "$KS_DIR/bridge-watch.pid"
 }
+
+# Every generated controller's full log with timestamps, and what the two error wrappers and PendingReferent count to, with the
+# first timestamp of each, per controller. CLOG lines are the raw log, CWRAP lines the counts.
+controller_logs_dump() {
+  local d name f
+  mkdir -p "$KS_DIR/clogs"
+  for d in $(kubectl -n "$NS" get deploy -o name 2>/dev/null | grep -i 'controller'); do
+    name=${d#*/}; f="$KS_DIR/clogs/$name.log"
+    kubectl -n "$NS" logs "$d" --timestamps --all-containers=true --tail=-1 > "$f" 2>&1 || true
+    sed "s|^|CLOG $name |" "$f" | cut -c1-600
+    local w1 w2 w3 c4
+    w1=$(grep -c 'resolving request fields for' "$f" || true); w2=$(grep -c 'running dependent lookups:' "$f" || true)
+    w3=$(grep -c 'PendingReferent' "$f" || true); c4=$(grep -ci 'creat' "$f" || true)
+    echo "CWRAP $name resolving-request-fields-for=$w1 (first: $(grep -m1 'resolving request fields for' "$f" | cut -c1-30)) running-dependent-lookups=$w2 (first: $(grep -m1 'running dependent lookups:' "$f" | cut -c1-30)) PendingReferent=$w3 (first: $(grep -m1 'PendingReferent' "$f" | cut -c1-30)) create-mentions=$c4 (first: $(grep -mi1 'creat' "$f" | cut -c1-200))"
+  done
+}

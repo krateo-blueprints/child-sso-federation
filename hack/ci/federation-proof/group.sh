@@ -101,5 +101,6 @@ still=$(get "groups/$OG" | jq -r '.group.id // empty'); [ "$still" = "$OG" ] && 
 tot=$(get "groups?name=$GROUP" | jq '.groups|length'); [ "$tot" = 2 ] && pass "g6: two groups of that name exist overall, one per domain" || fail "g6: $tot groups named $GROUP"
 print_requests
 wait "$ATTR_PID" || true; cat "$KS_DIR/attr.log"; print_attributed
+controller_logs_dump || true
 [ "$FAILED" = 0 ] || { echo "PROOF-RESULT group: FAILED"; exit 1; }
 echo "PROOF-RESULT group: all checks passed"

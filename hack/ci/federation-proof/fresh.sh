@@ -78,5 +78,6 @@ if wait_ready 300; then pass "b3: all five resources Ready again"; else fail "b3
 # d: the old admin password is rejected by the wiped Keystone, so b1 cannot have passed on stale credentials
 expect_fail "b-d: the old admin password no longer works against the recreated Keystone" ks_token "$P1"
 
+controller_logs_dump || true
 [ "$FAILED" = 0 ] || { echo "PROOF-RESULT fresh: FAILED"; exit 1; }
 echo "PROOF-RESULT fresh: all checks passed"
