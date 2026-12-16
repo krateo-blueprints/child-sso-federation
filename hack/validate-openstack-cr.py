@@ -2,7 +2,7 @@
 """Render this chart's Openstack CR and validate its spec against the blueprint's umbrella
 values.schema.json (the schema the Openstack composition CRD is generated from).
 
-usage: validate-openstack-cr.py <chart-dir> <umbrella-values.schema.json> <expected-apiVersion> [<umbrella chart dir or .tgz>]
+usage: validate-openstack-cr.py <chart-dir> <umbrella-values.schema.json> <expected-apiVersion> [<umbrella chart dir or .tgz, or - for none> [<horizon values.schema.json>]]
 
 Asserts, in order:
   1. the CR's apiVersion is exactly the expected one (it must equal the registered catalog version);
@@ -15,14 +15,18 @@ Asserts, in order:
   6. with the umbrella chart given, `helm template -n openstack-system` of it with the CR's spec as
      values exits 0 and renders the <name>-blueprint-descriptor ConfigMap (the render has `fail` guards
      beyond the schema); a SCHEMA-VALID capability override must pass step 2 and be refused here;
-  7. negative controls: a spec carrying blueprintContract.capabilities, and a deliberately broken
+  7. Horizon behind the TLS-terminating tenant edge: the proxy/secure-cookie settings are present, with the
+     chart's own types, CSRF trusts the same real Horizon host that keystone trusts as dashboard, no `__`
+     placeholder is left anywhere in the CR, and the Horizon Service asks for no fixed NodePort;
+  8. negative controls: a spec carrying blueprintContract.capabilities, and a deliberately broken
      copy of the schema, must both FAIL validation (so a pass in step 2 means something).
 """
 import copy, json, subprocess, sys
 import jsonschema, yaml
 
 chart, schema_path, want_api = sys.argv[1:4]
-umbrella = sys.argv[4] if len(sys.argv) > 4 else None
+umbrella = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] != "-" else None
+horizon_schema_path = sys.argv[5] if len(sys.argv) > 5 else None
 schema = json.load(open(schema_path))
 
 out = subprocess.run(["helm", "template", "t", chart, "--set", "baseHost=acme-krateo.krateo.dev",
@@ -54,6 +58,46 @@ print("OK  CR sets no blueprintContract / capabilities")
 img = ks["images"]["tags"]["keystone_api"]
 assert ":2026.1-ubuntu_noble-" in img, "keystone image left the 2026.1 noble series: " + img
 print("OK  keystone image", img)
+
+# Horizon is passed through the umbrella schema untyped (x-kubernetes-preserve-unknown-fields); its own
+# Composition CRD, generated from the horizon chart's schema, is what prunes or types these keys.
+hz = spec["componentValues"]["horizon"]
+cfg = hz["conf"]["horizon"]["local_settings"]["config"]
+for k in ("use_ssl", "csrf_cookie_secure", "session_cookie_secure", "session_cookie_httponly"):
+    # strings: the horizon chart renders them verbatim as Python literals (True / False)
+    assert cfg.get(k) == "True", "horizon %s must be the string 'True', got %r" % (k, cfg.get(k))
+assert cfg.get("secure_proxy_ssl_header") is True, "horizon secure_proxy_ssl_header must be boolean true"
+trusted = ks["conf"]["keystone"]["federation"]["trusted_dashboard"]
+assert len(trusted) == 1 and trusted[0].startswith("https://") and trusted[0].endswith("/auth/websso/")
+host = trusted[0][len("https://"):-len("/auth/websso/")]
+assert host and "__" not in host, "no real Horizon host in keystone trusted_dashboard: " + trusted[0]
+assert cfg.get("csrf_trusted_origins") == ["https://" + host], \
+    "horizon csrf_trusted_origins %r != ['https://%s']" % (cfg.get("csrf_trusted_origins"), host)
+assert "__" not in json.dumps(cr), "unsubstituted __PLACEHOLDER__ left in the rendered CR"
+net = hz.get("network") or {}
+assert ((net.get("dashboard") or {}).get("service") or {}).get("type") == "ClusterIP", "horizon service type must be ClusterIP"
+assert (net.get("node_port") or {}).get("enabled") is False, "horizon must not request a fixed NodePort"
+print("OK  horizon proxy settings + origin https://%s, no leftover placeholder, ClusterIP and no node port" % host)
+
+if horizon_schema_path:
+    hschema = json.load(open(horizon_schema_path))
+    herrs = list(jsonschema.Draft7Validator(hschema).iter_errors(hz))
+    assert not herrs, "componentValues.horizon invalid against the horizon schema:\n" + "\n".join(e.message for e in herrs)
+    # Report-only walk: a leaf the schema neither declares nor leaves open would be pruned by the CRD.
+    def undeclared(node, sch, path):
+        if not isinstance(node, dict):
+            return []
+        props = sch.get("properties", {})
+        out = []
+        for k, v in node.items():
+            if k in props:
+                out += undeclared(v, props[k], path + [k])
+            elif not sch.get("x-kubernetes-preserve-unknown-fields"):
+                out.append(".".join(path + [k]))
+        return out
+    und = undeclared(hz, hschema, [])
+    assert not und, "paths the horizon schema does not declare (the CRD would prune them): %s" % und
+    print("OK  componentValues.horizon validates against the horizon schema; every key declared or inside a preserve-unknown-fields object")
 
 bad = copy.deepcopy(spec)
 bad["blueprintContract"] = {"capabilities": [{"name": "x"}]}
