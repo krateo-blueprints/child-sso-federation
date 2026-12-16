@@ -247,3 +247,45 @@ ks_count() { # <admin password> <kind domains|projects> <name> [domain_id]: how 
   local tok; tok=$(ks_token "$1")
   curl -fsS --max-time 20 -H "X-Auth-Token: $tok" "$KS_LOCAL/$2?name=$3${4:+&domain_id=$4}" | jq ".$2|length"
 }
+
+# The three identity assertions, read from Keystone's list API by NAME (never from the resources' status).
+# A findby whose identifier mapping is wrong fails silently: nothing matches and a second object is created,
+# so ids and counts are what has to be checked.
+# <label> <pw> <domain name> <project name> <domain id before|-> <project id before|->
+assert_single() {
+  local label=$1 pw=$2 dname=$3 pname=$4 bd=$5 bp=$6 tok did pid nd np sd sp
+  tok=$(ks_token "$pw")
+  nd=$(curl -fsS --max-time 20 -H "X-Auth-Token: $tok" "$KS_LOCAL/domains?name=$dname" | jq '.domains|length')
+  did=$(curl -fsS --max-time 20 -H "X-Auth-Token: $tok" "$KS_LOCAL/domains?name=$dname" | jq -r '.domains[0].id // empty')
+  np=$(curl -fsS --max-time 20 -H "X-Auth-Token: $tok" "$KS_LOCAL/projects?name=$pname&domain_id=${did:-none}" | jq '.projects|length')
+  pid=$(curl -fsS --max-time 20 -H "X-Auth-Token: $tok" "$KS_LOCAL/projects?name=$pname&domain_id=${did:-none}" | jq -r '.projects[0].id // empty')
+  if [ "$nd" = 1 ] && [ "$np" = 1 ]; then pass "$label(2): exactly one domain named $dname ($did) and one project named $pname in it ($pid), counted in Keystone by name"
+  else fail "$label(2): $nd domains named $dname, $np projects named $pname in it"; fi
+  if [ "$bd" = - ] && [ "$bp" = - ]; then log "$label(1): no id existed before (nothing was committed before the fault)"
+  elif [ "$bd" = "$did" ] && [ "$bp" = "$pid" ]; then pass "$label(1): the Keystone ids of the domain ($did) and the project ($pid) are the same before and after"
+  else fail "$label(1): ids changed: domain $bd -> $did, project $bp -> $pid"; fi
+  sd=$(kubectl -n $NS get identitydomains.identity.openstack.krateo.io federation-domain -o jsonpath='{.status.domain.id}' 2>/dev/null || true)
+  sp=$(kubectl -n $NS get identityprojects.identity.openstack.krateo.io federation-project -o jsonpath='{.status.project.id}' 2>/dev/null || true)
+  if [ -n "$did" ] && [ "$sd" = "$did" ] && [ -n "$pid" ] && [ "$sp" = "$pid" ]; then pass "$label(3): the resources' stored ids equal the single Keystone ids (domain $sd, project $sp)"
+  else fail "$label(3): stored ids domain=[$sd] project=[$sp] vs Keystone domain=[$did] project=[$pid]"; fi
+  ASSERT_DID=$did; ASSERT_PID=$pid
+}
+# A control showing the count can see a duplicate. Keystone itself refuses a second project of the same name
+# in the same domain (409), so a true duplicate cannot be planted there; what can exist, and what a lookup
+# by name alone would wrongly merge, is the same name in ANOTHER domain. Plant that, require the by-name
+# count to see 2, require the same-domain create to be refused, then remove it.
+count_control() { # <label> <pw> <project name> <domain id>
+  local label=$1 pw=$2 pname=$3 did=$4 tok odom opid c409 n
+  tok=$(ks_token "$pw")
+  c409=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Auth-Token: $tok" -H 'Content-Type: application/json' "$KS_LOCAL/projects" -d '{"project":{"name":"'"$pname"'","domain_id":"'"$did"'"}}')
+  [ "$c409" = 409 ] && pass "$label-control: Keystone refuses a second project $pname in the same domain (409), so a same-domain duplicate cannot be planted" || fail "$label-control: same-domain duplicate create answered $c409"
+  odom=$(curl -fsS -H "X-Auth-Token: $tok" -H 'Content-Type: application/json' -X POST "$KS_LOCAL/domains" -d '{"domain":{"name":"count-control-'"$RANDOM"'"}}' | jq -r .domain.id)
+  opid=$(curl -fsS -H "X-Auth-Token: $tok" -H 'Content-Type: application/json' -X POST "$KS_LOCAL/projects" -d '{"project":{"name":"'"$pname"'","domain_id":"'"$odom"'"}}' | jq -r .project.id)
+  n=$(curl -fsS -H "X-Auth-Token: $tok" "$KS_LOCAL/projects?name=$pname" | jq '.projects|length')
+  [ "$n" = 2 ] && pass "$label-control: the count by name sees a planted duplicate (2) and the single-object check would fail on it" || fail "$label-control: count by name saw $n, not 2"
+  curl -fsS -o /dev/null -X PATCH -H "X-Auth-Token: $tok" -H 'Content-Type: application/json' "$KS_LOCAL/domains/$odom" -d '{"domain":{"enabled":false}}'
+  curl -fsS -o /dev/null -X DELETE -H "X-Auth-Token: $tok" "$KS_LOCAL/projects/$opid"
+  curl -fsS -o /dev/null -X DELETE -H "X-Auth-Token: $tok" "$KS_LOCAL/domains/$odom"
+  n=$(curl -fsS -H "X-Auth-Token: $tok" "$KS_LOCAL/projects?name=$pname" | jq '.projects|length')
+  [ "$n" = 1 ] && pass "$label-control: planted duplicate removed, one project of that name again" || fail "$label-control: $n projects after cleanup"
+}

@@ -63,6 +63,9 @@ ndom=$(curl -fsS -H "X-Auth-Token: $(ks_token "$P1")" "$KS_LOCAL/domains?name=$D
 nproj=$(curl -fsS -H "X-Auth-Token: $(ks_token "$P1")" "$KS_LOCAL/projects?name=$PROJECT" | jq '.projects|length')
 [ "$ndom" = 1 ] && [ "$nproj" = 1 ] && pass "c6: one domain and one project of those names (no duplicate)" || fail "c6: domains=$ndom projects=$nproj"
 
+assert_single c-ids "$P1" "$DOMAIN" "$PROJECT" "$(jq -r .domain "$KS_DIR/pre.json")" "$(jq -r .project "$KS_DIR/pre.json")"
+count_control c "$P1" "$PROJECT" "$ASSERT_DID"
+
 # ---- (d) negative controls
 log "negative controls"
 # the premise of a conflict is real: creating the domain a second time IS refused by Keystone

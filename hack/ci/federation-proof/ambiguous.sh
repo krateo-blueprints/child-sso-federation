@@ -43,7 +43,12 @@ if [ "$V" = after ]; then
   end=$(( $(date +%s) + 240 ))
   until [ "$(proxy_stats | jq .after)" -ge 2 ] || [ "$(date +%s)" -ge "$end" ]; do sleep 5; done
   D0=$(curl -fsS --max-time 20 -H "X-Auth-Token: $TOK" "$KS_LOCAL/domains?name=$DOMAIN" | jq -r '.domains[0].id // empty')
-  log "after the lost response Keystone already holds domain id=${D0:-<none>}"
+  P0=
+  for i in $(seq 1 24); do
+    [ -n "$D0" ] && P0=$(curl -fsS --max-time 20 -H "X-Auth-Token: $TOK" "$KS_LOCAL/projects?name=$PROJECT&domain_id=$D0" | jq -r '.projects[0].id // empty')
+    [ -n "$P0" ] && break; sleep 5
+  done
+  log "after the lost responses Keystone already holds domain id=${D0:-<none>} project id=${P0:-<none>}"
 fi
 
 log "waiting up to 5 minutes for the resources to recover"
@@ -55,18 +60,10 @@ case $V in
   after)  [ "$(echo "$STATS" | jq .after)" -ge 2 ] && pass "f0[$V]: the fault was really injected: $STATS" || fail "f0[$V]: no fault injected: $STATS";;
 esac
 
-ndom=$(ks_count "$P1" domains "$DOMAIN")
-did=$(curl -fsS --max-time 20 -H "X-Auth-Token: $TOK" "$KS_LOCAL/domains?name=$DOMAIN" | jq -r '.domains[0].id // empty')
-nproj=$([ -n "$did" ] && ks_count "$P1" projects "$PROJECT" "$did" || echo 0)
-[ "$ndom" = 1 ] && pass "f2[$V]: exactly one domain named $DOMAIN in Keystone" || fail "f2[$V]: $ndom domains named $DOMAIN"
-[ "$nproj" = 1 ] && pass "f3[$V]: exactly one project named $PROJECT in domain $DOMAIN" || fail "f3[$V]: $nproj projects named $PROJECT in $DOMAIN"
-sdom=$(kubectl -n $NS get identitydomains.identity.openstack.krateo.io federation-domain -o jsonpath='{.status.domain.id}' 2>/dev/null || true)
-spro=$(kubectl -n $NS get identityprojects.identity.openstack.krateo.io federation-project -o jsonpath='{.status.project.id}' 2>/dev/null || true)
-pid=$(curl -fsS --max-time 20 -H "X-Auth-Token: $TOK" "$KS_LOCAL/projects?name=$PROJECT&domain_id=${did:-none}" | jq -r '.projects[0].id // empty')
-[ -n "$did" ] && [ "$sdom" = "$did" ] && [ -n "$pid" ] && [ "$spro" = "$pid" ] \
-  && pass "f4[$V]: the resources' stored ids are Keystone's ids (domain $sdom, project $spro)" \
-  || fail "f4[$V]: stored ids differ from Keystone: domain cr=[$sdom] ks=[$did]; project cr=[$spro] ks=[$pid]"
-[ "$V" = after ] && { [ -n "$D0" ] && [ "$D0" = "$did" ] && pass "f5[after]: the domain Keystone committed was adopted (same id $D0), nothing deleted or recreated" || fail "f5[after]: domain committed=[$D0] final=[$did]"; }
+BD=-; BP=-
+[ "$V" = after ] && { BD=${D0:--}; BP=${P0:--}; }
+assert_single "f[$V]" "$P1" "$DOMAIN" "$PROJECT" "$BD" "$BP"
+did=$ASSERT_DID; spro=$(kubectl -n $NS get identityprojects.identity.openstack.krateo.io federation-project -o jsonpath='{.status.project.id}' 2>/dev/null || true)
 if [ "$V" = control ]; then
   still=$(curl -fsS --max-time 20 -H "X-Auth-Token: $TOK" "$KS_LOCAL/projects/$OTHER_PROJECT" | jq -r '.project.id // empty')
   [ "$still" = "$OTHER_PROJECT" ] && [ "$spro" != "$OTHER_PROJECT" ] \
@@ -75,5 +72,6 @@ if [ "$V" = control ]; then
   tot=$(ks_count "$P1" projects "$PROJECT")
   [ "$tot" = 2 ] && pass "f-control: two projects of that name exist, one per domain, none deleted" || fail "f-control: $tot projects named $PROJECT"
 fi
+[ "$V" = control ] || count_control "f[$V]" "$P1" "$PROJECT" "$did"
 [ "$FAILED" = 0 ] || { echo "PROOF-RESULT ambiguous[$V]: FAILED"; exit 1; }
 echo "PROOF-RESULT ambiguous[$V]: all checks passed"
