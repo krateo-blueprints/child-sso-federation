@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared helpers for the federation proof (CI only). Sourced, not run.
 #
-# The cluster is a kind cluster. Keystone is the REAL Keystone (pip `keystone`, sqlite, gunicorn) running
+# The cluster is a kind cluster. Keystone is the REAL Keystone (pip `keystone`, MariaDB, gunicorn) running
 # on the runner, and reached from the cluster through a Service without a selector whose Endpoints are the
 # docker bridge gateway. The Keystone KOG and oasgen-provider are the published charts. What is NOT real
 # here: core-provider (the Composition CRs are stubbed CRDs; the KOG chart is helm-installed with exactly the
