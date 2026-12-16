@@ -6,6 +6,7 @@
 cd "$(dirname "$0")/../../.."
 . hack/ci/federation-proof/lib.sh
 FAILED=0
+ks_install
 trap 'rc=$?; dump_state || true; exit $rc' ERR
 
 DOMAIN=keycloak
@@ -14,7 +15,6 @@ ISSUER="https://keycloak.$(val baseHost)/realms/krateo"
 P1="proof-pw-one-$RANDOM$RANDOM"; P2="proof-pw-two-$RANDOM$RANDOM"
 log "domain=$DOMAIN project=$PROJECT issuer=$ISSUER"
 
-ks_install
 cluster_up
 
 log "apply the chart's preflight Job (job 10) before Keystone exists"

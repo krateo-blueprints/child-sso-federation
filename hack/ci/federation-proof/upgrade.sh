@@ -6,6 +6,7 @@
 cd "$(dirname "$0")/../../.."
 . hack/ci/federation-proof/lib.sh
 FAILED=0
+ks_install
 trap 'rc=$?; dump_state || true; exit $rc' ERR
 
 DOMAIN=keycloak
@@ -15,7 +16,6 @@ P1="proof-pw-one-$RANDOM$RANDOM"
 REL="oci://ghcr.io/krateo-blueprints/charts/child-sso-federation"
 OLD_KOG=0.2.3
 
-ks_install
 cluster_up
 ks_init "$P1"; ks_start; keystone_endpoints; admin_secret "$P1"
 

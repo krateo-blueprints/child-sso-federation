@@ -17,9 +17,10 @@ KS_LOCAL="http://127.0.0.1:5000/v3"
 OASGEN_VERSION="${OASGEN_VERSION:-1.11.0}"
 KIND_VERSION=v0.32.0
 KIND_NODE='kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5'
-CHART_DIR="${CHART_DIR:-helm/child-sso-federation}"
+SRC_CHART_DIR="${SRC_CHART_DIR:-helm/child-sso-federation}"
+CHART_DIR="$KS_DIR/chart"   # a copy with the CHART_VERSION placeholder resolved, as lint.yaml does
 RELEASED_VERSION="${RELEASED_VERSION:-0.1.22}"
-VALUES_FILE="${VALUES_FILE:-$CHART_DIR/ci/render-values.yaml}"
+VALUES_FILE="${VALUES_FILE:-$SRC_CHART_DIR/ci/render-values.yaml}"
 KOG_RELEASE=openstack-keystone-kog
 export PATH="$KS_DIR/venv/bin:$PATH"
 
@@ -85,6 +86,8 @@ ks_install() {
   mkdir -p "$KS_DIR"
   python3 -m venv "$KS_DIR/venv"
   "$KS_DIR/venv/bin/pip" install -q "keystone==$KS_VERSION" gunicorn pyyaml
+  rm -rf "$CHART_DIR"; cp -r "$SRC_CHART_DIR" "$CHART_DIR"
+  sed -i "s/CHART_VERSION/0.0.0/g" "$CHART_DIR/Chart.yaml"
 }
 ks_conf() {
   cat > "$KS_DIR/keystone.conf" <<CONF
@@ -158,7 +161,7 @@ for d in docs:
 print(yaml.safe_dump_all(docs))
 PY
 }
-kog_version() { python3 -c "import yaml,sys; print(yaml.safe_load(open('$CHART_DIR/values.yaml'))['charts']['keystoneKog']['version'])"; }
+kog_version() { python3 -c "import yaml,sys; print(yaml.safe_load(open('$SRC_CHART_DIR/values.yaml'))['charts']['keystoneKog']['version'])"; }
 # helm install/upgrade of the keystone KOG with the values its Composition CR carries (core-provider's job).
 kog_apply() { # <chart version> <CR name>
   kubectl -n "$NS" get openstackkeystoneoperatorkogs.composition.krateo.io "$2" -o json | jq '.spec' > "$KS_DIR/kog-values.json"
