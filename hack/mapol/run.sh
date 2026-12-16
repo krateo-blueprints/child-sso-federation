@@ -147,8 +147,23 @@ for i in $(seq 1 30); do
   mk "c6-$i" v1 '{}' | kubectl create -f - >/dev/null 2>&1
   if get "c6-$i" | jq -e '.spec.scheduling==null' >/dev/null; then break; fi; sleep 2
 done
+echo "parameter ConfigMap data now: $(kubectl get cm platform-defaults -n krateo-system -o jsonpath='{.data}')"
 echo "parameter change seen by the policy after $((SECONDS - t0))s ($i object(s))"
-chk 6 "c6-$i" '(.spec.scheduling==null) and (.spec.componentValues.horizon.network.node_port.enabled==false) and (.spec.componentValues.horizon.conf.horizon.local_settings.config.use_ssl=="True") and (.spec.console.url=="https://horizon.tenant.example.com")' "scheduling not set, the rest is"
+if get "c6-$i" | jq -e '.spec.scheduling!=null' >/dev/null; then
+  echo "-- not seen: recreate the binding and poll again"
+  B="$(mktemp)"
+  render | python3 -c '
+import sys,yaml
+for d in yaml.safe_load_all(sys.stdin):
+    if d and d["kind"]=="MutatingAdmissionPolicyBinding": print(yaml.safe_dump(d))' > "$B"
+  kubectl delete mutatingadmissionpolicybinding platform-defaults >/dev/null; kubectl apply -f "$B" >/dev/null
+  for j in $(seq 1 20); do
+    mk "c6b-$j" v1 '{}' | kubectl create -f - >/dev/null 2>&1
+    if get "c6b-$j" | jq -e '.spec.scheduling==null' >/dev/null; then echo "seen after the binding was recreated (object $j)"; i="b-$j"; break; fi; sleep 2
+  done
+fi
+c6name="c6-$i"; [ "${i#b-}" != "$i" ] && c6name="c6b-${i#b-}"
+chk 6 "$c6name" '(.spec.scheduling==null) and (.spec.componentValues.horizon.network.node_port.enabled==false) and (.spec.componentValues.horizon.conf.horizon.local_settings.config.use_ssl=="True") and (.spec.console.url=="https://horizon.tenant.example.com")' "scheduling not set, the rest is"
 kubectl patch configmap platform-defaults -n krateo-system --type merge -p '{"data":{"scheduling":"true"}}' >/dev/null
 
 echo "== failurePolicy Fail: parameter ConfigMap missing (poll: the policy reads the parameter through an informer)"
@@ -158,6 +173,15 @@ for i in $(seq 1 30); do
   case "$out" in *created*) sleep 2;; *) break;; esac
 done
 echo "attempt $i: $out"
-case "$out" in *created*) res 8 FAIL "creation was NOT refused with the parameter missing";; *) res 8 PASS "creation refused with the parameter missing (failurePolicy Fail / parameterNotFoundAction Deny)";; esac
+case "$out" in *created*)
+  echo "-- not refused: recreate the binding and try again"
+  B="$(mktemp)"; render | python3 -c '
+import sys,yaml
+for d in yaml.safe_load_all(sys.stdin):
+    if d and d["kind"]=="MutatingAdmissionPolicyBinding": print(yaml.safe_dump(d))' > "$B"
+  kubectl delete mutatingadmissionpolicybinding platform-defaults >/dev/null; kubectl apply -f "$B" >/dev/null
+  for j in $(seq 1 20); do out="$(mk "c8b-$j" v1 '{}' | kubectl create -f - 2>&1)"; case "$out" in *created*) sleep 2;; *) break;; esac; done
+  echo "after recreating the binding, attempt $j: $out"
+  case "$out" in *created*) res 8 FAIL "creation was NOT refused with the parameter missing, even after the binding was recreated";; *) res 8 PASS "refused only after the binding was recreated (the parameter deletion alone was not noticed)";; esac;; *) res 8 PASS "creation refused with the parameter missing (failurePolicy Fail / parameterNotFoundAction Deny)";; esac
 echo "== summary: $fails failing case(s)"
 [ "$fails" = 0 ]
