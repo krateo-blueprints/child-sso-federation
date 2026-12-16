@@ -11,6 +11,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      only_variant:
+        description: "Run only the ambiguous-create job variant (before, after or control) with caller attribution; empty runs everything"
+        required: false
+        default: ""
       kog_ref:
         description: >-
           Full 40-character commit SHA of krateo-blueprints/openstack-keystone-operator-kog. When set, the proof
@@ -22,6 +26,7 @@ permissions:
   contents: read
 jobs:
   fresh:
+    if: inputs.only_variant == ''
     name: declared before Keystone exists; Keystone recreated
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -54,6 +59,7 @@ jobs:
         if: always()
         run: grep -E '^PROOF-' fresh.log || true
   upgrade:
+    if: inputs.only_variant == ''
     name: upgrade from the released chart
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -86,11 +92,13 @@ jobs:
         if: always()
         run: grep -E '^PROOF-' upgrade.log || true
   ambiguous:
+    if: inputs.only_variant == '' || inputs.only_variant == matrix.variant
     name: ambiguous create recovers (${{ matrix.variant }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
       KOG_REF: ${{ inputs.kog_ref }}
+      ATTRIBUTE: ${{ inputs.only_variant != '' && '1' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -120,4 +128,4 @@ jobs:
         run: hack/ci/federation-proof/ambiguous.sh ${{ matrix.variant }} 2>&1 | tee ambiguous.log
       - name: result lines
         if: always()
-        run: grep -E '^(PROOF-|f-state)' ambiguous.log || true
+        run: grep -E '^(PROOF-|f-state|ATTR)' ambiguous.log || true

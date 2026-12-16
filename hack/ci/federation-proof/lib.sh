@@ -325,3 +325,45 @@ print_requests() {
   echo "--- lookup URLs (GET with a query) and how often"
   grep '^REQ GET .*?' "$KS_DIR/proxy.log" 2>/dev/null | sed 's/ -> .*//' | sort | uniq -c | sed 's/^/PROOF-LOOKUP /'
 }
+
+# Caller attribution. The Keystone-side proxy only sees the auth bridge, never the controller that asked. So
+# a pass-through logger (attr-logger.py, run with the bridge's own image) is put behind the bridge Service:
+# the Service selector is pointed at it and it forwards to the real bridge pod unchanged. Controllers keep the
+# same URL. It logs the calling pod's address; the job maps it to a pod with kubectl, or says it cannot.
+attr_install() { # waits for the bridge Service and Running bridge pod, then interposes; run in the background
+  local svc sel img bip end=$(( $(date +%s) + 600 ))
+  until svc=$(kubectl -n "$NS" get svc -o name 2>/dev/null | grep auth-bri | head -1); [ -n "$svc" ]; do
+    [ "$(date +%s)" -lt "$end" ] || { echo "ATTR no bridge service"; return 1; }; sleep 1; done
+  sel=$(kubectl -n "$NS" get "$svc" -o json | jq -r '.spec.selector|to_entries|map(.key+"="+.value)|join(",")')
+  until bip=$(kubectl -n "$NS" get pod -l "$sel" --field-selector=status.phase=Running -o jsonpath='{.items[0].status.podIP}' 2>/dev/null); [ -n "$bip" ]; do
+    [ "$(date +%s)" -lt "$end" ] || { echo "ATTR no running bridge pod"; return 1; }; sleep 1; done
+  img=$(kubectl -n "$NS" get pod -l "$sel" -o jsonpath='{.items[0].spec.containers[0].image}')
+  kubectl -n "$NS" create configmap attr-logger --from-file=attr-logger.py="$(dirname "${BASH_SOURCE[0]}")/attr-logger.py" >/dev/null
+  kubectl -n "$NS" apply -f - >/dev/null <<EOP
+apiVersion: v1
+kind: Pod
+metadata: {name: attr-logger, labels: {app: attr-logger}}
+spec:
+  containers:
+    - name: l
+      image: $img
+      imagePullPolicy: IfNotPresent
+      command: [python3, /a/attr-logger.py]
+      env: [{name: TARGET, value: "$bip:8080"}]
+      volumeMounts: [{name: a, mountPath: /a}]
+  volumes: [{name: a, configMap: {name: attr-logger}}]
+EOP
+  kubectl -n "$NS" wait --for=condition=Ready pod/attr-logger --timeout=180s >/dev/null
+  kubectl -n "$NS" patch "$svc" --type=json -p '[{"op":"replace","path":"/spec/selector","value":{"app":"attr-logger"}}]' >/dev/null
+  echo "ATTR interposed in front of $svc (bridge pod $bip, image $img)"
+}
+# Print every call to /domains and /projects with the pod that sent it. An address that matches no pod is
+# printed as caller=unknown(<ip>), never guessed.
+print_attributed() {
+  kubectl -n "$NS" get pods -o wide 2>&1 | sed 's/^/PROOF-PODS /'
+  kubectl get pods -A -o json | jq -r '.items[]|select(.status.podIP)|"\(.status.podIP) \(.metadata.namespace)/\(.metadata.name) labels=\([.metadata.labels//{}|to_entries[]|"\(.key)=\(.value)"]|join(","))"' > "$KS_DIR/pods.map"
+  kubectl -n "$NS" logs attr-logger 2>/dev/null | grep '^CALL ' | grep -E ' /(domains|projects)' | while read -r _ ip m path arrow st; do
+    who=$(awk -v ip="$ip" '$1==ip{ $1=""; print substr($0,2); exit}' "$KS_DIR/pods.map")
+    echo "PROOF-REQ-ATTR ${who:-caller=unknown($ip)} $m /v3$path -> $st"
+  done
+}

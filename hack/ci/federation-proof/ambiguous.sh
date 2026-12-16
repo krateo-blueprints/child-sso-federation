@@ -34,6 +34,7 @@ render "$CHART_DIR" 01-rbac-crd-reader.yaml | kubectl apply -f -
 render "$CHART_DIR" 10-job-preflight-image-freshness.yaml | apply_job_no_wait
 JOB=$(kubectl -n $NS get job -o name | grep csso-preflight)
 until kubectl -n $NS get openstackkeystoneoperatorkogs.composition.krateo.io openstack-keystone-kog >/dev/null 2>&1; do sleep 3; done
+if [ "${ATTRIBUTE:-}" = 1 ]; then attr_install > "$KS_DIR/attr.log" 2>&1 & ATTR_PID=$!; fi
 kog_apply "$(kog_version)" openstack-keystone-kog
 kubectl -n $NS wait --for=condition=complete "$JOB" --timeout=15m
 assert_versions
@@ -75,5 +76,6 @@ if [ "$V" = control ]; then
 fi
 [ "$V" = control ] || count_control "f[$V]" "$P1" "$PROJECT" "$did"
 print_requests
+if [ "${ATTRIBUTE:-}" = 1 ]; then wait "$ATTR_PID" || true; cat "$KS_DIR/attr.log"; print_attributed; fi
 [ "$FAILED" = 0 ] || { echo "PROOF-RESULT ambiguous[$V]: FAILED"; exit 1; }
 echo "PROOF-RESULT ambiguous[$V]: all checks passed"
