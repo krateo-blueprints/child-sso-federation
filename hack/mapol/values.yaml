@@ -10,24 +10,10 @@ platformDefaults:
     group: mapol.example.test
     resources: [widgets, gadgets]
     versions: [v1, v2]
-  params:
-    horizonHost: horizon.tenant.example.com
-    scheduling: "true"
-    # empty: leave spec.console.label out, so the blueprint's default applies
-    consoleLabel: ""
   sets:
     - path: spec.scheduling.controlPlaneNodeLabel
       value: {key: kubernetes.io/os, value: linux}
-      when: "params.data.scheduling == 'true'"
-    # Provisional field names; every path is a chart value.
-    # Only a full https address, never one built from a missing host: with no host the field is left out.
-    - path: spec.console.url
-      valueExpression: "'https://' + params.data.horizonHost"
-      when: "params.data.horizonHost != ''"
-    # Cannot be empty in the blueprint: leave it out to get its default.
-    - path: spec.console.label
-      valueExpression: params.data.consoleLabel
-      when: "params.data.consoleLabel != ''"
+      ifEmpty: skip
     - path: spec.componentValues.horizon.conf.horizon.local_settings.config.use_ssl
       value: "True"
     - path: spec.componentValues.horizon.conf.horizon.local_settings.config.csrf_cookie_secure
@@ -39,8 +25,17 @@ platformDefaults:
     - path: spec.componentValues.horizon.conf.horizon.local_settings.config.secure_proxy_ssl_header
       value: true
     - path: spec.componentValues.horizon.conf.horizon.local_settings.config.csrf_trusted_origins
-      valueExpression: "['https://' + params.data.horizonHost]"
+      value: ["https://horizon.tenant.example.com"]
+      emptyMessage: The public Horizon address comes from the platform base domain.
     - path: spec.componentValues.horizon.network.dashboard.service.type
       value: ClusterIP
     - path: spec.componentValues.horizon.network.node_port.enabled
       value: false
+    # Only a full https address, never one built from a missing base domain: with none the field is left out.
+    - path: spec.console.url
+      value: "https://horizon.tenant.example.com"
+      ifEmpty: skip
+    # Cannot be empty in the blueprint: left out, the blueprint's default applies.
+    - path: spec.console.label
+      value: ""
+      ifEmpty: skip

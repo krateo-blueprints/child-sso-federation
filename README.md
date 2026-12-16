@@ -43,11 +43,27 @@ refuses the three removed keys, so a stale values file fails the render instead 
 
 ## Platform defaults on an object (`platformDefaults`, off by default)
 
-A `MutatingAdmissionPolicy` (admissionregistration.k8s.io/v1, Kubernetes 1.36) that sets platform-owned values on every
-object of a configured group, resources and versions at CREATE and UPDATE, whatever the client sent (see `values.yaml`,
-`templates/98-platform-defaults-policy.yaml`, and the kind cases in `hack/mapol/`). The policy uses `failurePolicy: Fail`:
-if it cannot be evaluated (a CEL error, a missing parameter ConfigMap, a CRD that no longer has the shape the paths expect),
-creating or updating the target objects is refused with the API server's error, rather than stored without the values.
+A `MutatingAdmissionPolicy` (admissionregistration.k8s.io/v1) that sets platform-owned values on every object of a configured
+group, resources and versions at CREATE and UPDATE, whatever the client sent (see `values.yaml`,
+`templates/98-platform-defaults-policy.yaml`, and the kind cases in `hack/mapol/`). It uses `patchType: JSONPatch`: it creates
+missing parents and replaces only the leaves it is given, below fields the CRD types and below fields that keep unknown
+fields. `ApplyConfiguration` cannot write below an untyped field (the API server rejects the policy at creation).
+
+- **No parameters.** The values are written into the policy at render time; there is no ConfigMap and no `paramKind`, so a
+  parameter cannot be lost. Changing a value is a chart upgrade; it takes effect on the next write of each object, once the
+  API server has the new policy (seconds), and an object keeps its old values until it is written again.
+- **A missing value.** An entry with no value stops the render naming its path (add `emptyMessage` to say where the value
+  comes from), unless it has `ifEmpty: skip`, which leaves the field out. A platform with no base domain therefore leaves out
+  only `console.url`.
+- **`failurePolicy: Fail`.** If the policy cannot be evaluated for an object (for example a path that expects an object finds
+  a scalar), creating or updating that object is refused with the API server's error instead of being stored without the
+  values. The policy matches only the configured group and resources, so objects of other kinds are never affected.
+- **Schemas.** The policy cannot know whether the served schema has a field: it writes it, and a schema without it prunes it
+  silently, the rest of the object being stored. Point `target` only at versions whose schema has the fields you set.
+- **Kubernetes versions.** It needs the API server to serve `admissionregistration.k8s.io/v1` MutatingAdmissionPolicy
+  (Kubernetes 1.36). A cluster that does not serve it fails the render with a message; the policy is never skipped silently.
+  The child runs v1.36.0; the kind tests ran on v1.36.1 (there is no v1.36.0 kind image), so v1.36.0 itself is not tested.
+  `helm template` offline needs `--api-versions admissionregistration.k8s.io/v1/MutatingAdmissionPolicy`.
 
 **GitOps drift.** The values are written by the API server after the client's request, so the live object differs from the
 manifest in Git. A tool that compares Git with the cluster (Argo CD, Flux) shows those fields as drift, and may try to

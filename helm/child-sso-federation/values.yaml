@@ -172,19 +172,22 @@ waitTimeoutSeconds: 1800
 
 # -----------------------------------------------------------------------------
 # Platform defaults on an object (MutatingAdmissionPolicy), OFF by default.
-# Sets platform-owned values on every object of a target group/resource/versions at CREATE and UPDATE,
+# Sets platform-owned values on every object of a target group/resources/versions at CREATE and UPDATE,
 # whatever the client sent, so the same values are not repeated in each request (for example below a
 # field the target CRD leaves untyped with x-kubernetes-preserve-unknown-fields).
 #
-# failurePolicy is Fail: if the policy cannot be evaluated (a CEL error, a missing parameter
-# ConfigMap, a CRD whose shape no longer matches), every CREATE and UPDATE of the target resources is
-# REFUSED with the API server's error, rather than stored without the values. Enable it only
-# where that is the wanted failure.
-# Needs a cluster serving admissionregistration.k8s.io/v1 MutatingAdmissionPolicy (Kubernetes 1.36).
+# The values are written into the policy at render time: there is no parameter object to lose, and a changed
+# value is a chart upgrade (taking effect on the next write of each object, once the API server has the new policy).
+#
+# failurePolicy is Fail: if the policy cannot be evaluated (a CRD whose shape no longer matches a path, for example a
+# scalar where a path expects an object), CREATE and UPDATE of the target resources are REFUSED with the API server's
+# error rather than stored without the values. The policy matches only the target resources, so other kinds are not
+# affected. Needs a cluster serving admissionregistration.k8s.io/v1 MutatingAdmissionPolicy (Kubernetes 1.36); the render
+# fails with a message when the cluster does not.
 # -----------------------------------------------------------------------------
 platformDefaults:
   enabled: false
-  # Name of the policy, its binding and the parameter ConfigMap.
+  # Name of the policy and its binding.
   name: platform-defaults
   # Never or IfNeeded (the API requires one): whether other mutating admission may re-trigger this policy.
   reinvocationPolicy: Never
@@ -193,14 +196,12 @@ platformDefaults:
     group: ""
     resources: []
     versions: []
-  # Data of the parameter ConfigMap, readable in CEL as params.data.<key>. Edit it to change a
-  # value or switch a `when` without re-rendering the policy.
-  params: {}
   # One entry per leaf to set:
-  #   path:            dotted path from the object root, e.g. spec.scheduling.key. Every segment must be a CEL
-  #                    identifier (no dots or dashes inside a segment). Missing parents are created as {}.
-  #   value:           a JSON value (string, bool, number, list, map) ...
-  #   valueExpression: ... or a CEL expression (may use `object` and `params`), which wins over value.
-  #   when:            optional CEL boolean (may use `params`); the entry, and the parents only it needs,
-  #                    are skipped when it is false.
+  #   path:         dotted path from the object root, e.g. spec.scheduling.controlPlaneNodeLabel. Every segment must be a
+  #                 CEL identifier (no dots or dashes inside a segment). Missing parents are created as {}; sibling keys
+  #                 are never touched, only the leaf is replaced.
+  #   value:        a JSON value (string, bool, number, list, map).
+  #   ifEmpty:      what to do when value is absent, null or "": fail (default; the render stops naming the path) or skip
+  #                 (leave the field out).
+  #   emptyMessage: optional text added to the render failure.
   sets: []
