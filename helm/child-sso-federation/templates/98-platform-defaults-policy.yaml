@@ -8,11 +8,11 @@
 {{- $versions := $t.versions | default list }}
 {{- if not $resources }}{{ fail "platformDefaults.target.resources is required when platformDefaults.enabled" }}{{ end }}
 {{- if not $versions }}{{ fail "platformDefaults.target.versions is required when platformDefaults.enabled" }}{{ end }}
-{{- /* The sets to apply: a set with no value is left out (ifEmpty: skip) or stops the render naming its path. */}}
+{{- /* The sets to apply: a set whose value is absent, null, "", [] or {} is left out (ifEmpty: skip) or stops the render naming its path. */}}
 {{- $active := list }}
 {{- range $s := .sets }}
   {{- $path := required "platformDefaults.sets[].path is required" $s.path }}
-  {{- $empty := or (not (hasKey $s "value")) (kindIs "invalid" $s.value) (eq (toJson $s.value) "\"\"") }}
+  {{- $empty := or (not (hasKey $s "value")) (kindIs "invalid" $s.value) (has (toJson $s.value) (list "\"\"" "[]" "{}")) }}
   {{- if not $empty }}{{ $active = append $active $s }}
   {{- else if ne ($s.ifEmpty | default "fail") "skip" }}{{ fail (printf "platformDefaults.sets: %s has no value, and the platform must provide it. %s Set it, or set ifEmpty: skip to leave the field out." $path ($s.emptyMessage | default "")) }}
   {{- end }}

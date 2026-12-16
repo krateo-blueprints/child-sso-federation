@@ -151,8 +151,6 @@ until_seen c6 '.spec.scheduling==null' 30 && res 6 PASS "after the upgrade the n
 chk 6 "$LAST" '(.spec.scheduling==null) and (.spec.componentValues.horizon.network.node_port.enabled==false) and (.spec.componentValues.horizon.conf.horizon.local_settings.config.use_ssl=="True")' "scheduling not set, the rest is"
 
 echo "== case 10: no base domain: console.url is left out, not built from nothing"
-render "$(sets spec.console.url)['value']=''" | kubectl apply -f - >/dev/null
-until_seen c10 '.spec.scheduling==null and .spec.console==null' 30 || true
 render "$(sets spec.scheduling.controlPlaneNodeLabel)['value']={'key':'kubernetes.io/os','value':'linux'}; $(sets spec.console.url)['value']=''" | kubectl apply -f - >/dev/null
 until_seen c10b '.spec.scheduling!=null' 30 || true
 chk 10 "$LAST" '(.spec.console==null) and (.spec.scheduling.controlPlaneNodeLabel.key=="kubernetes.io/os") and (.spec.componentValues.horizon.network.node_port.enabled==false)' "no console at all without a host; scheduling and the rest still set"
