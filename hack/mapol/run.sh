@@ -78,6 +78,7 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do o="$(probe "pr-$i")"; case "$o"
 echo "probe after the parameter was deleted (attempt $i): $o"
 kubectl delete mutatingadmissionpolicybinding param-probe >/dev/null; kubectl delete mutatingadmissionpolicy param-probe >/dev/null
 kubectl delete widgets.mapol.example.test --all -n default >/dev/null
+sleep 10
 echo "== case 7: negative control, no policy"
 mk neg v1 '{}' | kubectl create -f - >/dev/null
 chk 7 neg '(.spec.scheduling==null) and (.spec.componentValues==null)' "without the policy the fields are empty"
