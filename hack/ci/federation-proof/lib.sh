@@ -288,11 +288,32 @@ wait_keystone_snapshot() { # <seconds> <pw> <domain> <project> <issuer>
 # The auth bridge's state at the moment of a failure: status, restarts, readiness, and the first timeout a controller logged.
 runner_load() { echo "RUNNER-LOAD $1 $(date -u +%T) loadavg=[$(cat /proc/loadavg 2>/dev/null)] nproc=$(nproc 2>/dev/null)"; }
 bridge_snapshot() { # pod phase/ready/restarts/start time, image digest, last termination, and whether the Service has ready endpoints
-  echo "BRIDGE-SNAPSHOT at $(date -u +%T)"; runner_load snapshot
+  echo "BRIDGE-SNAPSHOT at $(date -u +%T)"; runner_load snapshot; bridge_svc_state
   local nb; nb=$(kubectl -n "$NS" get pods -l app.kubernetes.io/component=auth-bridge -o name 2>/dev/null | wc -l | tr -d ' ')
   if [ "$nb" = 1 ]; then echo "BRIDGE-POD-CAPTURED pods=1"; else echo "BRIDGE-POD-NOT-CAPTURED pods=$nb (the selector app.kubernetes.io/component=auth-bridge matched $nb pods)"; fi
   kubectl -n "$NS" get pods -l app.kubernetes.io/component=auth-bridge -o json 2>/dev/null | jq -r '.items[]|"BRIDGE-POD \(.metadata.name) phase=\(.status.phase) ready=\([.status.containerStatuses[]?.ready]|all) restarts=\([.status.containerStatuses[]?.restartCount]|add) started=\(.status.startTime) imageID=\(.status.containerStatuses[0].imageID // "none") image=\(.spec.containers[0].image) lastTerminated=\(.status.containerStatuses[0].lastState.terminated // "none"|tojson) state=\(.status.containerStatuses[0].state|keys|join(","))"' || true
   kubectl -n "$NS" get endpoints -o json 2>/dev/null | jq -r '.items[]|select(.metadata.name|test("auth-bri"))|"BRIDGE-ENDPOINTS \(.metadata.name) ready-addresses=\([.subsets[]?.addresses[]?]|length) not-ready=\([.subsets[]?.notReadyAddresses[]?]|length)"' || true
+}
+bridge_svc_state() { # the bridge Service's ClusterIP, its EndpointSlice addresses, and the IP:port controllers dialled when refused
+  echo "BRIDGE-PROBE-PATH GET /_bridge/auth is probed from the runner through 'kubectl proxy' -> kube-apiserver service proxy (it resolves the Service to a pod endpoint; it does NOT dial the ClusterIP and does not go through DNS or kube-proxy)"
+  local svc cip eps dials
+  svc=$(kubectl -n "$NS" get svc -o name 2>/dev/null | grep -m1 'auth-bri' | sed 's#service/##')
+  cip=$(kubectl -n "$NS" get svc "$svc" -o jsonpath='{.spec.clusterIP}' 2>/dev/null)
+  echo "BRIDGE-SVC $svc clusterIP=$cip ports=$(kubectl -n "$NS" get svc "$svc" -o jsonpath='{range .spec.ports[*]}{.port}->{.targetPort} {end}' 2>/dev/null)"
+  eps=$(kubectl -n "$NS" get endpointslices -l kubernetes.io/service-name="$svc" -o json 2>/dev/null | jq -r '[.items[].endpoints[]?|"\(.addresses|join(","))(ready=\(.conditions.ready))"]|join(" ")')
+  echo "BRIDGE-ENDPOINTSLICE addresses=[${eps}] pod-ips=[$(kubectl -n "$NS" get pods -l app.kubernetes.io/component=auth-bridge -o jsonpath='{.items[*].status.podIP}' 2>/dev/null)]"
+  dials=$(for d in $(kubectl -n "$NS" get deploy -o name 2>/dev/null); do kubectl -n "$NS" logs "$d" --timestamps 2>/dev/null | grep -m1 -oE 'dial tcp [0-9.]+:[0-9]+: connect: connection refused' | sed "s|^|$d |"; done)
+  echo "BRIDGE-REFUSED-DIAL (first per controller): ${dials:-none}"
+  local ips; ips=$(echo "$dials" | grep -oE 'dial tcp [0-9.]+' | awk '{print $3}' | sort -u | tr '\n' ' ')
+  if [ -z "$ips" ]; then echo "REFUSAL-TARGET none-logged-as-dial-tcp-ip"
+  else
+    for i in $ips; do
+      if [ "$i" = "$cip" ]; then echo "REFUSAL-TARGET $i = current ClusterIP (not stale)"
+      elif echo "$eps" | grep -q "$i"; then echo "REFUSAL-TARGET $i = a current endpoint address"
+      else echo "STALE-SERVICE-IP refused $i is neither ClusterIP $cip nor a current endpoint"; fi
+    done
+  fi
+  [ -z "$eps" ] && echo "NO-ENDPOINT-AT-REFUSAL no EndpointSlice address at $(date -u +%T)" || true
 }
 bridge_logs() { # previous and current container logs of the bridge pod(s), tail 50
   local p
