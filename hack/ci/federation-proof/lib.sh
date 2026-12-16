@@ -127,7 +127,7 @@ ks_start() {
   log "gunicorn started pid $(cat "$KS_DIR/gunicorn.pid")"
   local i
   for i in $(seq 1 60); do curl -fsS "http://127.0.0.1:5000/v3" >/dev/null 2>&1 && return 0; sleep 1; done
-  tail -50 "$KS_DIR/gunicorn.log" >&2; return 1
+  echo "keystone did not answer; gunicorn log:" >&2; tail -60 "$KS_DIR/gunicorn.log" >&2; return 1
 }
 ks_stop() { [ -f "$KS_DIR/gunicorn.pid" ] && kill "$(cat "$KS_DIR/gunicorn.pid")" 2>/dev/null || true; pkill -f 'keystone.server.wsgi' 2>/dev/null || true; sleep 1; }
 ks_wipe() { # <new admin password>: Keystone recreated from nothing, with a new password and new fernet keys
