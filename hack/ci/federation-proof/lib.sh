@@ -100,6 +100,8 @@ connection = sqlite:///$KS_DIR/keystone.db
 provider = fernet
 [fernet_tokens]
 key_repository = $KS_DIR/fernet-keys
+[fernet_receipts]
+key_repository = $KS_DIR/fernet-receipt-keys
 [credential]
 key_repository = $KS_DIR/credential-keys
 [auth]
@@ -108,7 +110,7 @@ CONF
 }
 ks_init() { # <admin password>
   ks_conf
-  mkdir -p "$KS_DIR/fernet-keys" "$KS_DIR/credential-keys"
+  mkdir -p "$KS_DIR/fernet-keys" "$KS_DIR/fernet-receipt-keys" "$KS_DIR/credential-keys"
   local m=(keystone-manage --config-file "$KS_DIR/keystone.conf")
   "${m[@]}" db_sync
   "${m[@]}" fernet_setup --keystone-user "$(id -un)" --keystone-group "$(id -gn)"
@@ -129,7 +131,7 @@ ks_start() {
 ks_stop() { [ -f "$KS_DIR/gunicorn.pid" ] && kill "$(cat "$KS_DIR/gunicorn.pid")" 2>/dev/null || true; pkill -f 'keystone.server.wsgi' 2>/dev/null || true; sleep 1; }
 ks_wipe() { # <new admin password>: Keystone recreated from nothing, with a new password and new fernet keys
   ks_stop
-  rm -rf "$KS_DIR/keystone.db" "$KS_DIR/fernet-keys" "$KS_DIR/credential-keys"
+  rm -rf "$KS_DIR/keystone.db" "$KS_DIR/fernet-keys" "$KS_DIR/fernet-receipt-keys" "$KS_DIR/credential-keys"
   ks_init "$1"; ks_start
 }
 ks_token() { # <admin password>
