@@ -38,7 +38,11 @@ assert_versions
 PK=identityfederationproviders.identity.openstack.krateo.io
 PR=$PK/keycloak
 PROTO=identityfederationprotocols.identity.openstack.krateo.io/keycloak-openid
-PDEPLOY=$(kubectl -n $NS get deploy -o name | grep -i 'controller' | grep -i 'federation-provider\|identity-provider' | head -1)
+for i in $(seq 1 60); do
+  PDEPLOY=$(kubectl -n $NS get deploy -o name 2>/dev/null | grep -i 'controller' | grep -i 'federation-provider\|identity-provider' | head -1 || true)
+  [ -n "$PDEPLOY" ] && break; sleep 5
+done
+[ -n "$PDEPLOY" ] || fail "latch: provider controller deployment not found"
 echo "LATCH-PROVIDER-CONTROLLER $PDEPLOY"
 provider_writes() { grep -cE 'REQ (POST|PUT|PATCH) [^ ]*identity_providers' "$KS_DIR/proxy.log" || true; }
 ready_of() { kubectl -n $NS get "$1" -o json 2>/dev/null | jq -r '(.status.conditions//[])|map(select(.type=="Ready"))|.[0]|"\(.status)/\(.reason)"'; }
@@ -83,7 +87,7 @@ try() { # <label> ; the action has already been performed; T0/W are set by the c
   local posts=$(( $(provider_writes) - WB ))
   echo "LATCH-AFTER-$label t+$(( $(date +%s)-s0 ))s Ready=$(ready_of $PR) provider-writes=$posts annotations=$(annos) conditions=$(conds)"
   echo "LATCH-AFTER-$label provider controller log since the action (observe/create lines):"
-  kubectl -n $NS logs ${PDEPLOY} --timestamps --since=$(( $(date +%s)-AT+5 ))s 2>&1 | grep -E 'observe|create|Create|Pending|PendingReferent|resolving|dependent' | tail -30 | sed 's/^/LATCH-CLOG /' | cut -c1-400
+  kubectl -n $NS logs ${PDEPLOY} --timestamps --since=$(( $(date +%s)-AT+5 ))s 2>&1 | grep -E 'observe|create|Create|Pending|PendingReferent|resolving|dependent' | tail -30 | sed 's/^/LATCH-CLOG /' | cut -c1-400 || true
   echo "LATCH-AFTER-$label protocol Ready=$(ready_of $PROTO) (waiting up to 60 s)"; for i in $(seq 1 12); do [ "$(ready_of $PROTO | cut -d/ -f1)" = True ] && break; sleep 5; done
   echo "LATCH-AFTER-$label protocol Ready=$(ready_of $PROTO)"
   if [ $ok = 1 ] && [ "$posts" = 1 ]; then echo "CLEARED-BY-$label exactly one provider write at the vendor, provider Ready=True"; RELEASED=$label; relatch_hold; return 0; fi
@@ -116,7 +120,7 @@ try a || true
 if [ -z "$RELEASED" ]; then
   echo "LATCH-STEP-c restarting $PDEPLOY"
   WB=$(provider_writes); AT=$(date +%s)
-  kubectl -n $NS rollout restart $PDEPLOY && kubectl -n $NS rollout status $PDEPLOY --timeout=180s || true
+  kubectl -n $NS rollout restart $PDEPLOY || true; kubectl -n $NS rollout status $PDEPLOY --timeout=180s || true
   try c || true
 fi
 

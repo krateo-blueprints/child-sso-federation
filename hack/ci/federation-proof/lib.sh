@@ -348,7 +348,7 @@ bridge_logs() { # previous and current container logs of the bridge pod(s), tail
   done
 }
 bridge_diag() {
-  echo "BRIDGE-AUTH-AT-FAILURE $(date -u +%T) code=$(bridge_auth_code) (transitions: $(tr '\n' ';' < "$KS_DIR/bridge-auth.log" 2>/dev/null))"
+  echo "BRIDGE-AUTH-AT-FAILURE $(date -u +%T) code=$(bridge_auth_code) (transitions: $( [ -f "$KS_DIR/bridge-auth.log" ] && tr '\n' ';' < "$KS_DIR/bridge-auth.log" ))"
   bridge_snapshot; bridge_logs
   echo "--- transitions of GET /_bridge/auth and the bridge state at each (first refusal included):"; cat "$KS_DIR/bridge-auth.log" 2>/dev/null || true
   for d in $(kubectl -n "$NS" get deploy -o name 2>/dev/null | grep -i 'identity\|domain\|project\|controller'); do kubectl -n "$NS" logs "$d" --timestamps 2>/dev/null | grep -m1 -E 'Client.Timeout|context deadline|timeout' | sed "s|^|FIRST-TIMEOUT $d |" | cut -c1-420; done || true
