@@ -311,7 +311,7 @@ jobs:
         run: hack/ci/federation-proof/latch.sh 2>&1 | tee latch.log
       - name: result lines
         if: always()
-        run: grep -aE '^(PROOF-|LATCH|CLEARED|NOT-CLEARED|RE-LATCH|STALL-|latch-state|BRIDGE-|RUNNER-LOAD|CWRAP|CLOG)' latch.log || true
+        run: grep -aE '^(PROOF-|LATCH|PROVIDER-WRITE|REDUNDANT-CREATES|EXACTLY-ONE|COUNTER-CONTROL|CLEARED|NOT-CLEARED|RE-LATCH|STALL-|latch-state|BRIDGE-|RUNNER-LOAD|CWRAP|CLOG)' latch.log || true
   delete:
     # Measurement, dispatch-only (only_variant=delete-healthy, delete-disable-via-cr or delete-cleared).
     if: ${{ startsWith(inputs.only_variant, 'delete-') }}
@@ -440,4 +440,4 @@ jobs:
           esac 2>&1 | tee rdc-proof.log
       - name: result lines
         if: always()
-        run: grep -aE '^(PROOF-|BRIDGE-|RUNNER-LOAD|PROBE-|KUBE-PROXY-NOT-PROGRAMMED|STALL-|REFUSAL-TARGET|STALE-SERVICE-IP|NO-ENDPOINT-AT-REFUSAL|LATCH|CLEARED|NOT-CLEARED|RE-LATCH|latch-state|FIRST-TIMEOUT|CWRAP|f-state|g-state|ATTR|PREDICTION|LATCH|RDC-|G-|G4-|H-|WEDGE-|DELETE-|GROUP-|WIRE-|SAVED)' rdc-proof.log || true
+        run: grep -aE '^(PROOF-|BRIDGE-|RUNNER-LOAD|PROBE-|KUBE-PROXY-NOT-PROGRAMMED|STALL-|REFUSAL-TARGET|STALE-SERVICE-IP|NO-ENDPOINT-AT-REFUSAL|LATCH|PROVIDER-WRITE|REDUNDANT-CREATES|EXACTLY-ONE|COUNTER-CONTROL|CLEARED|NOT-CLEARED|RE-LATCH|latch-state|FIRST-TIMEOUT|CWRAP|f-state|g-state|ATTR|PREDICTION|LATCH|RDC-|G-|G4-|H-|WEDGE-|DELETE-|GROUP-|WIRE-|SAVED)' rdc-proof.log || true

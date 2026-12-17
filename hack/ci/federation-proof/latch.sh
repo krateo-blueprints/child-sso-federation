@@ -44,12 +44,37 @@ for i in $(seq 1 60); do
 done
 [ -n "$PDEPLOY" ] || fail "latch: provider controller deployment not found"
 echo "LATCH-PROVIDER-CONTROLLER $PDEPLOY"
-provider_writes() { grep -cE 'REQ (POST|PUT|PATCH) [^ ]*identity_providers' "$KS_DIR/proxy.log" || true; }
 ready_of() { kubectl -n $NS get "$1" -o json 2>/dev/null | jq -r '(.status.conditions//[])|map(select(.type=="Ready"))|.[0]|"\(.status)/\(.reason)"'; }
 fp() { kubectl -n $NS get $PR -o json 2>/dev/null | jq -r "$STALL_JQ"; }
 conds() { kubectl -n $NS get $PR -o json | jq -c '[(.status.conditions//[])[]|{type,status,reason,message}]'; }
 annos() { kubectl -n $NS get $PR -o json | jq -c '.metadata.annotations//{}'; }
 stall_planted_control || true
+# Provider writes at the vendor, counted from the bridge's own access log captured ONCE at the end with timestamps:
+# lines `<RFC3339 ts> ... "PUT|POST /OS-FEDERATION/identity_providers/keycloak HTTP/1.1" <code>` at or after <since epoch>.
+count_writes() { # <file> <since epoch> [<until epoch>] -> total=N codes=201:1,409:2 success=S redundant=R
+  python3 -I - "$1" "$2" "${3:-}" <<'PY'
+import sys,re,datetime,collections
+f,since=sys.argv[1],float(sys.argv[2]); until=float(sys.argv[3]) if len(sys.argv)>3 and sys.argv[3] else 1e18; c=collections.Counter()
+for l in open(f,errors='replace'):
+    m=re.match(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?Z\s.*"(PUT|POST) /OS-FEDERATION/identity_providers/keycloak HTTP/[0-9.]+" (\d{3})',l)
+    if not m: continue
+    t=datetime.datetime.strptime(m.group(1),'%Y-%m-%dT%H:%M:%S').replace(tzinfo=datetime.timezone.utc).timestamp()
+    if since<=t<until: c[m.group(4)]+=1
+tot=sum(c.values()); ok=sum(v for k,v in c.items() if k.startswith('2'))
+print("total=%d codes=%s success=%d redundant=%d"%(tot,",".join("%s:%d"%kv for kv in sorted(c.items())) or "none",ok,tot-ok))
+PY
+}
+cat > "$KS_DIR/counter-control.log" <<'CTL'
+2026-12-17T00:21:35.100000000Z [proxy] "GET /OS-FEDERATION/identity_providers/keycloak HTTP/1.1" 404 -
+2026-12-17T00:21:36.100000000Z [proxy] "PUT /OS-FEDERATION/identity_providers/keycloak HTTP/1.1" 201 -
+2026-12-17T00:21:36.400000000Z [proxy] "PUT /OS-FEDERATION/identity_providers/keycloak HTTP/1.1" 409 -
+2026-12-17T00:21:37.600000000Z [proxy] "PUT /OS-FEDERATION/identity_providers/keycloak HTTP/1.1" 409 -
+2026-12-17T00:21:37.700000000Z [proxy] "PUT /OS-FEDERATION/identity_providers/keycloak/protocols/openid HTTP/1.1" 201 -
+2026-12-17T00:20:00.000000000Z [proxy] "PUT /OS-FEDERATION/identity_providers/keycloak HTTP/1.1" 201 -
+CTL
+CTLOUT=$(count_writes "$KS_DIR/counter-control.log" "$(python3 -c 'import datetime;print(datetime.datetime(2026,12,17,0,21,0,tzinfo=datetime.timezone.utc).timestamp())')")
+echo "COUNTER-CONTROL (1x201 + 2x409 after the window, plus a protocol PUT and an earlier PUT that must NOT count): $CTLOUT"
+case "$CTLOUT" in "total=3 codes=201:1,409:2 "*) echo "COUNTER-CONTROL-OK total=3";; *) fail "counter control: expected total=3, got: $CTLOUT";; esac
 
 # ---- 1. reproduce: the provider declines its create while the domain does not exist
 log "waiting up to 5 minutes for the provider's declined create"
@@ -66,7 +91,7 @@ grep -nE '"event":"(observe|create)"|resolving request fields for|running depend
 if [ "$RB" -gt 0 ] || [ "$DB" -gt 0 ]; then echo "LOOKUP-AT-OBSERVE-FIRST"; else echo "LOOKUP-AT-CREATE-ONLY"; fi
 echo "LATCH-LOOKUP provider GETs on domains (from the attributed proxy requests; times are the request times):"
 kubectl -n $NS logs attr-logger 2>/dev/null | grep '^CALL ' | grep -E ' GET /domains' | sed 's/^/LATCH-ATTR /' | head -20 | cut -c1-300 || true
-echo "LATCH-DOMAINS-AT-KEYSTONE before the harness creates one: $(get "domains?name=$DOMAIN" | jq '.domains|length'); provider writes at the vendor: $(provider_writes)"
+echo "LATCH-DOMAINS-AT-KEYSTONE before the harness creates one: $(get "domains?name=$DOMAIN" | jq '.domains|length')"
 if ! fp | grep -q '^STALL-FINGERPRINT'; then
   echo "LATCH-REPRODUCED no: no declined create after 5 minutes (provider Ready=$(ready_of $PR))"
   controller_logs_dump || true
@@ -75,13 +100,11 @@ fi
 did=$(post domains '{"domain":{"name":"'"$DOMAIN"'"}}' | jq -r .domain.id)
 T_DOM=$(date +%s)
 echo "LATCH-DOMAIN-CREATED directly in Keystone, id=$did at $(date -u +%T)"
-W0=$(provider_writes)
 log "holding 4 minutes: the provider must stay stalled with zero provider writes"
 sleep 240
-W1=$(provider_writes)
-echo "LATCH-STATE-2 after 4 min with the domain present: $(fp) | provider writes since the domain was created: $((W1-W0)) | Ready=$(ready_of $PR)"
-if fp | grep -q '^STALL-FINGERPRINT' && [ "$((W1-W0))" = 0 ]; then echo "LATCH-REPRODUCED yes"; else
-  echo "LATCH-REPRODUCED no: the provider left the stall by itself or wrote (Ready=$(ready_of $PR), writes=$((W1-W0)))"
+echo "LATCH-STATE-2 after 4 min with the domain present: $(fp) | Ready=$(ready_of $PR)"
+if fp | grep -q '^STALL-FINGERPRINT'; then echo "LATCH-REPRODUCED yes"; else
+  echo "LATCH-REPRODUCED no: the provider left the stall by itself (Ready=$(ready_of $PR))"
   controller_logs_dump || true
   echo "PROOF-RESULT latch-clear: LATCH-REPRODUCED no"; exit 0
 fi
@@ -94,42 +117,37 @@ try() { # <label> ; the action has already been performed; T0/W are set by the c
     [ "$(ready_of $PR)" = "True/Available" ] || kubectl -n $NS get $PR -o json 2>/dev/null | jq -e '(.status.conditions//[])|any(.type=="Ready" and .status=="True")' >/dev/null 2>&1 && { ok=1; break; }
     sleep 5
   done
-  local posts=$(( $(provider_writes) - WB ))
-  echo "LATCH-AFTER-$label t+$(( $(date +%s)-s0 ))s Ready=$(ready_of $PR) provider-writes=$posts annotations=$(annos) conditions=$(conds)"
+  echo "LATCH-AFTER-$label t+$(( $(date +%s)-s0 ))s Ready=$(ready_of $PR) annotations=$(annos) conditions=$(conds)"
   echo "LATCH-AFTER-$label provider controller log since the action (observe/create lines):"
   kubectl -n $NS logs ${PDEPLOY} --timestamps --since=$(( $(date +%s)-AT+5 ))s 2>&1 | grep -E 'observe|create|Create|Pending|PendingReferent|resolving|dependent' | tail -30 | sed 's/^/LATCH-CLOG /' | cut -c1-400 || true
   echo "LATCH-AFTER-$label protocol Ready=$(ready_of $PROTO) (waiting up to 60 s)"; for i in $(seq 1 12); do [ "$(ready_of $PROTO | cut -d/ -f1)" = True ] && break; sleep 5; done
   echo "LATCH-AFTER-$label protocol Ready=$(ready_of $PROTO)"
-  if [ $ok = 1 ] && [ "$posts" = 1 ]; then echo "CLEARED-BY-$label exactly one provider write at the vendor, provider Ready=True"; RELEASED=$label; relatch_hold; return 0; fi
-  if [ $ok = 1 ]; then echo "CLEARED-BY-$label-WITH-$posts-WRITES (expected exactly one)"; RELEASED=$label; relatch_hold; return 0; fi
-  echo "NOT-CLEARED-BY-$label provider Ready=$(ready_of $PR) writes=$posts"; return 1
+  if [ $ok = 1 ]; then echo "CLEARED-BY-$label provider Ready=True (write count is taken from the bridge log at the end of the job)"; RELEASED=$label; RELEASED_AT=$AT; relatch_hold; return 0; fi
+  echo "NOT-CLEARED-BY-$label provider Ready=$(ready_of $PR)"; return 1
 }
-relatch_hold() { # after a release: >= 5 Observe cycles (100 s sampled every 5 s): Ready stays True, reason never Pending, no further provider writes
-  local w0 i bad=0 n=0
-  w0=$(provider_writes)
+relatch_hold() { # after a release: >= 5 Observe cycles (100 s sampled every 5 s): Ready stays True and the reason never returns to Pending
+  local i n=0 r; HOLD_AT=$(date +%s); RELATCH_BAD=0
   for i in $(seq 1 20); do
     n=$((n+1)); r=$(ready_of $PR)
-    [ "$r" = "True/Available" ] || kubectl -n $NS get $PR -o json | jq -e '(.status.conditions//[])|any(.type=="Ready" and .status=="True")' >/dev/null 2>&1 || bad=1
-    case "$r" in */Pending) bad=1;; esac
+    [ "$r" = "True/Available" ] || kubectl -n $NS get $PR -o json | jq -e '(.status.conditions//[])|any(.type=="Ready" and .status=="True")' >/dev/null 2>&1 || RELATCH_BAD=1
+    case "$r" in */Pending) RELATCH_BAD=1;; esac
     sleep 5
   done
-  local w1; w1=$(provider_writes)
-  [ "$w1" != "$w0" ] && bad=1
-  echo "LATCH-HOLD $n samples over 100 s: Ready=$(ready_of $PR) extra-provider-writes=$((w1-w0)) conditions=$(conds)"
-  if [ $bad = 1 ]; then echo "RE-LATCH yes"; else echo "RE-LATCH no"; fi
+  echo "LATCH-HOLD $n samples over 100 s: Ready=$(ready_of $PR) conditions=$(conds)"
 }
-RELEASED=
+RELEASED=; RELEASED_AT=0; HOLD_AT=0; RELATCH_BAD=0
 
 # ---- (a) remove only krateo.io/external-create-not-requested
+FIRST_AT=$(date +%s)
 echo "LATCH-STEP-a before: annotations=$(annos) conditions=$(conds)"
-WB=$(provider_writes); AT=$(date +%s)
+AT=$(date +%s)
 kubectl -n $NS annotate $PR krateo.io/external-create-not-requested-
 try a || true
 
 # ---- (c) controller pod restart alone
 if [ -z "$RELEASED" ]; then
   echo "LATCH-STEP-c restarting $PDEPLOY"
-  WB=$(provider_writes); AT=$(date +%s)
+  AT=$(date +%s)
   kubectl -n $NS rollout restart $PDEPLOY || true; kubectl -n $NS rollout status $PDEPLOY --timeout=180s || true
   try c || true
 fi
@@ -138,7 +156,7 @@ fi
 if [ -z "$RELEASED" ]; then
   echo "LATCH-STEP-b before: conditions=$(conds)"
   NEW=$(kubectl -n $NS get $PR -o json | jq -c '[(.status.conditions//[])[]|if .type=="Ready" then .reason="Unavailable" else . end]')
-  WB=$(provider_writes); AT=$(date +%s)
+  AT=$(date +%s)
   kubectl -n $NS patch $PR --subresource=status --type=json -p "[{\"op\":\"replace\",\"path\":\"/status/conditions\",\"value\":$NEW}]" 2>&1 | sed 's/^/LATCH-PATCH /'
   echo "LATCH-STEP-b right after the patch: conditions=$(conds)"
   try b || true
@@ -147,7 +165,7 @@ fi
 # ---- (d) delete and re-apply the CR
 if [ -z "$RELEASED" ]; then
   echo "LATCH-STEP-d deleting $PR"
-  WB=$(provider_writes); AT=$(date +%s)
+  AT=$(date +%s)
   kubectl -n $NS delete $PR --wait=false
   gone=0; for i in $(seq 1 60); do kubectl -n $NS get $PR >/dev/null 2>&1 || { gone=1; break; }; sleep 5; done
   echo "LATCH-STEP-d delete completed=$gone"
@@ -161,4 +179,18 @@ cr_states | sed 's/^/latch-state: /'
 print_requests
 wait "$ATTR_PID" || true
 controller_logs_dump || true
+BR=$(kubectl -n $NS get pods -l app.kubernetes.io/component=auth-bridge -o name | head -1)
+kubectl -n $NS logs $BR --all-containers=true --timestamps --tail=-1 > "$KS_DIR/bridge-final.log" 2>&1 || true
+echo "BRIDGE-ACCESS-LOG captured once at $(date -u +%T): $(wc -l < "$KS_DIR/bridge-final.log") lines"
+grep -E '"(PUT|POST) /OS-FEDERATION/identity_providers/keycloak HTTP' "$KS_DIR/bridge-final.log" | sed 's/^/PROVIDER-WRITE-LINE /' | cut -c1-200 || true
+echo "PROVIDER-WRITES-BEFORE-CLEAR (job start to the first clearing action, includes the 4-minute hold; control, must be total=0): $(count_writes "$KS_DIR/bridge-final.log" 0 "${FIRST_AT:-99999999999}")"
+if [ -n "$RELEASED" ]; then
+  W=$(count_writes "$KS_DIR/bridge-final.log" "$RELEASED_AT"); echo "PROVIDER-WRITES-AFTER-CLEAR step=$RELEASED $W"
+  WH=$(count_writes "$KS_DIR/bridge-final.log" "$HOLD_AT"); echo "PROVIDER-WRITES-AFTER-HOLD-START $WH"
+  succ=$(echo "$W" | sed -E 's/.*success=([0-9]+).*/\1/'); red=$(echo "$W" | sed -E 's/.*redundant=([0-9]+).*/\1/')
+  echo "REDUNDANT-CREATES=$red"
+  [ "$succ" = 1 ] && echo "EXACTLY-ONE-STATE-CHANGING-WRITE yes" || echo "EXACTLY-ONE-STATE-CHANGING-WRITE no (2xx writes=$succ)"
+  whtot=$(echo "$WH" | sed -E 's/.*total=([0-9]+).*/\1/')
+  if [ "$RELATCH_BAD" = 1 ] || [ "$whtot" != 0 ]; then echo "RE-LATCH yes"; else echo "RE-LATCH no"; fi
+fi
 echo "PROOF-RESULT latch-clear: LATCH-REPRODUCED yes, released-by=${RELEASED:-none}"
