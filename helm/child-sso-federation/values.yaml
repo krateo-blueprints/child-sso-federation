@@ -202,6 +202,10 @@ mfa:
   # oidc:<group>) may DELETE Compositions after an acr=2 step-up. Bound by a NAMESPACED
   # Role/RoleBinding.
   adminGroup: ""
+  # The same, as a LIST: one RoleBinding subject (oidc:<group>) per entry, so that the bare and the full-path form ("admins",
+  # "/admins") are both accepted while a platform moves between them. Takes precedence over adminGroup, which is its
+  # deprecated single-value alias. The step-up user is enrolled in the first entry's group ("x" and "/x" are one Keycloak group).
+  adminGroups: []
   # Optional profile attributes for that user. Empty = not sent (email) or the username (names).
   email: ""
   firstName: ""
