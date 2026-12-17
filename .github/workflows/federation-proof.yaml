@@ -311,7 +311,7 @@ jobs:
         run: LATCH_KIND=${{ inputs.only_variant == 'latch-clear-post' && 'project' || 'provider' }} hack/ci/federation-proof/latch.sh 2>&1 | tee latch.log
       - name: result lines
         if: always()
-        run: grep -aE '^(PROOF-|LATCH|POST-RELEASE|PROVIDER-WRITE|REDUNDANT-CREATES|EXACTLY-ONE|COUNTER-CONTROL|CLEARED|NOT-CLEARED|RE-LATCH|STALL-|latch-state|BRIDGE-|RUNNER-LOAD|CWRAP|CLOG)' latch.log || true
+        run: grep -aE '^(PROOF-|LATCH|POST-RELEASE|PROVIDER-WRITE|REDUNDANT-CREATES|EXACTLY-ONE|COUNTER-CONTROL|CLEARED|NOT-CLEARED|RE-LATCH|STALL-|latch-state|BRIDGE-|RUNNER-LOAD|CWRAP|CLOG|APPCRED)' latch.log || true
   postdup:
     # Measurement, dispatch-only (only_variant=post-duplicate).
     if: ${{ inputs.only_variant == 'post-duplicate' }}

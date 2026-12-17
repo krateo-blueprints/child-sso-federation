@@ -49,6 +49,23 @@ for i in $(seq 1 60); do
   [ -n "$PDEPLOY" ] && break; sleep 5
 done
 [ -n "$PDEPLOY" ] || fail "latch: controller deployment not found for $KIND"
+# schema only: the CRD's openAPIV3Schema of the application-credential kind. No such CR is created and no Secret is read.
+appcred_schema() {
+  local end=$(( $(date +%s) + 300 )) crd=
+  until crd=$(kubectl get crd -o json 2>/dev/null | jq -r '[.items[]|select(.spec.group=="identity.openstack.krateo.io")|select(.spec.names.plural|test("applicationcredential";"i"))|.metadata.name][0]//empty'); [ -n "$crd" ] || [ "$(date +%s)" -ge "$end" ]; do sleep 5; done
+  echo "APPCRED-KIND crd=${crd:-none} (identity CRDs present: $(kubectl get crd -o json | jq -r '[.items[]|select(.spec.group=="identity.openstack.krateo.io")|.spec.names.plural]|join(",")'))"
+  if [ -z "$crd" ]; then echo "APPCRED-SECRET-FIELD type=absent (no application-credential CRD installed)"; return 0; fi
+  local plural=${crd%%.*} sch ver
+  kubectl get crd "$crd" -o json | jq -c '.spec.versions[]|{name,storage}' | sed 's/^/APPCRED-VERSION /'
+  echo "APPCRED-EXPLAIN $(kubectl explain "$plural.spec.secret" 2>&1 | head -12 | tr '\n' '|' | cut -c1-400)"
+  sch=$(kubectl get crd "$crd" -o json | jq -c '[.spec.versions[]|select(.storage)][0].schema.openAPIV3Schema.properties.spec')
+  echo "APPCRED-SPEC-PROPERTIES $(echo "$sch" | jq -c '.properties|keys')"
+  echo "APPCRED-SECRET-SCHEMA $(echo "$sch" | jq -c '.properties.secret//"absent"')"
+  echo "APPCRED-SECRET-FIELD type=$(echo "$sch" | jq -r '.properties.secret|if .==null then "absent" else (.type//"untyped") end')"
+  local ctl; ctl=$(echo "$sch" | jq -r '.properties|keys|map(select(.!="secret"))|(if index("name") then "name" else .[0] end)//empty')
+  if [ -n "$ctl" ]; then echo "APPCRED-CONTROL-FIELD $ctl type=$(echo "$sch" | jq -r --arg k "$ctl" '.properties[$k].type//"untyped"')"; else echo "APPCRED-CONTROL-FIELD none type=absent"; fi
+}
+appcred_schema || true
 echo "LATCH-KIND $KIND"
 echo "LATCH-PROVIDER-CONTROLLER $PDEPLOY"
 ready_of() { kubectl -n $NS get "$1" -o json 2>/dev/null | jq -r '(.status.conditions//[])|map(select(.type=="Ready"))|.[0]|"\(.status)/\(.reason)"'; }
@@ -132,17 +149,54 @@ try() { # <label> ; the action has already been performed; T0/W are set by the c
   if [ $ok = 1 ]; then echo "CLEARED-BY-$label provider Ready=True (write count is taken from the bridge log at the end of the job)"; RELEASED=$label; RELEASED_AT=$AT; relatch_hold; return 0; fi
   echo "NOT-CLEARED-BY-$label provider Ready=$(ready_of $PR)"; return 1
 }
-relatch_hold() { # after a release: >= 5 Observe cycles (100 s sampled every 5 s): Ready stays True and the reason never returns to Pending
-  local i n=0 r; HOLD_AT=$(date +%s); RELATCH_BAD=0
+# RE-LATCH derives ONLY from the hold samples (lines "<Ready status>/<Ready reason>", or "UNREAD/" when the API read failed):
+# yes iff any sample has Ready != True or reason Pending; no iff every sample was read and none did; unknown if a sample was unreadable and none did.
+relatch_eval() { # <samples file> -> yes|no|unknown
+  awk -F/ 'NF==0{next} $1=="UNREAD"{u=1;next} $1!="True"||$2=="Pending"{bad=1} END{print bad?"yes":(u?"unknown":"no")}' "$1"
+}
+{ printf 'True/Available\n%.0s' 1 2 3 4; echo True/Pending; printf 'True/Available\n%.0s' 1 2 3 4 5; } > "$KS_DIR/hold-control-pending.samples"
+printf 'True/Available\n%.0s' $(seq 1 20) > "$KS_DIR/hold-control-clean.samples"
+echo "RE-LATCH-CONTROL one sample with reason Pending among 10 (must be yes): $(relatch_eval "$KS_DIR/hold-control-pending.samples")"
+echo "RE-LATCH-CONTROL 20 samples all True/Available (must be no): $(relatch_eval "$KS_DIR/hold-control-clean.samples")"
+[ "$(relatch_eval "$KS_DIR/hold-control-pending.samples")" = yes ] && [ "$(relatch_eval "$KS_DIR/hold-control-clean.samples")" = no ] || fail "RE-LATCH planted control"
+ks_diag() { # why did the vendor read fail: Keystone here is gunicorn on the runner (the in-cluster keystone-api Service has no pods) + its MariaDB container
+  echo "POST-RELEASE-KEYSTONE-STATE keystone runs as a gunicorn process on the runner, not a pod; in-cluster Service keystone-api has no selector"
+  local pid; pid=$(cat "$KS_DIR/gunicorn.pid" 2>/dev/null || true)
+  echo "POST-RELEASE-KEYSTONE-STATE gunicorn master pid=${pid:-none} alive=$(kill -0 "${pid:-0}" 2>/dev/null && echo yes || echo NO) processes=$(pgrep -fc 'gunicorn' || true)"
+  ps -o pid,ppid,etime,stat,pcpu,rss,args -p "$(pgrep -d, -f gunicorn || echo 0)" 2>&1 | cut -c1-200 | sed 's/^/POST-RELEASE-KEYSTONE-PS /' || true
+  echo "POST-RELEASE-KEYSTONE-STATE restarts: worker boots in gunicorn.log=$(grep -c 'Booting worker' "$KS_DIR/gunicorn.log" 2>/dev/null || true) worker timeouts/exits=$(grep -ciE 'WORKER TIMEOUT|Worker.*(exiting|killed)|SIGKILL|out of memory' "$KS_DIR/gunicorn.log" 2>/dev/null || true)"
+  echo "POST-RELEASE-KEYSTONE-STATE mariadb container: $(docker inspect -f 'status={{.State.Status}} restarts={{.RestartCount}} oomkilled={{.State.OOMKilled}} started={{.State.StartedAt}}' ksdb 2>&1 | head -1)"
+  echo "POST-RELEASE-KEYSTONE-STATE runner: load=$(cut -d' ' -f1-3 /proc/loadavg) $(free -m | awk '/Mem:/{print "mem_used_mb="$3" mem_avail_mb="$7}')"
+  echo "POST-RELEASE-KEYSTONE-STATE direct probe: GET /v3 -> $(curl -s -o /dev/null --max-time 10 -w '%{http_code} in %{time_total}s' http://127.0.0.1:5010/v3 2>&1)"
+  tail -n 30 "$KS_DIR/gunicorn.log" 2>&1 | cut -c1-300 | sed 's/^/POST-RELEASE-KEYSTONE-LOG /'
+}
+vendor_read() { # the vendor project count, UNSCOPED (name only, no domain_id); up to 6 attempts, all printed; sets PJ and READ_OK
+  local i; PJ=; READ_OK=0
+  for i in 1 2 3 4 5 6; do
+    if PJ=$(get "projects?name=$PROJECT" 2>"$KS_DIR/get.err") && echo "$PJ" | jq -e '.projects' >/dev/null 2>&1; then echo "POST-RELEASE-READ attempt $i ok"; READ_OK=1; break; fi
+    echo "POST-RELEASE-READ attempt $i failed: $(head -c 200 "$KS_DIR/get.err")"; PJ=; sleep 10
+  done
+  if [ "$READ_OK" = 1 ]; then
+    PO=$(echo "$PJ" | jq '.projects|length')
+    echo "$PJ" | jq -r '.projects[]|"name=\(.name) id=\(.id) domain_id=\(.domain_id)"' | sed 's/^/POST-RELEASE-OBJECT /'
+    echo "POST-RELEASE-OBJECT-IDS $(echo "$PJ" | jq -r '[.projects[].id]|join(",")')"
+  else PO=UNREAD; PJ='{"projects":[]}'; ks_diag; fi
+  VENDOR_READ_DONE=1
+  echo "POST-RELEASE-OBJECTS=$PO scope=name-only, all domains (list /v3/projects?name=$PROJECT, no domain_id), read at $(date -u +%T) $(case "$PO" in 1) echo clean;; UNREAD) echo UNREAD;; 0) echo MISSING;; *) echo DUPLICATED;; esac)"
+}
+relatch_hold() { # after a release: >= 5 Observe cycles (100 s sampled every 5 s): every sample is recorded and printed
+  local i n=0 r; HOLD_AT=$(date +%s); : > "$KS_DIR/hold.samples"
   for i in $(seq 1 20); do
-    n=$((n+1)); r=$(ready_of $PR)
-    [ "$r" = "True/Available" ] || kubectl -n $NS get $PR -o json | jq -e '(.status.conditions//[])|any(.type=="Ready" and .status=="True")' >/dev/null 2>&1 || RELATCH_BAD=1
-    case "$r" in */Pending) RELATCH_BAD=1;; esac
+    n=$((n+1)); r=$(ready_of $PR); [ -n "$r" ] || r='UNREAD/'
+    echo "$r" >> "$KS_DIR/hold.samples"; echo "LATCH-HOLD-SAMPLE $i $(date -u +%T) Ready=$r"
     sleep 5
   done
   echo "LATCH-HOLD $n samples over 100 s: Ready=$(ready_of $PR) conditions=$(conds)"
+  RELATCH=$(relatch_eval "$KS_DIR/hold.samples")
+  # first thing after the hold, before cleanup or anything else touches Keystone
+  [ "$KIND" = project ] && vendor_read || true
 }
-RELEASED=; RELEASED_AT=0; HOLD_AT=0; RELATCH_BAD=0
+RELEASED=; RELEASED_AT=0; HOLD_AT=0; RELATCH=; VENDOR_READ_DONE=0
 
 # ---- (a) remove only krateo.io/external-create-not-requested
 FIRST_AT=$(date +%s)
@@ -210,20 +264,11 @@ if [ -n "$RELEASED" ]; then
   echo "REDUNDANT-CREATES=$red"
   [ "$succ" = 1 ] && echo "EXACTLY-ONE-STATE-CHANGING-WRITE yes" || echo "EXACTLY-ONE-STATE-CHANGING-WRITE no (2xx writes=$succ)"
   whtot=$(echo "$WH" | sed -E 's/.*total=([0-9]+).*/\1/')
-  if [ "$RELATCH_BAD" = 1 ] || [ "$whtot" != 0 ]; then echo "RE-LATCH yes"; else echo "RE-LATCH no"; fi
+  echo "RE-LATCH $RELATCH (from the 20 LATCH-HOLD-SAMPLE lines only; provider writes after the hold start are reported separately: total=$whtot)"
 fi
 if [ "$KIND" = project ]; then
-  # the count at the VENDOR, as unscoped as the endpoint allows: every project of that name in ANY domain (no domain_id filter)
-  # a Keystone read can time out on a busy runner: read up to 6 times, 10 s apart, and print every attempt
-  PJ=; READ_OK=0
-  for i in 1 2 3 4 5 6; do
-    if PJ=$(get "projects?name=$PROJECT" 2>"$KS_DIR/get.err") && echo "$PJ" | jq -e '.projects' >/dev/null 2>&1; then echo "POST-RELEASE-READ attempt $i ok"; READ_OK=1; break; fi
-    echo "POST-RELEASE-READ attempt $i failed: $(head -c 200 "$KS_DIR/get.err")"; PJ=; sleep 10
-  done
-  [ -n "$PJ" ] || PJ='{"projects":[]}'
-  PO=$(echo "$PJ" | jq '.projects|length'); [ "$READ_OK" = 1 ] || PO=UNREAD
-  echo "$PJ" | jq -r '.projects[]|"name=\(.name) id=\(.id) domain_id=\(.domain_id)"' | sed 's/^/POST-RELEASE-OBJECT /'
-  echo "POST-RELEASE-OBJECTS=$PO scope=name-only, all domains (list /v3/projects?name=$PROJECT, no domain_id) $([ "$PO" = 1 ] && echo clean || echo DUPLICATED-or-missing)"
+  # the count was taken right after the hold (vendor_read); only when no step released the latch is it taken here
+  [ "$VENDOR_READ_DONE" = 1 ] || vendor_read
   echo "POST-RELEASE-CREATE-LINES (bridge log, after the clearing action, by status code): $(count_writes "$KS_DIR/bridge-final.log" "${RELEASED_AT:-0}")"
   for pid in $(echo "$PJ" | jq -r '.projects[].id'); do echo "POST-RELEASE-CLEANUP project $pid delete=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -H "X-Auth-Token: $TOK" "$KS_LOCAL/projects/$pid")"; done
   echo "POST-RELEASE-CLEANUP domain $did disable=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "X-Auth-Token: $TOK" -H 'Content-Type: application/json' "$KS_LOCAL/domains/$did" -d '{"domain":{"enabled":false}}') delete=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -H "X-Auth-Token: $TOK" "$KS_LOCAL/domains/$did")"
