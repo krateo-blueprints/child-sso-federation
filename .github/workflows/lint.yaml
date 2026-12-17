@@ -61,6 +61,9 @@ jobs:
               done
               # the tenant service user, off by default, renders with the flag on
               helm template t "$dir" $full --set openstack.tenantServiceUser.enabled=true >/dev/null
+              # the platform neutron-kog, off by default, renders alone and together with the tenant instances
+              helm template t "$dir" $full --set openstack.platformNeutron.enabled=true >/dev/null
+              helm template t "$dir" $full --set openstack.tenantServiceUser.enabled=true --set openstack.platformNeutron.enabled=true >/dev/null
               # mfa disabled needs neither mfa key
               helm template t "$dir" $base --set openstack.project=example-project --set mfa.enabled=false >/dev/null
             else

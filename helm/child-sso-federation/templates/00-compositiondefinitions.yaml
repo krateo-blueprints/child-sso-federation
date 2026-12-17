@@ -44,7 +44,8 @@ spec:
   chart:
     url: {{ .Values.charts.keystoneKog.url | quote }}
     version: {{ .Values.charts.keystoneKog.version | quote }}
-{{- if .Values.openstack.tenantServiceUser.enabled }}
+{{- /* ONE neutron CompositionDefinition serves both the tenant instance and the platform instance. */}}
+{{- if or .Values.openstack.tenantServiceUser.enabled .Values.openstack.platformNeutron.enabled }}
 ---
 apiVersion: core.krateo.io/v1alpha1
 kind: CompositionDefinition
@@ -59,6 +60,8 @@ spec:
   chart:
     url: {{ .Values.charts.neutronKog.url | quote }}
     version: {{ .Values.charts.neutronKog.version | quote }}
+{{- end }}
+{{- if .Values.openstack.tenantServiceUser.enabled }}
 ---
 apiVersion: core.krateo.io/v1alpha1
 kind: CompositionDefinition
