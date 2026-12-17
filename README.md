@@ -41,6 +41,36 @@ points at it at runtime and the chart never reads it. With no reference the char
 lookup-preserved in Secret `<username>-password` (the name is unchanged, so live Secrets carry over). The schema
 refuses the three removed keys, so a stale values file fails the render instead of being ignored.
 
+## Platform defaults on an object (`platformDefaults`, off by default)
+
+A `MutatingAdmissionPolicy` (admissionregistration.k8s.io/v1) that sets platform-owned values on every object of a configured
+group, resources and versions at CREATE and UPDATE, whatever the client sent (see `values.yaml`,
+`templates/98-platform-defaults-policy.yaml`, and the kind cases in `hack/mapol/`). It uses `patchType: JSONPatch`: it creates
+missing parents and replaces only the leaves it is given, below fields the CRD types and below fields that keep unknown
+fields. `ApplyConfiguration` cannot write below an untyped field (the API server rejects the policy at creation).
+
+- **No parameters.** The values are written into the policy at render time; there is no ConfigMap and no `paramKind`, so a
+  parameter cannot be lost. Changing a value is a chart upgrade; it takes effect on the next write of each object, once the
+  API server has the new policy (seconds), and an object keeps its old values until it is written again.
+- **A missing value.** An entry with no value stops the render naming its path (add `emptyMessage` to say where the value
+  comes from), unless it has `ifEmpty: skip`, which leaves the field out. A platform with no base domain therefore leaves out
+  only `console.url`.
+- **`failurePolicy: Fail`.** If the policy cannot be evaluated for an object (for example a path that expects an object finds
+  a scalar), creating or updating that object is refused with the API server's error instead of being stored without the
+  values. The policy matches only the configured group and resources, so objects of other kinds are never affected.
+- **Schemas.** The policy cannot know whether the served schema has a field: it writes it, and a schema without it prunes it
+  silently, the rest of the object being stored. Point `target` only at versions whose schema has the fields you set.
+- **Kubernetes versions.** It needs the API server to serve `admissionregistration.k8s.io/v1` MutatingAdmissionPolicy
+  (Kubernetes 1.36). A cluster that does not serve it fails the render with a message; the policy is never skipped silently.
+  The child runs v1.36.0; the kind tests ran on v1.36.1 (there is no v1.36.0 kind image), so v1.36.0 itself is not tested.
+  `helm template` offline needs `--api-versions admissionregistration.k8s.io/v1/MutatingAdmissionPolicy`.
+
+**GitOps drift.** The values are written by the API server after the client's request, so the live object differs from the
+manifest in Git. A tool that compares Git with the cluster (Argo CD, Flux) shows those fields as drift, and may try to
+remove them, which the policy then sets again. Either keep the same values in Git, or have the tool ignore the paths the
+policy sets (Argo CD `ignoreDifferences` with `jsonPointers`, Flux `ignore` rules for the same paths, or server-side apply
+with the policy's fields left unmanaged).
+
 ## Publish (CI only — never `helm push` locally)
 Merge to `main`, then push a semver tag from `main`:
 

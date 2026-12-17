@@ -1,0 +1,73 @@
+suite: platform defaults policy
+templates:
+  - templates/98-platform-defaults-policy.yaml
+capabilities:
+  apiVersions:
+    - admissionregistration.k8s.io/v1/MutatingAdmissionPolicy
+set:
+  baseHost: tenant.example.com
+  tenantUser.username: u
+  openstack.project: p
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: refuses to render enabled without a target
+    set:
+      platformDefaults.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: platformDefaults.target.resources is required
+  - it: has no parameter object at all, fails closed, and matches only the target
+    set:
+      platformDefaults:
+        enabled: true
+        target: {group: g.example.test, resources: [things], versions: [v1]}
+        sets:
+          - {path: spec.a.b, value: x}
+          - {path: spec.a.c, value: y}
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal: {path: spec.failurePolicy, value: Fail}
+        documentIndex: 0
+      - notExists: {path: spec.paramKind}
+        documentIndex: 0
+      - notExists: {path: spec.paramRef}
+        documentIndex: 1
+      - equal:
+          path: spec.matchConstraints.resourceRules
+          value:
+            - {apiGroups: [g.example.test], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [things]}
+        documentIndex: 0
+      - matchRegex: {path: "spec.mutations[0].jsonPatch.expression", pattern: 'path: "/spec/a/b", value: "x"'}
+        documentIndex: 0
+      # two leaves below one missing parent create it once
+      - matchRegex: {path: "spec.mutations[0].jsonPatch.expression", pattern: 'path: "/spec/a", value: \{\}\}\] : \[\]\) \+\s+\[JSONPatch'}
+        documentIndex: 0
+  - it: a set with no value fails the render naming the path, unless ifEmpty is skip
+    set:
+      platformDefaults:
+        enabled: true
+        target: {group: g.example.test, resources: [things], versions: [v1]}
+        sets:
+          - {path: spec.needed, value: "", emptyMessage: "From the base domain."}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'spec.needed has no value, and the platform must provide it. From the base domain.'
+  - it: leaves out a set with ifEmpty skip, and the parents only it needed
+    set:
+      platformDefaults:
+        enabled: true
+        target: {group: g.example.test, resources: [things], versions: [v1]}
+        sets:
+          - {path: spec.keep.x, value: 1}
+          - {path: spec.console.url, value: "", ifEmpty: skip}
+    asserts:
+      - notMatchRegex: {path: "spec.mutations[0].jsonPatch.expression", pattern: 'console'}
+        documentIndex: 0
+      - matchRegex: {path: "spec.mutations[0].jsonPatch.expression", pattern: '/spec/keep/x'}
+        documentIndex: 0
