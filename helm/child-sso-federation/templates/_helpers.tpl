@@ -22,8 +22,20 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- define "child-sso.mfa.username" -}}
 {{- required "mfa.username is required when mfa.enabled=true (the Keycloak user enrolled with password + TOTP); set it, or set mfa.enabled=false" .Values.mfa.username -}}
 {{- end -}}
+{{/* The groups allowed to delete Compositions after step-up, as a JSON list: mfa.adminGroups, else the single mfa.adminGroup (the
+     deprecated alias). A list so that both the bare and the full-path form of a group are accepted while a platform moves
+     between them. At least one is required, and none may be empty. */}}
+{{- define "child-sso.mfa.adminGroups" -}}
+{{- $l := .Values.mfa.adminGroups | default list -}}
+{{- if not $l -}}{{- $l = compact (list .Values.mfa.adminGroup) -}}{{- end -}}
+{{- if not $l -}}{{- fail "mfa.adminGroups (or the deprecated mfa.adminGroup) is required when mfa.enabled=true (the Keycloak groups allowed to delete Compositions after step-up); set it, or set mfa.enabled=false" -}}{{- end -}}
+{{- range $l -}}{{- if not (toString . | trim) -}}{{- fail "mfa.adminGroups must not contain an empty entry" -}}{{- end -}}{{- end -}}
+{{- $l | toJson -}}
+{{- end -}}
+{{/* The first admin group: the one the bootstrap creates and enrols the step-up user in. "x" and "/x" name the same Keycloak group
+     (build-user.py normalises both to "/x"), so one group serves every form in the list. */}}
 {{- define "child-sso.mfa.adminGroup" -}}
-{{- required "mfa.adminGroup is required when mfa.enabled=true (the Keycloak group allowed to delete Compositions after step-up); set it, or set mfa.enabled=false" .Values.mfa.adminGroup -}}
+{{- index (include "child-sso.mfa.adminGroups" . | fromJsonArray) 0 -}}
 {{- end -}}
 {{- define "child-sso.openstack.project" -}}
 {{- required "openstack.project is required (the Keystone project federated users are provisioned into)" .Values.openstack.project -}}

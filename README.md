@@ -24,7 +24,7 @@ Run-specific values are inputs, never baked defaults. The render fails with a me
 | `baseHost` | always | the child external base host |
 | `openstack.project` | always | Keystone project federated users are provisioned into |
 | `mfa.username` | `mfa.enabled` (default true) | Keycloak user enrolled with password + TOTP |
-| `mfa.adminGroup` | `mfa.enabled` | Keycloak group allowed to delete Compositions after step-up |
+| `mfa.adminGroup` or `mfa.adminGroups` | `mfa.enabled` | Keycloak group(s) allowed to delete Compositions after step-up. `mfa.adminGroups` is a list (one RoleBinding subject per entry; list the bare and the full-path form, `[admins, /admins]`, while a platform moves between them) and takes precedence; `mfa.adminGroup` is its single-value alias |
 
 Optional: `groupsFullPath` (boolean, default `false`): true makes the groups claim carry full group paths, e.g. `/admins`; must match the parent realm's `groupsFullPath`. When true, `mfa.adminGroup` must use the same form as the claim. `mfa.email`, `mfa.firstName`, `mfa.lastName` (names default to the username; email is omitted when empty).
 

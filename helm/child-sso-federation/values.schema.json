@@ -69,7 +69,8 @@
       "additionalProperties": true,
       "properties": {
         "username": {"type": "string", "description": "Required when mfa.enabled; no default."},
-        "adminGroup": {"type": "string", "description": "Required when mfa.enabled; no default."},
+        "adminGroup": {"type": "string", "description": "Deprecated alias of a one-entry mfa.adminGroups. Required (or adminGroups) when mfa.enabled; no default."},
+        "adminGroups": {"type": "array", "items": {"type": "string", "minLength": 1}, "default": [], "description": "The groups allowed to delete Compositions after step-up, each in the form the groups claim carries (both forms may be listed). Takes precedence over adminGroup."},
         "email": {"type": "string"},
         "firstName": {"type": "string"},
         "lastName": {"type": "string"}
