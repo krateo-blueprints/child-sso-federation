@@ -56,6 +56,16 @@ log "waiting up to 5 minutes for the provider's declined create"
 end=$(( $(date +%s) + 300 ))
 until fp | grep -q '^STALL-FINGERPRINT' || [ "$(date +%s)" -ge "$end" ]; do sleep 5; done
 echo "LATCH-STATE-1 $(fp) | annotations=$(annos) | conditions=$(conds)"
+# did the provider's Observe look the domain up before its first Create? (counts and lines from its own timestamped log)
+PL="$KS_DIR/provider.log"; kubectl -n $NS logs $PDEPLOY --timestamps --all-containers=true --tail=-1 > "$PL" 2>&1 || true
+FC=$(grep -n '"event":"create"' "$PL" | head -1 | cut -d: -f1 || true); FC=${FC:-0}
+if [ "$FC" = 0 ]; then B="$PL"; else head -n $((FC-1)) "$PL" > "$KS_DIR/provider.before-create.log"; B="$KS_DIR/provider.before-create.log"; fi
+RB=$(grep -c 'resolving request fields for' "$B" || true); DB=$(grep -c 'running dependent lookups:' "$B" || true)
+echo "LATCH-LOOKUP first create event at log line $FC; before it: resolving-request-fields-for=$RB running-dependent-lookups=$DB"
+grep -nE '"event":"(observe|create)"|resolving request fields for|running dependent lookups:|PendingReferent' "$PL" | head -14 | cut -c1-420 | sed 's/^/LATCH-LOOKUP-LINE /'
+if [ "$RB" -gt 0 ] || [ "$DB" -gt 0 ]; then echo "LOOKUP-AT-OBSERVE-FIRST"; else echo "LOOKUP-AT-CREATE-ONLY"; fi
+echo "LATCH-LOOKUP provider GETs on domains (from the attributed proxy requests; times are the request times):"
+kubectl -n $NS logs attr-logger 2>/dev/null | grep '^CALL ' | grep -E ' GET /domains' | sed 's/^/LATCH-ATTR /' | head -20 | cut -c1-300 || true
 echo "LATCH-DOMAINS-AT-KEYSTONE before the harness creates one: $(get "domains?name=$DOMAIN" | jq '.domains|length'); provider writes at the vendor: $(provider_writes)"
 if ! fp | grep -q '^STALL-FINGERPRINT'; then
   echo "LATCH-REPRODUCED no: no declined create after 5 minutes (provider Ready=$(ready_of $PR))"
