@@ -214,11 +214,18 @@ if [ -n "$RELEASED" ]; then
 fi
 if [ "$KIND" = project ]; then
   # the count at the VENDOR, as unscoped as the endpoint allows: every project of that name in ANY domain (no domain_id filter)
-  PO=$(get "projects?name=$PROJECT" | jq '.projects|length')
-  get "projects?name=$PROJECT" | jq -r '.projects[]|"name=\(.name) id=\(.id) domain_id=\(.domain_id)"' | sed 's/^/POST-RELEASE-OBJECT /'
+  # a Keystone read can time out on a busy runner: read up to 6 times, 10 s apart, and print every attempt
+  PJ=; READ_OK=0
+  for i in 1 2 3 4 5 6; do
+    if PJ=$(get "projects?name=$PROJECT" 2>"$KS_DIR/get.err") && echo "$PJ" | jq -e '.projects' >/dev/null 2>&1; then echo "POST-RELEASE-READ attempt $i ok"; READ_OK=1; break; fi
+    echo "POST-RELEASE-READ attempt $i failed: $(head -c 200 "$KS_DIR/get.err")"; PJ=; sleep 10
+  done
+  [ -n "$PJ" ] || PJ='{"projects":[]}'
+  PO=$(echo "$PJ" | jq '.projects|length'); [ "$READ_OK" = 1 ] || PO=UNREAD
+  echo "$PJ" | jq -r '.projects[]|"name=\(.name) id=\(.id) domain_id=\(.domain_id)"' | sed 's/^/POST-RELEASE-OBJECT /'
   echo "POST-RELEASE-OBJECTS=$PO scope=name-only, all domains (list /v3/projects?name=$PROJECT, no domain_id) $([ "$PO" = 1 ] && echo clean || echo DUPLICATED-or-missing)"
   echo "POST-RELEASE-CREATE-LINES (bridge log, after the clearing action, by status code): $(count_writes "$KS_DIR/bridge-final.log" "${RELEASED_AT:-0}")"
-  for pid in $(get "projects?name=$PROJECT" | jq -r '.projects[].id'); do echo "POST-RELEASE-CLEANUP project $pid delete=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -H "X-Auth-Token: $TOK" "$KS_LOCAL/projects/$pid")"; done
+  for pid in $(echo "$PJ" | jq -r '.projects[].id'); do echo "POST-RELEASE-CLEANUP project $pid delete=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -H "X-Auth-Token: $TOK" "$KS_LOCAL/projects/$pid")"; done
   echo "POST-RELEASE-CLEANUP domain $did disable=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "X-Auth-Token: $TOK" -H 'Content-Type: application/json' "$KS_LOCAL/domains/$did" -d '{"domain":{"enabled":false}}') delete=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -H "X-Auth-Token: $TOK" "$KS_LOCAL/domains/$did")"
 fi
 echo "PROOF-RESULT latch-clear[$KIND]: LATCH-REPRODUCED yes, released-by=${RELEASED:-none}"
