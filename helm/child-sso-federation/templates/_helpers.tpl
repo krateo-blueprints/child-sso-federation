@@ -35,7 +35,7 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{/* The first admin group: the one the bootstrap creates and enrols the step-up user in. "x" and "/x" name the same Keycloak group
      (build-user.py normalises both to "/x"), so one group serves every form in the list. */}}
 {{- define "child-sso.mfa.adminGroup" -}}
-{{- index (include "child-sso.mfa.adminGroups" . | fromJsonArray) 0 -}}
+{{- first (include "child-sso.mfa.adminGroups" . | fromJsonArray | default (list "")) -}}
 {{- end -}}
 {{- define "child-sso.openstack.project" -}}
 {{- required "openstack.project is required (the Keystone project federated users are provisioned into)" .Values.openstack.project -}}
