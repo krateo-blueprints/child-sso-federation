@@ -50,4 +50,4 @@ tests:
     template: templates/95-mfa-vap-rbac.yaml
     asserts:
       - failedTemplate:
-          errorPattern: 'mfa.adminGroups \(or the deprecated mfa.adminGroup\) is required'
+          errorPattern: 'mfa.adminGroup is required when mfa.enabled=true'

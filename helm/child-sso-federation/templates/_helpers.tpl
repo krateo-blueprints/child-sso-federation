@@ -28,7 +28,7 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- define "child-sso.mfa.adminGroups" -}}
 {{- $l := .Values.mfa.adminGroups | default list -}}
 {{- if not $l -}}{{- $l = compact (list .Values.mfa.adminGroup) -}}{{- end -}}
-{{- if not $l -}}{{- fail "mfa.adminGroups (or the deprecated mfa.adminGroup) is required when mfa.enabled=true (the Keycloak groups allowed to delete Compositions after step-up); set it, or set mfa.enabled=false" -}}{{- end -}}
+{{- if not $l -}}{{- fail "mfa.adminGroup is required when mfa.enabled=true (the Keycloak group allowed to delete Compositions after step-up; mfa.adminGroups, a list, may be set instead); set it, or set mfa.enabled=false" -}}{{- end -}}
 {{- range $l -}}{{- if not (toString . | trim) -}}{{- fail "mfa.adminGroups must not contain an empty entry" -}}{{- end -}}{{- end -}}
 {{- $l | toJson -}}
 {{- end -}}
