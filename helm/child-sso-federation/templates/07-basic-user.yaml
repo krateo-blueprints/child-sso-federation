@@ -54,9 +54,11 @@ spec:
   # fails admission ("spec.avatarURL: Required value") so the User never lands (while the
   # password Secret does), and portal login as the tenant user 404s.
   avatarURL: {{ .Values.tenantUser.avatarURL | default "https://www.gravatar.com/avatar/?d=identicon" | quote }}
+  {{- /* The portal user's groups, in the form the token's groups claim carries (groupsFullPath): bare by default, "/<name>" when true. */}}
   groups:
-    - admins
-    - devs
+    {{- range $g := list "admins" "devs" }}
+    - {{ if and $.Values.groupsFullPath (not (hasPrefix "/" $g)) }}{{ printf "/%s" $g }}{{ else }}{{ $g }}{{ end }}
+    {{- end }}
   passwordRef:
     key: {{ $pwKey }}
     name: {{ $pwName }}
