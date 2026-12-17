@@ -169,6 +169,18 @@ if [ -z "$RELEASED" ]; then
   try b || true
 fi
 
+# ---- (e) the remedy the controller's own message gives: remove krateo.io/external-create-pending, only after verifying at the vendor that
+# the object does NOT exist (removing it enqueues a create; if the object exists that creates a duplicate)
+if [ -z "$RELEASED" ] && [ "$KIND" = project ]; then
+  NV=$(get "projects?name=$PROJECT" | jq '.projects|length')
+  echo "LATCH-STEP-e vendor check before removing external-create-pending: projects named $PROJECT (any domain) = $NV"
+  if [ "$NV" = 0 ]; then
+    AT=$(date +%s)
+    kubectl -n $NS annotate $PR krateo.io/external-create-pending- || true
+    try e || true
+  else echo "LATCH-STEP-e skipped: the object exists at the vendor, removing the annotation would duplicate it"; fi
+fi
+
 # ---- (d) delete and re-apply the CR
 if [ -z "$RELEASED" ]; then
   echo "LATCH-STEP-d deleting $PR"
@@ -176,7 +188,7 @@ if [ -z "$RELEASED" ]; then
   kubectl -n $NS delete $PR --wait=false
   gone=0; for i in $(seq 1 60); do kubectl -n $NS get $PR >/dev/null 2>&1 || { gone=1; break; }; sleep 5; done
   echo "LATCH-STEP-d delete completed=$gone"
-  [ $gone = 1 ] || wedge_dump "$PR"
+  [ $gone = 1 ] || { wedge_dump "$PR" || true; }
   if [ $gone = 1 ]; then kubectl apply -f "$KS_DIR/provider.json"; try d || true; fi
 fi
 
