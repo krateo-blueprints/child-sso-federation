@@ -1,0 +1,219 @@
+{{- if .Values.openstack.tenantServiceUser.enabled }}
+{{- $ns := include "child-sso.namespace" . }}
+{{- $sa := "csso-tenant-kogs" }}
+{{- $t := .Values.openstack.tenantServiceUser }}
+{{- $ng := $t.kogs.neutron.resourceGroup }}
+{{- $cg := $t.kogs.cinder.resourceGroup }}
+{{- $nc := $t.configurationNames.neutron }}
+{{- $cc := $t.configurationNames.cinder }}
+# Tenant instances of neutron-kog and cinder-kog (openstack.tenantServiceUser.enabled). Each KOG has ONE auth
+# bridge per install, so these are installs of their own: the bridge mounts the project-scoped clouds Secret, and
+# EVERY restdefinition is moved to a tenant API group so the CRDs never collide with a platform instance of the
+# same KOG (which keeps the default group and an admin Secret). The Compositions are applied by this Job, the same
+# way preflight applies the keystone KOG; the per-kind Configurations follow once oasgen has generated their CRDs.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["composition.krateo.io"]
+    resources: ["openstackneutronoperatorkogs", "openstackcinderproviderkogs", "openstackkeystoneoperatorkogs"]
+    verbs: ["get", "create", "patch", "update"]
+  - apiGroups: ["core.krateo.io"]
+    resources: ["compositiondefinitions"]
+    verbs: ["get", "list", "patch", "update"]
+  - apiGroups: [{{ $ng | quote }}]
+    resources: ["neutronnetworkconfigurations", "neutronsubnetconfigurations", "neutronrouterconfigurations", "neutronrouterinterfaceconfigurations"]
+    verbs: ["get", "create", "patch", "update"]
+  - apiGroups: [{{ $cg | quote }}]
+    resources: ["volumeconfigurations"]
+    verbs: ["get", "create", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "create", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $sa }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ $ns }}
+---
+{{- $neutronKogCR := printf `apiVersion: %s
+kind: OpenstackNeutronOperatorKog
+metadata:
+  name: %s
+  namespace: %s
+spec:
+  authBridge:
+    enabled: true
+    cloudsSecret: %s
+    osCloud: %s
+    upstreamEndpoint: %s
+  restdefinitions:
+%s` .Values.compositionApiVersions.neutronKog $t.kogs.neutron.name $ns $t.cloudsSecret $t.cloudName ($t.kogs.neutron.upstreamEndpoint | quote) (include "child-sso.tsu.neutronRds" .) }}
+{{- $cinderKogCR := printf `apiVersion: %s
+kind: OpenstackCinderProviderKog
+metadata:
+  name: %s
+  namespace: %s
+spec:
+  authBridge:
+    enabled: true
+    cloudsSecret: %s
+    osCloud: %s
+    upstreamEndpoint: %s
+  restdefinitions:
+    volume:
+      enabled: true
+      resourceGroup: %s
+` .Values.compositionApiVersions.cinderKog $t.kogs.cinder.name $ns $t.cloudsSecret $t.cloudName ($t.kogs.cinder.upstreamEndpoint | quote) $cg }}
+{{- $configs := printf `apiVersion: v1
+kind: Secret
+metadata:
+  name: tenant-kog-token
+  namespace: %[1]s
+type: Opaque
+stringData:
+  token: proxy-injects-real-token
+---
+apiVersion: %[2]s/v1alpha1
+kind: NeutronNetworkConfiguration
+metadata:
+  name: %[3]s
+  namespace: %[1]s
+spec:
+  authentication:
+    bearer:
+      tokenRef: { name: tenant-kog-token, namespace: %[1]s, key: token }
+---
+apiVersion: %[2]s/v1alpha1
+kind: NeutronSubnetConfiguration
+metadata:
+  name: %[3]s
+  namespace: %[1]s
+spec:
+  authentication:
+    bearer:
+      tokenRef: { name: tenant-kog-token, namespace: %[1]s, key: token }
+---
+apiVersion: %[2]s/v1alpha1
+kind: NeutronRouterConfiguration
+metadata:
+  name: %[3]s
+  namespace: %[1]s
+spec:
+  authentication:
+    bearer:
+      tokenRef: { name: tenant-kog-token, namespace: %[1]s, key: token }
+---
+apiVersion: %[2]s/v1alpha1
+kind: NeutronRouterInterfaceConfiguration
+metadata:
+  name: %[3]s
+  namespace: %[1]s
+spec:
+  authentication:
+    bearer:
+      tokenRef: { name: tenant-kog-token, namespace: %[1]s, key: token }
+---
+apiVersion: %[4]s/v1alpha1
+kind: VolumeConfiguration
+metadata:
+  name: %[5]s
+  namespace: %[1]s
+spec:
+  authentication:
+    bearer:
+      tokenRef: { name: tenant-kog-token, namespace: %[1]s, key: token }
+` $ns $ng $nc $cg $cc }}
+{{- $script := printf `set -eu
+NS="%[1]s"
+echo "[tenant-kogs] clearing the Crossplane external-create-pending guard on the KOG CDs"
+for cd in openstack-neutron-operator-kog openstack-cinder-provider-kog; do
+  kubectl -n "$NS" annotate compositiondefinition "$cd" krateo.io/external-create-pending- >/dev/null 2>&1 || true
+done
+for crd in openstackneutronoperatorkogs.composition.krateo.io openstackcinderproviderkogs.composition.krateo.io; do
+  until kubectl get crd "$crd" >/dev/null 2>&1; do echo "[tenant-kogs] waiting for $crd"; sleep 5; done
+done
+echo "[tenant-kogs] instantiating the tenant KOG Compositions (server-side apply, idempotent)"
+kubectl apply --server-side --force-conflicts -f /manifests/neutron-kog.yaml
+kubectl apply --server-side --force-conflicts -f /manifests/cinder-kog.yaml
+for crd in %[2]s; do
+  until kubectl get crd "$crd" >/dev/null 2>&1; do echo "[tenant-kogs] waiting for $crd"; sleep 5; done
+done
+echo "[tenant-kogs] applying the per-kind Configurations"
+kubectl apply --server-side --force-conflicts -f /manifests/configurations.yaml
+echo "[tenant-kogs] done"
+` $ns (join " " (list (printf "neutronnetworkconfigurations.%s" $ng) (printf "neutronsubnetconfigurations.%s" $ng) (printf "neutronrouterconfigurations.%s" $ng) (printf "neutronrouterinterfaceconfigurations.%s" $ng) (printf "volumeconfigurations.%s" $cg))) }}
+{{- $cmData := dict "neutron-kog.yaml" $neutronKogCR "cinder-kog.yaml" $cinderKogCR "configurations.yaml" $configs "run.sh" $script }}
+{{- $suffix := ($cmData | toYaml | sha256sum | trunc 8) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: csso-tenant-kogs
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+data:
+{{- range $key, $v := $cmData }}
+  {{ $key }}: |-
+{{ $v | indent 4 }}
+{{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: csso-tenant-kogs-{{ $suffix }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: child-sso-federation
+    spec:
+      serviceAccountName: {{ $sa }}
+      restartPolicy: Never
+      initContainers:
+        {{- $wait := printf "kubectl -n %s get secret %s" $ns $t.cloudsSecret }}
+        {{- if .Values.preflight.enabled }}
+        {{- $wait = printf "%s && kubectl -n %s get openstackkeystoneoperatorkogs.composition.krateo.io openstack-keystone-kog" $wait $ns }}
+        {{- end }}
+        {{- include "child-sso.waitloop" (dict "cmd" (printf "{ %s; }" $wait) "msg" "the project-scoped clouds Secret exists and preflight has applied the keystone KOG" "root" .) | nindent 8 }}
+      containers:
+        - name: main
+          image: {{ .Values.images.tools | quote }}
+          imagePullPolicy: {{ .Values.images.toolsPullPolicy }}
+          command: ["/bin/sh", "/manifests/run.sh"]
+          volumeMounts:
+            - name: manifests
+              mountPath: /manifests
+      volumes:
+        - name: manifests
+          configMap:
+            name: csso-tenant-kogs
+{{- end }}

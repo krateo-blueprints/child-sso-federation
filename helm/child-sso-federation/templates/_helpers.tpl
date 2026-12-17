@@ -149,3 +149,18 @@ Renders a container spec entry (image + shell that polls until `cmd` succeeds).
       done
       echo "[wait] ready: {{ .msg }}"
 {{- end -}}
+
+{{/* -------- tenant service user (openstack.tenantServiceUser) -------- */}}
+{{- define "child-sso.tsu.name" -}}
+{{- .Values.openstack.tenantServiceUser.name | default (printf "%s-svc" (include "child-sso.openstack.project" .)) -}}
+{{- end -}}
+{{- define "child-sso.tsu.passwordSecret" -}}
+{{- .Values.openstack.tenantServiceUser.passwordSecret | default (printf "%s-password" (include "child-sso.tsu.name" .)) -}}
+{{- end -}}
+{{/* All eight neutron-kog restdefinitions, each moved to the tenant group (indented for the Composition spec). */}}
+{{- define "child-sso.tsu.neutronRds" -}}
+{{- $g := .Values.openstack.tenantServiceUser.kogs.neutron.resourceGroup -}}
+{{- range $rd := list "network" "subnet" "router" "router_interface" "port" "security_group" "security_group_rule" "floatingip" -}}
+{{ printf "    %s:\n      enabled: true\n      resourceGroup: %s\n" $rd $g }}
+{{- end -}}
+{{- end -}}

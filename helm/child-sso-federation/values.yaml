@@ -62,6 +62,37 @@ openstack:
   domain: keycloak       # federation domain (NB: "federated" is reserved by Keystone)
   # The Keystone project federated users are auto-provisioned into. REQUIRED, no default.
   project: ""
+  # Tenant OpenStack credentials. OFF by default (a default render is unchanged). When enabled, tenant networks
+  # and volumes authenticate as a per-child service user that holds ONLY `member` on `project`, not as the
+  # admin of keystone-clouds: the chart creates the user and a project-scoped clouds Secret (72) and installs
+  # a tenant instance of neutron-kog and of cinder-kog on it (73), in API groups of their own so that they never
+  # collide with a platform instance of the same KOG. See README "Tenant OpenStack credentials".
+  tenantServiceUser:
+    enabled: false
+    # Keystone user name, in `domain`. Empty -> <project>-svc.
+    name: ""
+    # The Secret that holds the generated password (key `password`). Empty -> <name>-password.
+    passwordSecret: ""
+    # The project-scoped clouds file the tenant KOG auth bridges mount (key clouds.yaml), and the cloud in it.
+    cloudsSecret: tenant-openstack-clouds
+    cloudName: tenant
+    region: RegionOne
+    # Names of the two KOG Compositions, and the API groups of the CRDs they generate. EVERY restdefinition of
+    # each KOG is moved to these groups (the chart tests fail if one keeps the default group).
+    kogs:
+      neutron:
+        name: tenant-neutron-kog
+        resourceGroup: tenant.network.openstack.krateo.io
+        # Empty -> the bridge discovers the endpoint from the project's catalog.
+        upstreamEndpoint: ""
+      cinder:
+        name: tenant-cinder-kog
+        resourceGroup: tenant.blockstorage.openstack.krateo.io
+        upstreamEndpoint: ""
+    # Name of the Configurations the tenant blueprints reference (all four network kinds share one name).
+    configurationNames:
+      neutron: neutron-config
+      cinder: cinder-config
 
 # Keystone admin credentials (OSH-created RC secret) used to drive the Keystone
 # REST API for federation setup + tenant-cred provisioning.
@@ -92,6 +123,13 @@ charts:
   keystoneKog:
     url: "oci://ghcr.io/krateo-blueprints/charts/openstack-keystone-operator-kog"
     version: "0.2.3"
+  # Only used when openstack.tenantServiceUser.enabled.
+  neutronKog:
+    url: "oci://ghcr.io/krateo-blueprints/charts/openstack-neutron-operator-kog"
+    version: "0.2.1"
+  cinderKog:
+    url: "oci://ghcr.io/krateo-blueprints/charts/openstack-cinder-provider-kog"
+    version: "0.1.0"
   openstack:
     url: "oci://ghcr.io/krateo-blueprints/charts/openstack"
     version: "0.3.6"
@@ -103,6 +141,8 @@ compositionApiVersions:
   keycloak: "composition.krateo.io/v0-1-3"
   keycloakConfigKog: "composition.krateo.io/v0-4-3"
   keystoneKog: "composition.krateo.io/v0-2-3"
+  neutronKog: "composition.krateo.io/v0-2-1"
+  cinderKog: "composition.krateo.io/v0-1-0"
   openstack: "composition.krateo.io/v0-3-76"
 
 # In-cluster service endpoints (server-to-server; NOT the issuer). Admin/token

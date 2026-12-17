@@ -1,0 +1,111 @@
+{{- if .Values.openstack.tenantServiceUser.enabled }}
+{{- $ns := include "child-sso.namespace" . }}
+{{- $sa := "csso-tenant-service-user" }}
+{{- $t := .Values.openstack.tenantServiceUser }}
+{{- $k := .Values.keystone.keys }}
+# Tenant OpenStack service user (openstack.tenantServiceUser.enabled): a Keystone user that holds only
+# `member` on the tenant project, its password Secret (generated in-cluster by the Job, never rendered), and the
+# project-scoped clouds Secret the tenant KOG auth bridges mount. Idempotent; see files/tenant-service-user/ensure.sh.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "create", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $sa }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ $ns }}
+---
+{{- $ensure := .Files.Get "files/tenant-service-user/ensure.sh" }}
+{{- $jq := .Files.Get "files/tenant-service-user/check-assignments.jq" }}
+{{- $suffix := (printf "%s%s" $ensure $jq | sha256sum | trunc 8) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+data:
+  ensure.sh: |-
+{{ $ensure | indent 4 }}
+  check-assignments.jq: |-
+{{ $jq | indent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $sa }}-{{ $suffix }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: child-sso-federation
+    spec:
+      serviceAccountName: {{ $sa }}
+      restartPolicy: Never
+      initContainers:
+        {{- include "child-sso.waitloop" (dict "cmd" (printf "{ curl -fsS -o /dev/null %s && kubectl -n %s get deploy keystone-api -o jsonpath='{.spec.template.spec.containers[*].image}' 2>/dev/null | grep -q keystone-oidc; }" .Values.inCluster.keystoneAuthUrl $ns) "msg" "keystone /v3 up + keystone-api running the OIDC image" "root" .) | nindent 8 }}
+      containers:
+        - name: main
+          image: {{ .Values.images.tools | quote }}
+          imagePullPolicy: {{ .Values.images.toolsPullPolicy }}
+          command: ["/bin/sh", "/scripts/ensure.sh"]
+          env:
+            - { name: NS, value: {{ $ns | quote }} }
+            - { name: KS, value: {{ .Values.inCluster.keystoneAuthUrl | quote }} }
+            - { name: DOMAIN, value: {{ .Values.openstack.domain | quote }} }
+            - { name: PROJECT, value: {{ include "child-sso.openstack.project" . | quote }} }
+            - { name: ADMIN_SECRET, value: {{ .Values.keystone.adminSecret | quote }} }
+            - { name: K_USER, value: {{ $k.username | quote }} }
+            - { name: K_PASS, value: {{ $k.password | quote }} }
+            - { name: K_PROJ, value: {{ $k.projectName | quote }} }
+            - { name: K_UDOM, value: {{ $k.userDomainName | quote }} }
+            - { name: K_PDOM, value: {{ $k.projectDomainName | quote }} }
+            - { name: SVC_NAME, value: {{ include "child-sso.tsu.name" . | quote }} }
+            - { name: PW_SECRET, value: {{ include "child-sso.tsu.passwordSecret" . | quote }} }
+            - { name: CLOUDS_SECRET, value: {{ $t.cloudsSecret | quote }} }
+            - { name: CLOUD_NAME, value: {{ $t.cloudName | quote }} }
+            - { name: REGION, value: {{ $t.region | quote }} }
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+      volumes:
+        - name: scripts
+          configMap:
+            name: {{ $sa }}
+{{- end }}

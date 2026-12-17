@@ -1,0 +1,235 @@
+suite: tenant service user
+templates:
+  - templates/00-compositiondefinitions.yaml
+  - templates/01-rbac-crd-reader.yaml
+  - templates/72-job-tenant-service-user.yaml
+  - templates/73-job-tenant-kogs.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: acme
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: flag off (default) renders none of the tenant objects
+    template: templates/72-job-tenant-service-user.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: flag off renders no tenant kogs
+    template: templates/73-job-tenant-kogs.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: flag off registers only the three federation CompositionDefinitions
+    template: templates/00-compositiondefinitions.yaml
+    asserts:
+      - hasDocuments:
+          count: 3
+  - it: flag off leaves the CRD reader binding without the tenant service accounts
+    template: templates/01-rbac-crd-reader.yaml
+    documentIndex: 1
+    asserts:
+      - notContains:
+          path: subjects
+          content:
+            kind: ServiceAccount
+            name: csso-tenant-kogs
+            namespace: krateo-system
+  - it: flag on registers exactly one CompositionDefinition per tenant KOG, at the released versions
+    template: templates/00-compositiondefinitions.yaml
+    set:
+      openstack.tenantServiceUser.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 5
+      - documentIndex: 3
+        equal:
+          path: spec.chart
+          value:
+            url: oci://ghcr.io/krateo-blueprints/charts/openstack-neutron-operator-kog
+            version: "0.2.1"
+      - documentIndex: 4
+        equal:
+          path: spec.chart
+          value:
+            url: oci://ghcr.io/krateo-blueprints/charts/openstack-cinder-provider-kog
+            version: "0.1.0"
+  - it: flag on lets both new service accounts read CRDs
+    template: templates/01-rbac-crd-reader.yaml
+    documentIndex: 1
+    set:
+      openstack.tenantServiceUser.enabled: true
+    asserts:
+      - contains:
+          path: subjects
+          content:
+            kind: ServiceAccount
+            name: csso-tenant-service-user
+            namespace: krateo-system
+      - contains:
+          path: subjects
+          content:
+            kind: ServiceAccount
+            name: csso-tenant-kogs
+            namespace: krateo-system
+  - it: the service user defaults to <project>-svc, with its password Secret and the clouds Secret named
+    template: templates/72-job-tenant-service-user.yaml
+    set:
+      openstack.tenantServiceUser.enabled: true
+    documentSelector:
+      path: kind
+      value: Job
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SVC_NAME
+            value: acme-svc
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PW_SECRET
+            value: acme-svc-password
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CLOUDS_SECRET
+            value: tenant-openstack-clouds
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PROJECT
+            value: acme
+  - it: the user name and the Secret names can be set
+    template: templates/72-job-tenant-service-user.yaml
+    set:
+      openstack.tenantServiceUser.enabled: true
+      openstack.tenantServiceUser.name: robot
+      openstack.tenantServiceUser.passwordSecret: robot-pw
+    documentSelector:
+      path: kind
+      value: Job
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SVC_NAME
+            value: robot
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PW_SECRET
+            value: robot-pw
+  - it: no Secret is rendered for the service user (the Job generates the password in-cluster)
+    template: templates/72-job-tenant-service-user.yaml
+    set:
+      openstack.tenantServiceUser.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 5
+      - notMatchRegex:
+          path: data["ensure.sh"]
+          pattern: '(echo|log) [^\n]*\$PW([^_A-Z]|$)'
+        documentSelector:
+          path: kind
+          value: ConfigMap
+      - matchRegex:
+          path: data["ensure.sh"]
+          pattern: 'urandom'
+        documentSelector:
+          path: kind
+          value: ConfigMap
+  - it: flag on renders one neutron and one cinder Composition on the project-scoped Secret
+    template: templates/73-job-tenant-kogs.yaml
+    set:
+      openstack.tenantServiceUser.enabled: true
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'kind: OpenstackNeutronOperatorKog\nmetadata:\n  name: tenant-neutron-kog\n'
+      - matchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'cloudsSecret: tenant-openstack-clouds\n    osCloud: tenant\n'
+      - matchRegex:
+          path: data["cinder-kog.yaml"]
+          pattern: 'kind: OpenstackCinderProviderKog\nmetadata:\n  name: tenant-cinder-kog\n'
+      - matchRegex:
+          path: data["cinder-kog.yaml"]
+          pattern: 'cloudsSecret: tenant-openstack-clouds\n    osCloud: tenant\n'
+      - matchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'apiVersion: composition\.krateo\.io/v0-2-1\n'
+      - matchRegex:
+          path: data["cinder-kog.yaml"]
+          pattern: 'apiVersion: composition\.krateo\.io/v0-1-0\n'
+  - it: EVERY neutron restdefinition is moved to the tenant group
+    template: templates/73-job-tenant-kogs.yaml
+    set:
+      openstack.tenantServiceUser.enabled: true
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: '    network:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    subnet:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    router:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    router_interface:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    port:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    security_group:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    security_group_rule:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    floatingip:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io'
+      - notMatchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'resourceGroup: network\.openstack'
+  - it: the cinder restdefinition is moved to the tenant group
+    template: templates/73-job-tenant-kogs.yaml
+    set:
+      openstack.tenantServiceUser.enabled: true
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["cinder-kog.yaml"]
+          pattern: 'volume:\n      enabled: true\n      resourceGroup: tenant\.blockstorage\.openstack\.krateo\.io'
+      - notMatchRegex:
+          path: data["cinder-kog.yaml"]
+          pattern: 'resourceGroup: blockstorage\.openstack'
+  - it: the Configurations are in the tenant groups under the names the blueprints reference
+    template: templates/73-job-tenant-kogs.yaml
+    set:
+      openstack.tenantServiceUser.enabled: true
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["configurations.yaml"]
+          pattern: 'apiVersion: tenant\.network\.openstack\.krateo\.io/v1alpha1\nkind: NeutronNetworkConfiguration\nmetadata:\n  name: neutron-config\n'
+      - matchRegex:
+          path: data["configurations.yaml"]
+          pattern: 'kind: NeutronSubnetConfiguration\nmetadata:\n  name: neutron-config\n'
+      - matchRegex:
+          path: data["configurations.yaml"]
+          pattern: 'kind: NeutronRouterConfiguration\nmetadata:\n  name: neutron-config\n'
+      - matchRegex:
+          path: data["configurations.yaml"]
+          pattern: 'kind: NeutronRouterInterfaceConfiguration\nmetadata:\n  name: neutron-config\n'
+      - matchRegex:
+          path: data["configurations.yaml"]
+          pattern: 'apiVersion: tenant\.blockstorage\.openstack\.krateo\.io/v1alpha1\nkind: VolumeConfiguration\nmetadata:\n  name: cinder-config\n'
+      - notMatchRegex:
+          path: data["configurations.yaml"]
+          pattern: 'apiVersion: (network|blockstorage)\.openstack'
+  - it: the only Secret the kogs Job applies is the placeholder bearer token, not a credential
+    template: templates/73-job-tenant-kogs.yaml
+    set:
+      openstack.tenantServiceUser.enabled: true
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["configurations.yaml"]
+          pattern: 'token: proxy-injects-real-token'
+      - notMatchRegex:
+          path: data["configurations.yaml"]
+          pattern: '(?i)password'
