@@ -59,6 +59,8 @@ jobs:
                 if out=$(helm template t "$dir" $args 2>&1); then echo "::error::render succeeded without $k"; exit 1; fi
                 echo "$out" | grep -q "$k is required" || { echo "::error::failure does not name $k: $out"; exit 1; }
               done
+              # the tenant service user, off by default, renders with the flag on
+              helm template t "$dir" $full --set openstack.tenantServiceUser.enabled=true >/dev/null
               # mfa disabled needs neither mfa key
               helm template t "$dir" $base --set openstack.project=example-project --set mfa.enabled=false >/dev/null
             else

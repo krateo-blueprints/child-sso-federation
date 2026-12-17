@@ -44,3 +44,33 @@ spec:
   chart:
     url: {{ .Values.charts.keystoneKog.url | quote }}
     version: {{ .Values.charts.keystoneKog.version | quote }}
+{{- if .Values.openstack.tenantServiceUser.enabled }}
+---
+apiVersion: core.krateo.io/v1alpha1
+kind: CompositionDefinition
+metadata:
+  name: openstack-neutron-operator-kog
+  namespace: {{ include "child-sso.namespace" . }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+  annotations:
+    krateo.io/connector-verbose: "true"
+spec:
+  chart:
+    url: {{ .Values.charts.neutronKog.url | quote }}
+    version: {{ .Values.charts.neutronKog.version | quote }}
+---
+apiVersion: core.krateo.io/v1alpha1
+kind: CompositionDefinition
+metadata:
+  name: openstack-cinder-provider-kog
+  namespace: {{ include "child-sso.namespace" . }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+  annotations:
+    krateo.io/connector-verbose: "true"
+spec:
+  chart:
+    url: {{ .Values.charts.cinderKog.url | quote }}
+    version: {{ .Values.charts.cinderKog.version | quote }}
+{{- end }}
