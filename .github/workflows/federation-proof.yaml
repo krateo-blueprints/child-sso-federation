@@ -328,22 +328,6 @@ jobs:
       - name: result lines
         if: always()
         run: grep -aE '^(PROOF-|POST-DUP)' postdup.log || true
-  latch:
-    # Measurement, dispatch-only (only_variant=latch-clear).
-    if: ${{ inputs.only_variant == 'latch-clear' }}
-    name: clear a declined-create latch in place, published rest-dynamic-controller
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      KOG_REF: ${{ inputs.kog_ref }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: proof
-        shell: bash
-        run: hack/ci/federation-proof/latch.sh 2>&1 | tee latch.log
-      - name: result lines
-        if: always()
-        run: grep -aE '^(PROOF-|LATCH|POST-RELEASE|PROVIDER-WRITE|REDUNDANT-CREATES|EXACTLY-ONE|COUNTER-CONTROL|CLEARED|NOT-CLEARED|RE-LATCH|STALL-|latch-state|BRIDGE-|RUNNER-LOAD|CWRAP|CLOG)' latch.log || true
   delete:
     # Measurement, dispatch-only (only_variant=delete-healthy, delete-disable-via-cr or delete-cleared).
     if: ${{ startsWith(inputs.only_variant, 'delete-') }}
