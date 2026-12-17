@@ -96,3 +96,29 @@ tests:
       demoUserAvatarURL: x
     asserts:
       - failedTemplate: {}
+  - it: groups are the bare names by default
+    set:
+      tenantUser.username: alice
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: spec.groups
+          value: [admins, devs]
+  - it: groupsFullPath false is the same as unset
+    set:
+      tenantUser.username: alice
+      groupsFullPath: false
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: spec.groups
+          value: [admins, devs]
+  - it: groupsFullPath true emits the full-path form
+    set:
+      tenantUser.username: alice
+      groupsFullPath: true
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: spec.groups
+          value: [/admins, /devs]
