@@ -20,6 +20,8 @@ jobs:
       - uses: azure/setup-helm@v4
         with:
           version: v3.19.0
+      - name: python unit tests (mfa bootstrap scripts)
+        run: python3 -I -m unittest discover -s tests -v
       - name: helm unittest
         run: |
           set -euo pipefail
