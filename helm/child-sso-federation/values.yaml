@@ -93,6 +93,26 @@ openstack:
     configurationNames:
       neutron: neutron-config
       cinder: cinder-config
+  # Platform neutron-kog instance. OFF by default (a default render is unchanged). The PLATFORM publishes the external
+  # networks (the umbrella declares NeutronNetwork CRs in the default group network.openstack.krateo.io); tenants only
+  # read them. This is a second Composition of the SAME CompositionDefinition as the tenant neutron-kog: default
+  # restdefinition groups, and the ADMIN clouds Secret the keystone KOG already uses. See README "Platform and tenant
+  # neutron instances".
+  platformNeutron:
+    enabled: false
+    # Composition name = Helm release name; it must differ from openstack.tenantServiceUser.kogs.neutron.name.
+    name: platform-neutron-kog
+    # The admin clouds file keystone-federation (70) writes for the keystone KOG, and the cloud in it.
+    cloudsSecret: keystone-clouds
+    cloudName: openstack
+    # Empty -> the bridge discovers the endpoint from the admin catalog.
+    upstreamEndpoint: ""
+    # Namespace of the platform's NeutronNetwork objects, where tenants get read-only access. Empty -> `namespace`.
+    networksNamespace: ""
+    # Groups that may get/list/watch neutronnetworks (network.openstack.krateo.io) in that namespace. Each is bound as
+    # written (adjusted for groupsFullPath) and with the `oidc:` prefix. Read only, never a write verb.
+    readerGroups:
+      - devs
 
 # Keystone admin credentials (OSH-created RC secret) used to drive the Keystone
 # REST API for federation setup + tenant-cred provisioning.

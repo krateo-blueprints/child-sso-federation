@@ -38,3 +38,8 @@ subjects:
     namespace: {{ $ns }}
 {{- end }}
 {{- end }}
+{{- if .Values.openstack.platformNeutron.enabled }}
+  - kind: ServiceAccount
+    name: csso-platform-neutron-kog
+    namespace: {{ $ns }}
+{{- end }}
