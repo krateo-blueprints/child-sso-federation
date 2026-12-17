@@ -129,7 +129,7 @@ other than `member` on the tenant project, in any scope, or belongs to any group
 Rotation is a follow-up: nothing rotates the password on a schedule. A password you change in `<name>-password` is applied
 on the next run of the Job in this order: (1) Keystone password set with the admin token, (2) the clouds Secret rewritten,
 (3) the new credential is verified, (4) the tenant auth bridges are restarted. Tokens a bridge already holds stay valid until they expire, so
-the interval between steps 1 and 2 is not an outage; a bridge that restarts inside it retries until step 2.
+the interval between steps 1 and 2 is not an outage.
 
 ### Attribution and teardown
 
