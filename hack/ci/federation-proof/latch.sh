@@ -16,6 +16,8 @@ ks_install
 trap 'rc=$?; dump_state || true; print_attributed || true; exit $rc' ERR
 
 DOMAIN=keycloak
+KIND=${LATCH_KIND:-provider}   # provider: a PUT-by-name kind; project: a POST kind whose domainId lookup declines the create
+PROJECT=$(val openstack project)
 P1="proof-pw-one-$RANDOM$RANDOM"
 runner_load job-start
 cluster_up
@@ -25,7 +27,8 @@ TOK=$(ks_token "$P1")
 get() { curl -fsS --max-time 20 -H "X-Auth-Token: $TOK" "$KS_LOCAL/$1"; }
 post() { curl -fsS --max-time 20 -H "X-Auth-Token: $TOK" -H 'Content-Type: application/json' -X POST "$KS_LOCAL/$1" -d "$2"; }
 
-proxy_arm before 1000; log "armed: the first 1000 POSTs to /v3/domains and /v3/projects answer 503 (the domain never gets created by its CR)"
+if [ "$KIND" = project ]; then proxy_arm before 1000 /v3/domains; log "armed: the first 1000 POSTs to /v3/domains answer 503 (projects are NOT held: the project create must reach Keystone)"
+else proxy_arm before 1000; log "armed: the first 1000 POSTs to /v3/domains and /v3/projects answer 503 (the domain never gets created by its CR)"; fi
 render "$CHART_DIR" 01-rbac-crd-reader.yaml | kubectl apply -f -
 render "$CHART_DIR" 10-job-preflight-image-freshness.yaml | apply_job_no_wait
 JOB=$(kubectl -n $NS get job -o name | grep csso-preflight)
@@ -35,14 +38,18 @@ kog_apply "$(kog_version)" openstack-keystone-kog
 kubectl -n $NS wait --for=condition=complete "$JOB" --timeout=15m
 assert_versions
 
-PK=identityfederationproviders.identity.openstack.krateo.io
-PR=$PK/keycloak
+if [ "$KIND" = project ]; then
+  PR=identityprojects.identity.openstack.krateo.io/federation-project; DEPLOY_RE='project-controller'; WPAT='POST /projects'; CTLP='/projects'; CTLM=POST
+else
+  PR=identityfederationproviders.identity.openstack.krateo.io/keycloak; DEPLOY_RE='federation-provider\|identity-provider'; WPAT='(PUT|POST) /OS-FEDERATION/identity_providers/keycloak'; CTLP='/OS-FEDERATION/identity_providers/keycloak'; CTLM=PUT
+fi
 PROTO=identityfederationprotocols.identity.openstack.krateo.io/keycloak-openid
 for i in $(seq 1 60); do
-  PDEPLOY=$(kubectl -n $NS get deploy -o name 2>/dev/null | grep -i 'controller' | grep -i 'federation-provider\|identity-provider' | head -1 || true)
+  PDEPLOY=$(kubectl -n $NS get deploy -o name 2>/dev/null | grep -i 'controller' | grep -i "$DEPLOY_RE" | head -1 || true)
   [ -n "$PDEPLOY" ] && break; sleep 5
 done
-[ -n "$PDEPLOY" ] || fail "latch: provider controller deployment not found"
+[ -n "$PDEPLOY" ] || fail "latch: controller deployment not found for $KIND"
+echo "LATCH-KIND $KIND"
 echo "LATCH-PROVIDER-CONTROLLER $PDEPLOY"
 ready_of() { kubectl -n $NS get "$1" -o json 2>/dev/null | jq -r '(.status.conditions//[])|map(select(.type=="Ready"))|.[0]|"\(.status)/\(.reason)"'; }
 fp() { kubectl -n $NS get $PR -o json 2>/dev/null | jq -r "$STALL_JQ"; }
@@ -52,28 +59,26 @@ stall_planted_control || true
 # Provider writes at the vendor, counted from the bridge's own access log captured ONCE at the end with timestamps:
 # lines `<RFC3339 ts> ... "PUT|POST /OS-FEDERATION/identity_providers/keycloak HTTP/1.1" <code>` at or after <since epoch>.
 count_writes() { # <file> <since epoch> [<until epoch>] -> total=N codes=201:1,409:2 success=S redundant=R
-  python3 -I - "$1" "$2" "${3:-}" <<'PY'
+  python3 -I - "$1" "$2" "${3:-}" "$WPAT" <<'PY'
 import sys,re,datetime,collections
-f,since=sys.argv[1],float(sys.argv[2]); until=float(sys.argv[3]) if len(sys.argv)>3 and sys.argv[3] else 1e18; c=collections.Counter()
+f,since=sys.argv[1],float(sys.argv[2]); until=float(sys.argv[3]) if len(sys.argv)>3 and sys.argv[3] else 1e18; c=collections.Counter(); wpat=sys.argv[4]
 for l in open(f,errors='replace'):
-    m=re.match(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?Z\s.*"(PUT|POST) /OS-FEDERATION/identity_providers/keycloak HTTP/[0-9.]+" (\d{3})',l)
+    m=re.match(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?Z\s.*"(?:'+wpat+') HTTP/[0-9.]+" (?P<code>\d{3})',l)
     if not m: continue
     t=datetime.datetime.strptime(m.group(1),'%Y-%m-%dT%H:%M:%S').replace(tzinfo=datetime.timezone.utc).timestamp()
-    if since<=t<until: c[m.group(4)]+=1
+    if since<=t<until: c[m.group("code")]+=1
 tot=sum(c.values()); ok=sum(v for k,v in c.items() if k.startswith('2'))
 print("total=%d codes=%s success=%d redundant=%d"%(tot,",".join("%s:%d"%kv for kv in sorted(c.items())) or "none",ok,tot-ok))
 PY
 }
-cat > "$KS_DIR/counter-control.log" <<'CTL'
-2026-12-17T00:21:35.100000000Z [proxy] "GET /OS-FEDERATION/identity_providers/keycloak HTTP/1.1" 404 -
-2026-12-17T00:21:36.100000000Z [proxy] "PUT /OS-FEDERATION/identity_providers/keycloak HTTP/1.1" 201 -
-2026-12-17T00:21:36.400000000Z [proxy] "PUT /OS-FEDERATION/identity_providers/keycloak HTTP/1.1" 409 -
-2026-12-17T00:21:37.600000000Z [proxy] "PUT /OS-FEDERATION/identity_providers/keycloak HTTP/1.1" 409 -
-2026-12-17T00:21:37.700000000Z [proxy] "PUT /OS-FEDERATION/identity_providers/keycloak/protocols/openid HTTP/1.1" 201 -
-2026-12-17T00:20:00.000000000Z [proxy] "PUT /OS-FEDERATION/identity_providers/keycloak HTTP/1.1" 201 -
-CTL
+{ echo "2026-12-17T00:21:35.100000000Z [proxy] \"GET $CTLP HTTP/1.1\" 404 -"
+  echo "2026-12-17T00:21:36.100000000Z [proxy] \"$CTLM $CTLP HTTP/1.1\" 201 -"
+  echo "2026-12-17T00:21:36.400000000Z [proxy] \"$CTLM $CTLP HTTP/1.1\" 409 -"
+  echo "2026-12-17T00:21:37.600000000Z [proxy] \"$CTLM $CTLP HTTP/1.1\" 409 -"
+  echo "2026-12-17T00:21:37.700000000Z [proxy] \"$CTLM $CTLP/other HTTP/1.1\" 201 -"
+  echo "2026-12-17T00:20:00.000000000Z [proxy] \"$CTLM $CTLP HTTP/1.1\" 201 -"; } > "$KS_DIR/counter-control.log"
 CTLOUT=$(count_writes "$KS_DIR/counter-control.log" "$(python3 -c 'import datetime;print(datetime.datetime(2026,12,17,0,21,0,tzinfo=datetime.timezone.utc).timestamp())')")
-echo "COUNTER-CONTROL (1x201 + 2x409 after the window, plus a protocol PUT and an earlier PUT that must NOT count): $CTLOUT"
+echo "COUNTER-CONTROL (1x201 + 2x409 after the window, plus a sub-path write and an earlier write that must NOT count): $CTLOUT"
 case "$CTLOUT" in "total=3 codes=201:1,409:2 "*) echo "COUNTER-CONTROL-OK total=3";; *) fail "counter control: expected total=3, got: $CTLOUT";; esac
 
 # ---- 1. reproduce: the provider declines its create while the domain does not exist
@@ -95,7 +100,7 @@ echo "LATCH-DOMAINS-AT-KEYSTONE before the harness creates one: $(get "domains?n
 if ! fp | grep -q '^STALL-FINGERPRINT'; then
   echo "LATCH-REPRODUCED no: no declined create after 5 minutes (provider Ready=$(ready_of $PR))"
   controller_logs_dump || true
-  echo "PROOF-RESULT latch-clear: LATCH-REPRODUCED no"; exit 0
+  echo "PROOF-RESULT latch-clear[$KIND]: LATCH-REPRODUCED no"; exit 0
 fi
 did=$(post domains '{"domain":{"name":"'"$DOMAIN"'"}}' | jq -r .domain.id)
 T_DOM=$(date +%s)
@@ -106,7 +111,7 @@ echo "LATCH-STATE-2 after 4 min with the domain present: $(fp) | Ready=$(ready_o
 if fp | grep -q '^STALL-FINGERPRINT'; then echo "LATCH-REPRODUCED yes"; else
   echo "LATCH-REPRODUCED no: the provider left the stall by itself (Ready=$(ready_of $PR))"
   controller_logs_dump || true
-  echo "PROOF-RESULT latch-clear: LATCH-REPRODUCED no"; exit 0
+  echo "PROOF-RESULT latch-clear[$KIND]: LATCH-REPRODUCED no"; exit 0
 fi
 kubectl -n $NS get $PR -o json | jq '{apiVersion,kind,metadata:{name:.metadata.name,namespace:.metadata.namespace,labels:(.metadata.labels//{})},spec}' > "$KS_DIR/provider.json"
 
@@ -120,8 +125,10 @@ try() { # <label> ; the action has already been performed; T0/W are set by the c
   echo "LATCH-AFTER-$label t+$(( $(date +%s)-s0 ))s Ready=$(ready_of $PR) annotations=$(annos) conditions=$(conds)"
   echo "LATCH-AFTER-$label provider controller log since the action (observe/create lines):"
   kubectl -n $NS logs ${PDEPLOY} --timestamps --since=$(( $(date +%s)-AT+5 ))s 2>&1 | grep -E 'observe|create|Create|Pending|PendingReferent|resolving|dependent' | tail -30 | sed 's/^/LATCH-CLOG /' | cut -c1-400 || true
-  echo "LATCH-AFTER-$label protocol Ready=$(ready_of $PROTO) (waiting up to 60 s)"; for i in $(seq 1 12); do [ "$(ready_of $PROTO | cut -d/ -f1)" = True ] && break; sleep 5; done
-  echo "LATCH-AFTER-$label protocol Ready=$(ready_of $PROTO)"
+  if [ "$KIND" = provider ]; then
+    echo "LATCH-AFTER-$label protocol Ready=$(ready_of $PROTO) (waiting up to 60 s)"; for i in $(seq 1 12); do [ "$(ready_of $PROTO | cut -d/ -f1)" = True ] && break; sleep 5; done
+    echo "LATCH-AFTER-$label protocol Ready=$(ready_of $PROTO)"
+  fi
   if [ $ok = 1 ]; then echo "CLEARED-BY-$label provider Ready=True (write count is taken from the bridge log at the end of the job)"; RELEASED=$label; RELEASED_AT=$AT; relatch_hold; return 0; fi
   echo "NOT-CLEARED-BY-$label provider Ready=$(ready_of $PR)"; return 1
 }
@@ -193,4 +200,13 @@ if [ -n "$RELEASED" ]; then
   whtot=$(echo "$WH" | sed -E 's/.*total=([0-9]+).*/\1/')
   if [ "$RELATCH_BAD" = 1 ] || [ "$whtot" != 0 ]; then echo "RE-LATCH yes"; else echo "RE-LATCH no"; fi
 fi
-echo "PROOF-RESULT latch-clear: LATCH-REPRODUCED yes, released-by=${RELEASED:-none}"
+if [ "$KIND" = project ]; then
+  # the count at the VENDOR, as unscoped as the endpoint allows: every project of that name in ANY domain (no domain_id filter)
+  PO=$(get "projects?name=$PROJECT" | jq '.projects|length')
+  get "projects?name=$PROJECT" | jq -r '.projects[]|"name=\(.name) id=\(.id) domain_id=\(.domain_id)"' | sed 's/^/POST-RELEASE-OBJECT /'
+  echo "POST-RELEASE-OBJECTS=$PO scope=name-only, all domains (list /v3/projects?name=$PROJECT, no domain_id) $([ "$PO" = 1 ] && echo clean || echo DUPLICATED-or-missing)"
+  echo "POST-RELEASE-CREATE-LINES (bridge log, after the clearing action, by status code): $(count_writes "$KS_DIR/bridge-final.log" "${RELEASED_AT:-0}")"
+  for pid in $(get "projects?name=$PROJECT" | jq -r '.projects[].id'); do echo "POST-RELEASE-CLEANUP project $pid delete=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -H "X-Auth-Token: $TOK" "$KS_LOCAL/projects/$pid")"; done
+  echo "POST-RELEASE-CLEANUP domain $did disable=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "X-Auth-Token: $TOK" -H 'Content-Type: application/json' "$KS_LOCAL/domains/$did" -d '{"domain":{"enabled":false}}') delete=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -H "X-Auth-Token: $TOK" "$KS_LOCAL/domains/$did")"
+fi
+echo "PROOF-RESULT latch-clear[$KIND]: LATCH-REPRODUCED yes, released-by=${RELEASED:-none}"

@@ -385,7 +385,9 @@ dump_state() {
   echo "::endgroup::"
 }
 
-proxy_arm() { curl -fsS --max-time 5 -X POST "http://127.0.0.1:5000/_proxy/arm" -d "{\"mode\":\"$1\",\"n\":$2}" >/dev/null; }
+proxy_arm() { # <mode> <n> [<comma separated paths, default: domains and projects>]
+  local pj=null; [ -n "${3:-}" ] && pj=$(printf '%s' "$3" | jq -R 'split(",")')
+  curl -fsS --max-time 5 -X POST "http://127.0.0.1:5000/_proxy/arm" -d "{\"mode\":\"$1\",\"n\":$2,\"paths\":$pj}" >/dev/null; }
 proxy_stats() { curl -fsS --max-time 5 "http://127.0.0.1:5000/_proxy/stats"; }
 ks_count() { # <admin password> <kind domains|projects> <name> [domain_id]: how many objects of that name
   local tok; tok=$(ks_token "$1")

@@ -100,7 +100,7 @@ jobs:
         if: always()
         run: grep -E '^PROOF-' upgrade.log || true
   ambiguous:
-    if: ${{ !startsWith(inputs.only_variant, 'group') && inputs.only_variant != 'recovery' && !startsWith(inputs.only_variant, 'recreate') && inputs.only_variant != 'annotate' && !startsWith(inputs.only_variant, 'delete-') && !startsWith(inputs.only_variant, 'rdc-1298') && inputs.only_variant != 'fresh' && inputs.only_variant != 'latch-clear' }}
+    if: ${{ !startsWith(inputs.only_variant, 'group') && inputs.only_variant != 'recovery' && !startsWith(inputs.only_variant, 'recreate') && inputs.only_variant != 'annotate' && !startsWith(inputs.only_variant, 'delete-') && !startsWith(inputs.only_variant, 'rdc-1298') && inputs.only_variant != 'fresh' && inputs.only_variant != 'latch-clear' && inputs.only_variant != 'latch-clear-post' && inputs.only_variant != 'post-duplicate' }}
     name: ambiguous create recovers (${{ matrix.variant }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -280,7 +280,7 @@ jobs:
         run: grep -E '^(PROOF-|H-|h-state)' annotate.log || true
   latch:
     # Measurement, dispatch-only (only_variant=latch-clear).
-    if: ${{ inputs.only_variant == 'latch-clear' }}
+    if: ${{ inputs.only_variant == 'latch-clear' || inputs.only_variant == 'latch-clear-post' }}
     name: clear a declined-create latch in place, published rest-dynamic-controller
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -308,10 +308,42 @@ jobs:
         run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
       - name: proof
         shell: bash
+        run: LATCH_KIND=${{ inputs.only_variant == 'latch-clear-post' && 'project' || 'provider' }} hack/ci/federation-proof/latch.sh 2>&1 | tee latch.log
+      - name: result lines
+        if: always()
+        run: grep -aE '^(PROOF-|LATCH|POST-RELEASE|PROVIDER-WRITE|REDUNDANT-CREATES|EXACTLY-ONE|COUNTER-CONTROL|CLEARED|NOT-CLEARED|RE-LATCH|STALL-|latch-state|BRIDGE-|RUNNER-LOAD|CWRAP|CLOG)' latch.log || true
+  postdup:
+    # Measurement, dispatch-only (only_variant=post-duplicate).
+    if: ${{ inputs.only_variant == 'post-duplicate' }}
+    name: does Keystone refuse a duplicate create on each POST endpoint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: proof
+        shell: bash
+        run: hack/ci/federation-proof/postdup.sh 2>&1 | tee postdup.log
+      - name: result lines
+        if: always()
+        run: grep -aE '^(PROOF-|POST-DUP)' postdup.log || true
+  latch:
+    # Measurement, dispatch-only (only_variant=latch-clear).
+    if: ${{ inputs.only_variant == 'latch-clear' }}
+    name: clear a declined-create latch in place, published rest-dynamic-controller
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: proof
+        shell: bash
         run: hack/ci/federation-proof/latch.sh 2>&1 | tee latch.log
       - name: result lines
         if: always()
-        run: grep -aE '^(PROOF-|LATCH|PROVIDER-WRITE|REDUNDANT-CREATES|EXACTLY-ONE|COUNTER-CONTROL|CLEARED|NOT-CLEARED|RE-LATCH|STALL-|latch-state|BRIDGE-|RUNNER-LOAD|CWRAP|CLOG)' latch.log || true
+        run: grep -aE '^(PROOF-|LATCH|POST-RELEASE|PROVIDER-WRITE|REDUNDANT-CREATES|EXACTLY-ONE|COUNTER-CONTROL|CLEARED|NOT-CLEARED|RE-LATCH|STALL-|latch-state|BRIDGE-|RUNNER-LOAD|CWRAP|CLOG)' latch.log || true
   delete:
     # Measurement, dispatch-only (only_variant=delete-healthy, delete-disable-via-cr or delete-cleared).
     if: ${{ startsWith(inputs.only_variant, 'delete-') }}
@@ -398,7 +430,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: ${{ fromJSON(inputs.only_variant == 'rdc-1298-fresh' && '["fresh-1","fresh-2"]' || inputs.only_variant == 'rdc-1298-group' && '["group","group-after"]' || inputs.only_variant == 'rdc-1298-latch' && '["latch-clear"]' || '["fresh","upgrade","before","after","control","delete-cleared"]') }}
+        case: ${{ fromJSON(inputs.only_variant == 'rdc-1298-fresh' && '["fresh-1","fresh-2"]' || inputs.only_variant == 'rdc-1298-group' && '["group","group-after"]' || inputs.only_variant == 'rdc-1298-latch' && '["latch-clear"]' || inputs.only_variant == 'rdc-1298-latch-post' && '["latch-clear-post"]' || '["fresh","upgrade","before","after","control","delete-cleared"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -433,6 +465,7 @@ jobs:
             fresh|fresh-*) hack/ci/federation-proof/fresh.sh ;;
             upgrade) hack/ci/federation-proof/upgrade.sh ;;
             latch-clear) hack/ci/federation-proof/latch.sh ;;
+            latch-clear-post) LATCH_KIND=project hack/ci/federation-proof/latch.sh ;;
             delete-cleared) hack/ci/federation-proof/delete.sh cleared ;;
             group) GROUP_ARM=before hack/ci/federation-proof/group.sh ;;
             group-after) GROUP_ARM=after hack/ci/federation-proof/group.sh ;;
@@ -440,4 +473,4 @@ jobs:
           esac 2>&1 | tee rdc-proof.log
       - name: result lines
         if: always()
-        run: grep -aE '^(PROOF-|BRIDGE-|RUNNER-LOAD|PROBE-|KUBE-PROXY-NOT-PROGRAMMED|STALL-|REFUSAL-TARGET|STALE-SERVICE-IP|NO-ENDPOINT-AT-REFUSAL|LATCH|PROVIDER-WRITE|REDUNDANT-CREATES|EXACTLY-ONE|COUNTER-CONTROL|CLEARED|NOT-CLEARED|RE-LATCH|latch-state|FIRST-TIMEOUT|CWRAP|f-state|g-state|ATTR|PREDICTION|LATCH|RDC-|G-|G4-|H-|WEDGE-|DELETE-|GROUP-|WIRE-|SAVED)' rdc-proof.log || true
+        run: grep -aE '^(PROOF-|BRIDGE-|RUNNER-LOAD|PROBE-|KUBE-PROXY-NOT-PROGRAMMED|STALL-|REFUSAL-TARGET|STALE-SERVICE-IP|NO-ENDPOINT-AT-REFUSAL|LATCH|POST-RELEASE|PROVIDER-WRITE|REDUNDANT-CREATES|EXACTLY-ONE|COUNTER-CONTROL|CLEARED|NOT-CLEARED|RE-LATCH|latch-state|FIRST-TIMEOUT|CWRAP|f-state|g-state|ATTR|PREDICTION|LATCH|RDC-|G-|G4-|H-|WEDGE-|DELETE-|GROUP-|WIRE-|SAVED)' rdc-proof.log || true

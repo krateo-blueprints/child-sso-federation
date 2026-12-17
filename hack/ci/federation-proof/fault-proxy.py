@@ -59,7 +59,7 @@ class H(BaseHTTPRequestHandler):
                 a = json.loads(body)
                 with lock:
                     state["mode"] = a["mode"]
-                    state["left"] = {p: int(a["n"]) for p in FAULT_PATHS}
+                    state["left"] = {p: int(a["n"]) for p in (a.get("paths") or FAULT_PATHS)}
                     state["injected"] = {"before": 0, "after": 0}
                 return self._send(200, b"{}")
             with lock:
