@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       only_variant:
-        description: "Run only one case: before, after, control (ambiguous create, with caller attribution), group, group / group-after (decoy group planted before / after the declared-domain group), recovery (manual recovery), recreate-domain / recreate-set (delete and re-apply measurement), annotate (remove external-create-pending), delete-healthy / delete-disable-via-cr / delete-cleared (delete measurements), rdc-1298 (the default cases and delete-cleared) or rdc-1298-group (group, group-after) or rdc-1298-fresh (fresh three times); fresh alone runs the fresh job on the published controller against a rest-dynamic-controller built from rdc_ref; empty runs the default set"
+        description: "Run only one case: before, after, control (ambiguous create, with caller attribution), group, group / group-after (decoy group planted before / after the declared-domain group), recovery (manual recovery), recreate-domain / recreate-set (delete and re-apply measurement), annotate (remove external-create-pending), delete-healthy / delete-disable-via-cr / delete-cleared (delete measurements), rdc-1298 (the default cases and delete-cleared) or rdc-1298-group (group, group-after) or rdc-1298-fresh (fresh three times) or rdc-1298-latch (clear a declined-create latch in place, on the patched build); latch-clear is the same measurement on the published build; fresh alone runs the fresh job on the published controller against a rest-dynamic-controller built from rdc_ref; empty runs the default set"
         required: false
         default: ""
       rdc_ref:
@@ -100,7 +100,7 @@ jobs:
         if: always()
         run: grep -E '^PROOF-' upgrade.log || true
   ambiguous:
-    if: ${{ !startsWith(inputs.only_variant, 'group') && inputs.only_variant != 'recovery' && !startsWith(inputs.only_variant, 'recreate') && inputs.only_variant != 'annotate' && !startsWith(inputs.only_variant, 'delete-') && !startsWith(inputs.only_variant, 'rdc-1298') && inputs.only_variant != 'fresh' }}
+    if: ${{ !startsWith(inputs.only_variant, 'group') && inputs.only_variant != 'recovery' && !startsWith(inputs.only_variant, 'recreate') && inputs.only_variant != 'annotate' && !startsWith(inputs.only_variant, 'delete-') && !startsWith(inputs.only_variant, 'rdc-1298') && inputs.only_variant != 'fresh' && inputs.only_variant != 'latch-clear' }}
     name: ambiguous create recovers (${{ matrix.variant }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -278,6 +278,40 @@ jobs:
       - name: result lines
         if: always()
         run: grep -E '^(PROOF-|H-|h-state)' annotate.log || true
+  latch:
+    # Measurement, dispatch-only (only_variant=latch-clear).
+    if: ${{ inputs.only_variant == 'latch-clear' }}
+    name: clear a declined-create latch in place, published rest-dynamic-controller
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: validate kog_ref
+        if: env.KOG_REF != ''
+        run: |
+          [[ "$KOG_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kog_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - name: checkout the keystone KOG at kog_ref
+        if: env.KOG_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/openstack-keystone-operator-kog
+          ref: ${{ inputs.kog_ref }}
+          path: kog-src
+      - name: package the KOG chart from source
+        if: env.KOG_REF != ''
+        shell: bash
+        run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
+      - name: proof
+        shell: bash
+        run: hack/ci/federation-proof/latch.sh 2>&1 | tee latch.log
+      - name: result lines
+        if: always()
+        run: grep -aE '^(PROOF-|LATCH|CLEARED|NOT-CLEARED|RE-LATCH|STALL-|latch-state|BRIDGE-|RUNNER-LOAD|CWRAP|CLOG)' latch.log || true
   delete:
     # Measurement, dispatch-only (only_variant=delete-healthy, delete-disable-via-cr or delete-cleared).
     if: ${{ startsWith(inputs.only_variant, 'delete-') }}
@@ -356,7 +390,7 @@ jobs:
     needs: rdc-build
     name: against the PR's rest-dynamic-controller (${{ matrix.case }})
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       KOG_REF: ${{ inputs.kog_ref }}
       ATTRIBUTE: "1"
@@ -364,7 +398,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: ${{ fromJSON(inputs.only_variant == 'rdc-1298-fresh' && '["fresh-1","fresh-2"]' || inputs.only_variant == 'rdc-1298-group' && '["group","group-after"]' || '["fresh","upgrade","before","after","control","delete-cleared"]') }}
+        case: ${{ fromJSON(inputs.only_variant == 'rdc-1298-fresh' && '["fresh-1","fresh-2"]' || inputs.only_variant == 'rdc-1298-group' && '["group","group-after"]' || inputs.only_variant == 'rdc-1298-latch' && '["latch-clear"]' || '["fresh","upgrade","before","after","control","delete-cleared"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -398,6 +432,7 @@ jobs:
           case "${{ matrix.case }}" in
             fresh|fresh-*) hack/ci/federation-proof/fresh.sh ;;
             upgrade) hack/ci/federation-proof/upgrade.sh ;;
+            latch-clear) hack/ci/federation-proof/latch.sh ;;
             delete-cleared) hack/ci/federation-proof/delete.sh cleared ;;
             group) GROUP_ARM=before hack/ci/federation-proof/group.sh ;;
             group-after) GROUP_ARM=after hack/ci/federation-proof/group.sh ;;
@@ -405,4 +440,4 @@ jobs:
           esac 2>&1 | tee rdc-proof.log
       - name: result lines
         if: always()
-        run: grep -aE '^(PROOF-|BRIDGE-|RUNNER-LOAD|PROBE-|KUBE-PROXY-NOT-PROGRAMMED|STALL-|REFUSAL-TARGET|STALE-SERVICE-IP|NO-ENDPOINT-AT-REFUSAL|FIRST-TIMEOUT|CWRAP|f-state|g-state|ATTR|PREDICTION|LATCH|RDC-|G-|G4-|H-|WEDGE-|DELETE-|GROUP-|WIRE-|SAVED)' rdc-proof.log || true
+        run: grep -aE '^(PROOF-|BRIDGE-|RUNNER-LOAD|PROBE-|KUBE-PROXY-NOT-PROGRAMMED|STALL-|REFUSAL-TARGET|STALE-SERVICE-IP|NO-ENDPOINT-AT-REFUSAL|LATCH|CLEARED|NOT-CLEARED|RE-LATCH|latch-state|FIRST-TIMEOUT|CWRAP|f-state|g-state|ATTR|PREDICTION|LATCH|RDC-|G-|G4-|H-|WEDGE-|DELETE-|GROUP-|WIRE-|SAVED)' rdc-proof.log || true
