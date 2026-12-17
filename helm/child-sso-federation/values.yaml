@@ -167,5 +167,10 @@ mfa:
   firstName: ""
   lastName: ""
 
+# true makes the Keycloak groups claim carry full group paths (e.g. /admins) instead of bare names.
+# It must match the parent realm's groupsFullPath. It drives the full.path option of the groups mapper on the
+# `kubernetes` client. mfa.adminGroup (and the oidc:<group> subject built from it) must use the same form as the claim.
+groupsFullPath: false
+
 # Per-Job wait-loop timeout (seconds) before the init-container gives up.
 waitTimeoutSeconds: 1800

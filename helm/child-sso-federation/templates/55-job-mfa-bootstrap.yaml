@@ -71,6 +71,8 @@ spec:
               value: {{ include "child-sso.mfa.username" . | quote }}
             - name: GROUP_NAME
               value: {{ include "child-sso.mfa.adminGroup" . | quote }}
+            - name: GROUPS_FULL_PATH
+              value: {{ .Values.groupsFullPath | default false | toString | quote }}
             - name: KC_EMAIL
               value: {{ .Values.mfa.email | quote }}
             - name: KC_FIRST_NAME

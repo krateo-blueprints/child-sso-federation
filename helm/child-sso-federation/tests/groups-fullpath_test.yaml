@@ -1,0 +1,36 @@
+suite: groups full path
+templates:
+  - templates/55-job-mfa-bootstrap.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: defaults to false in the job environment and the mapper script
+    documentIndex: 2
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GROUPS_FULL_PATH
+            value: "false"
+  - it: true is passed to the bootstrap job
+    set:
+      groupsFullPath: true
+    documentIndex: 2
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GROUPS_FULL_PATH
+            value: "true"
+  - it: the mapper script derives full.path from that variable
+    documentIndex: 1
+    asserts:
+      - matchRegex:
+          path: data["build-client.py"]
+          pattern: '"full.path":FULL_PATH'
+      - matchRegex:
+          path: data["build-client.py"]
+          pattern: 'GROUPS_FULL_PATH'

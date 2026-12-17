@@ -26,7 +26,7 @@ Run-specific values are inputs, never baked defaults. The render fails with a me
 | `mfa.username` | `mfa.enabled` (default true) | Keycloak user enrolled with password + TOTP |
 | `mfa.adminGroup` | `mfa.enabled` | Keycloak group allowed to delete Compositions after step-up |
 
-Optional: `mfa.email`, `mfa.firstName`, `mfa.lastName` (names default to the username; email is omitted when empty).
+Optional: `groupsFullPath` (boolean, default `false`): true makes the groups claim carry full group paths, e.g. `/admins`; must match the parent realm's `groupsFullPath`. When true, `mfa.adminGroup` must use the same form as the claim. `mfa.email`, `mfa.firstName`, `mfa.lastName` (names default to the username; email is omitted when empty).
 
 **Breaking values change** (callers that relied on the old defaults): `mfa.demoUser` is renamed `mfa.username`,
 `openstack.demoProject` is renamed `openstack.project`, and the old defaults for `mfa.demoUser`, `mfa.adminGroup` and

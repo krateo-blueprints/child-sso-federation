@@ -1,2 +1,3 @@
 *.tgz
 Chart.lock
+__pycache__/

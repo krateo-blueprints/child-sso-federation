@@ -2,6 +2,8 @@
 import json, os, urllib.request, urllib.error
 BASE=os.environ["KC_BASE"].rstrip("/"); REALM=os.environ.get("REALM","krateo")
 TOKEN=os.environ["ADMIN_TOKEN"]; FID=os.environ["BROWSER_MFA_FLOW_ID"]
+# "true" makes the groups claim carry full group paths (/admins); must match the parent realm's groupsFullPath.
+FULL_PATH="true" if os.environ.get("GROUPS_FULL_PATH","false").strip().lower()=="true" else "false"
 R=f"{BASE}/admin/realms/{REALM}"; H={"Authorization":f"Bearer {TOKEN}","Content-Type":"application/json"}
 def call(m,p,b=None):
     url=p if p.startswith("http") else R+p
@@ -33,7 +35,7 @@ cid=loc.rstrip("/").split("/")[-1]; print("client uuid:",cid)
 
 # groups mapper
 gm={"name":"groups","protocol":"openid-connect","protocolMapper":"oidc-group-membership-mapper",
-    "config":{"claim.name":"groups","full.path":"false","id.token.claim":"true",
+    "config":{"claim.name":"groups","full.path":FULL_PATH,"id.token.claim":"true",
               "access.token.claim":"true","userinfo.token.claim":"true"}}
 s,b,_=call("POST",f"/clients/{cid}/protocol-mappers/models",gm); print(f"add groups mapper -> {s}")
 if s>=300 and "exists" not in str(b): raise SystemExit(b)

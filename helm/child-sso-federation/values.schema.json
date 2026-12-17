@@ -59,6 +59,11 @@
       "type": "object",
       "additionalProperties": true
     },
+    "groupsFullPath": {
+      "type": "boolean",
+      "default": false,
+      "description": "true makes the groups claim carry full group paths, e.g. /admins; must match the parent realm's groupsFullPath."
+    },
     "mfa": {
       "type": "object",
       "additionalProperties": true,
