@@ -49,23 +49,6 @@ for i in $(seq 1 60); do
   [ -n "$PDEPLOY" ] && break; sleep 5
 done
 [ -n "$PDEPLOY" ] || fail "latch: controller deployment not found for $KIND"
-# schema only: the CRD's openAPIV3Schema of the application-credential kind. No such CR is created and no Secret is read.
-appcred_schema() {
-  local end=$(( $(date +%s) + 300 )) crd=
-  until crd=$(kubectl get crd -o json 2>/dev/null | jq -r '[.items[]|select(.spec.group=="identity.openstack.krateo.io")|select(.spec.names.plural|test("applicationcredential";"i"))|.metadata.name][0]//empty'); [ -n "$crd" ] || [ "$(date +%s)" -ge "$end" ]; do sleep 5; done
-  echo "APPCRED-KIND crd=${crd:-none} (identity CRDs present: $(kubectl get crd -o json | jq -r '[.items[]|select(.spec.group=="identity.openstack.krateo.io")|.spec.names.plural]|join(",")'))"
-  if [ -z "$crd" ]; then echo "APPCRED-SECRET-FIELD type=absent (no application-credential CRD installed)"; return 0; fi
-  local plural=${crd%%.*} sch ver
-  kubectl get crd "$crd" -o json | jq -c '.spec.versions[]|{name,storage}' | sed 's/^/APPCRED-VERSION /'
-  echo "APPCRED-EXPLAIN $(kubectl explain "$plural.spec.secret" 2>&1 | head -12 | tr '\n' '|' | cut -c1-400)"
-  sch=$(kubectl get crd "$crd" -o json | jq -c '[.spec.versions[]|select(.storage)][0].schema.openAPIV3Schema.properties.spec')
-  echo "APPCRED-SPEC-PROPERTIES $(echo "$sch" | jq -c '.properties|keys')"
-  echo "APPCRED-SECRET-SCHEMA $(echo "$sch" | jq -c '.properties.secret//"absent"')"
-  echo "APPCRED-SECRET-FIELD type=$(echo "$sch" | jq -r '.properties.secret|if .==null then "absent" else (.type//"untyped") end')"
-  local ctl; ctl=$(echo "$sch" | jq -r '.properties|keys|map(select(.!="secret"))|(if index("name") then "name" else .[0] end)//empty')
-  if [ -n "$ctl" ]; then echo "APPCRED-CONTROL-FIELD $ctl type=$(echo "$sch" | jq -r --arg k "$ctl" '.properties[$k].type//"untyped"')"; else echo "APPCRED-CONTROL-FIELD none type=absent"; fi
-}
-appcred_schema || true
 echo "LATCH-KIND $KIND"
 echo "LATCH-PROVIDER-CONTROLLER $PDEPLOY"
 ready_of() { kubectl -n $NS get "$1" -o json 2>/dev/null | jq -r '(.status.conditions//[])|map(select(.type=="Ready"))|.[0]|"\(.status)/\(.reason)"'; }
