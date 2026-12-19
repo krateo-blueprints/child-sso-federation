@@ -111,3 +111,30 @@ jobs:
             sed -i "s/CHART_VERSION/${OPENSTACK_CHART_VERSION}/" "$UMBRELLA/Chart.yaml"
           fi
           python3 hack/validate-openstack-cr.py helm/child-sso-federation "$RUNNER_TEMP/openstack.schema.json" "$OPENSTACK_API_VERSION" "$UMBRELLA" "$RUNNER_TEMP/horizon.schema.json"
+
+  # keystone.backchannelLogout.enabled sets conf.horizon.backchannel_logout on the Openstack object. That key exists
+  # from openstack blueprint 0.3.77, so it is checked against the horizon chart at that tag: its values schema, and
+  # a render of the chart with the values this chart sets.
+  horizon-backchannel:
+    runs-on: ubuntu-latest
+    env:
+      OPENSTACK_BLUEPRINT_TAG: 0.3.77
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: render the receiver settings through the horizon chart
+        run: |
+          set -euo pipefail
+          pip install --quiet jsonschema pyyaml
+          sed -i "s/CHART_VERSION/0.0.0/g" helm/child-sso-federation/Chart.yaml
+          mkdir -p "$RUNNER_TEMP/bp"
+          curl -fsSL "https://codeload.github.com/krateo-blueprints/krateo-openstack-blueprint/tar.gz/${OPENSTACK_BLUEPRINT_TAG}" | tar xz -C "$RUNNER_TEMP/bp"
+          root="$(ls -d "$RUNNER_TEMP"/bp/*)"
+          sed -i "s/CHART_VERSION/${OPENSTACK_BLUEPRINT_TAG}/" "$root/blueprints/horizon/chart/Chart.yaml" "$root/charts/helm-toolkit/Chart.yaml"
+          (cd "$root/blueprints/horizon/chart" && helm dependency build)
+          python3 hack/validate-horizon-backchannel.py helm/child-sso-federation "$root/blueprints/horizon/chart"

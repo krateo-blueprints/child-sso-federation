@@ -133,10 +133,13 @@ keystone:
     enabled: true
   # OIDC Back-Channel Logout: signing out of the platform ends the user's Horizon and Keystone sessions.
   # OFF by default, because the Horizon receiver (POST /auth/backchannel-logout/) is itself off by default and
-  # ships only from a later openstack release; turn this on together with it. Enabling it does two things:
+  # ships only from a later openstack release; turn this on together with it. Enabling it does three things:
   #  - the `keystone` Keycloak client gets backchannel.logout.url (the in-cluster Horizon receiver,
   #    http://horizon-int.<namespace>.svc:80/auth/backchannel-logout/), backchannel.logout.session.required
   #    "true" and frontchannelLogout false;
+  #  - the Openstack object sets componentValues.horizon.conf.horizon.backchannel_logout (the receiver itself:
+  #    issuer, audience keystone, JWKS url, forward url to Keystone's mod_auth_openidc), which needs openstack 0.3.77
+  #    or later (the pinned charts.openstack / compositionApiVersions.openstack must be at least that);
   #  - the Keystone federation mapping sets the user id from the OIDC `sub`, so the logout token's `sub`
   #    matches the federated user's unique_id. MIGRATION: this changes the identity of every existing
   #    federated user; Keystone creates a new shadow user on their next login (see README).

@@ -2,6 +2,7 @@ suite: back-channel logout wiring
 templates:
   - templates/50-job-realm-apply.yaml
   - templates/70-job-keystone-federation.yaml
+  - templates/61-job-openstack-instantiate.yaml
 set:
   baseHost: tenant.example.com
   openstack.project: p
@@ -102,3 +103,23 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "backchannelLogout"
+  - it: off by default - the Openstack object carries no receiver settings
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - notMatchRegex:
+          path: data["openstack.yaml"]
+          pattern: backchannel
+  - it: on - the Openstack object enables the receiver with issuer, audience, JWKS and forward URL
+    set:
+      keystone.backchannelLogout.enabled: true
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'backchannel_logout:\n( +)enabled: true\n +issuer: "https://keycloak\.tenant\.example\.com/realms/krateo"\n +audience: keystone\n +jwks_url: "https://keycloak\.tenant\.example\.com/realms/krateo/protocol/openid-connect/certs"\n +forward_url: "http://keystone-api\.krateo-system\.svc\.cluster\.local:5000/v3/auth/OS-FEDERATION/identity_providers/keycloak/protocols/openid/redirect_uri\?logout=backchannel"\n +identity_provider: keycloak\n'

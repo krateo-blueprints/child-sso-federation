@@ -13,6 +13,19 @@
 {{- $cr = $cr | replace "__KEYCLOAK_HOST__" $keycloak }}
 {{- $cr = $cr | replace "__KEYSTONE_HOST__" $keystone }}
 {{- $cr = $cr | replace "__HORIZON_HOST__" $horizon }}
+{{- /* Back-channel logout receiver on Horizon (openstack blueprint 0.3.77 and later; off by default, the CR is
+       unchanged when off). The keys are those of the horizon chart's conf.horizon.backchannel_logout. The token's
+       iss is the issuer exactly; the audience is the keystone client; the JWKS is read from the issuer; the forward
+       goes to mod_auth_openidc on Keystone's in-cluster address, on the path of its OIDCRedirectURI. */ -}}
+{{- if .Values.keystone.backchannelLogout.enabled }}
+{{- $issuer := include "child-sso.issuer" . }}
+{{- $block := printf "        horizon:\n          backchannel_logout:\n            enabled: true\n            issuer: %s\n            audience: keystone\n            jwks_url: %s\n            forward_url: %s\n            identity_provider: keycloak\n"
+      ($issuer | quote) (printf "%s/protocol/openid-connect/certs" $issuer | quote)
+      (printf "%s/auth/OS-FEDERATION/identity_providers/keycloak/protocols/openid/redirect_uri?logout=backchannel" (trimSuffix "/" .Values.inCluster.keystoneAuthUrl) | quote) }}
+{{- $anchor := "        horizon:\n          local_settings:\n" }}
+{{- if not (contains $anchor $cr) }}{{ fail "keystone.backchannelLogout: anchor not found in files/openstack-cr.yaml" }}{{ end }}
+{{- $cr = $cr | replace $anchor (printf "%s          local_settings:\n" $block) }}
+{{- end }}
 # W5 — openstack-instantiate: apply the Openstack CR with the FINAL federation
 # componentValues. GET-before-create -> applied ONCE, NEVER re-patched (this is
 # what dodges the fernet churn + umbrella Horizon-prune deadlock). The CR carries
