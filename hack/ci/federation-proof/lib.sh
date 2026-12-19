@@ -17,9 +17,10 @@ KS_URL_IN_CLUSTER="http://keystone-api.${NS}.svc.cluster.local:5000/v3"
 # log holds exactly the calls the controllers made
 KS_LOCAL="http://127.0.0.1:5010/v3"
 # oasgen-provider: the newest stable release, pinned by version AND chart digest (anonymous manifest HEAD at that tag;
-# 1.16.0 is where project scoping of the dependent lookups is correct). A different OASGEN_VERSION needs its two digests.
-OASGEN_VERSION="${OASGEN_VERSION:-1.16.0}"
+# project scoping of the dependent lookups is correct from 1.16.0; 1.17.0 carries the declined-create fix). A different OASGEN_VERSION needs its two digests.
+OASGEN_VERSION="${OASGEN_VERSION:-1.17.0}"
 case "$OASGEN_VERSION" in
+  1.17.0) _crds=sha256:cf0768220664a64e3726c3c352ace746b7c9f33eeeb33d9fdd9fcd148ef420a4; _chart=sha256:d79835f9611a0277c05531c57d649aef79bf79984dcf4ecf490ae5d0ea8a46d6;;
   1.16.0) _crds=sha256:52876b3c481441ae79f6244264007cbee5e6939e82e3124b56160a2a5ae4b37f; _chart=sha256:1bffcc8794b510eb8bababa65965c19ffe27805419ade0f79f8521c01560aefd;;
   1.11.0) _crds=sha256:3874d2161d74485950bb424d43f04d597dbef425139a8ac420c21bb2cc7cc98a; _chart=sha256:d8617ff9e78625af0c4ea9add423e30c0297f9f787b261c4f7c9a022db54a5e2;;
   *) _crds=; _chart=;;
