@@ -24,7 +24,8 @@ ks_init "$P1"; ks_start; keystone_endpoints; admin_secret "$P1"
 TOK=$(ks_token "$P1")
 get() { curl -fsS --max-time 20 -H "X-Auth-Token: $TOK" "$KS_LOCAL/$1"; }
 
-proxy_arm before 1; log "armed: the first POST /v3/domains answers 503 and never reaches Keystone"
+ARM=${G2_ARM:-before}   # before: the 503 never reaches Keystone; after: Keystone commits the create, the answer (502) is lost
+proxy_arm "$ARM" 1; log "armed ($ARM): the first POST /v3/domains $([ "$ARM" = before ] && echo 'answers 503 and never reaches Keystone' || echo 'is forwarded and committed, then answered 502')"
 render "$CHART_DIR" 01-rbac-crd-reader.yaml | kubectl apply -f -
 render "$CHART_DIR" 10-job-preflight-image-freshness.yaml | apply_job_no_wait
 JOB=$(kubectl -n $NS get job -o name | grep csso-preflight)
@@ -45,6 +46,25 @@ sleep 20
 echo "G2-STUCK annotations=$(kubectl -n $NS get $R -o json | jq -c '.metadata.annotations//{}') ready=$(cond) faults=$(proxy_stats)"
 echo "G2-STUCK project: $(kubectl -n $NS get identityprojects.identity.openstack.krateo.io/federation-project -o json | jq -c '{annotations:(.metadata.annotations//{}),ready:((.status.conditions//[])|map(select(.type=="Ready"))|.[0]|{status,reason})}')"
 
+wedge_reads() { # <label>: Ready reason, annotations and events, with the time and the seconds since the delete
+  echo "G2-READ $1 at=$(date -u +%H:%M:%S) since-delete=$(( $(date +%s) - ${D0:-$(date +%s)} ))s ready=$(cond)"
+  wedge_dump "$R"
+}
+wedge_reads "before-delete (stuck, not yet deleted)"
+RDCPOD=$(kubectl -n $NS get pods -o name | grep domain-controller | head -1)
+RESYNC=$(kubectl -n $NS logs "$RDCPOD" 2>/dev/null | grep -a -i 'resyncInterval' | head -1)
+echo "G2-RESYNC startup log line: $RESYNC"
+RS=$(echo "$RESYNC" | grep -a -o -i 'resyncInterval[^0-9]*[0-9.]*[a-z]*' | head -1 | grep -o '[0-9.]*[a-z]*$')
+echo "G2-RESYNC parsed interval: [$RS] (empty = not found in the log; falls back to the documented default 180s)"
+RSEC=$(python3 - "$RS" <<'PY'
+import re,sys
+v=sys.argv[1] or "180s"
+m=re.fullmatch(r"([0-9.]+)(ms|s|m|h)?",v); n=float(m.group(1)); u=m.group(2) or "s"
+print(int(n*{"ms":0.001,"s":1,"m":60,"h":3600}[u]))
+PY
+)
+WATCH=$(( RSEC * 3 + 60 )); echo "G2-WATCH-PLAN resync=${RSEC}s watch=${WATCH}s (3 intervals + 60s)"
+
 # keep the manifests: spec, labels and non-controller annotations only
 mkdir -p "$KS_DIR/man"
 for r in $RES; do
@@ -57,17 +77,23 @@ case $MODE in domain) DEL="$R";; set) DEL="";; esac
 T_DEL=$(python3 -c 'import time;print(time.time())'); ATTR_SINCE=$T_DEL; D0=$(date +%s)
 echo "G2-DELETE mode=$MODE finalizers-before=$(kubectl -n $NS get $R -o json | jq -c '.metadata.finalizers//[]')"
 kubectl -n $NS delete $DEL --wait=false
-gone=0
-for i in $(seq 1 60); do
-  if ! kubectl -n $NS get $R >/dev/null 2>&1; then gone=1; break; fi; sleep 5
+gone=0; last=''; READ1=0
+echo "G2-T delete-issued=$(date -u +%H:%M:%S)"
+for i in $(seq 1 $(( WATCH / 10 + 1 ))); do
+  if ! kubectl -n $NS get $R >/dev/null 2>&1; then gone=1; break; fi
+  nd=$(grep -a -c '^REQ DELETE /v3/domains' "$KS_DIR/proxy.log" || true)
+  c="finalizer-held ready=$(cond) DELETEs-sent=$nd domains-at-keystone=$(get "domains?name=$DOMAIN" | jq '.domains|length')"
+  [ "$c" != "$last" ] && { echo "G2-WATCH $(date -u +%H:%M:%S) t+$(( $(date +%s) - D0 ))s $c"; last=$c; }
+  [ $READ1 = 0 ] && [ $(( $(date +%s) - D0 )) -ge 30 ] && { READ1=1; wedge_reads "30s-after-delete"; }
+  sleep 10
 done
 D1=$(date +%s)
 if [ $gone = 1 ]; then echo "G2-DELETE-RESULT completed in $((D1-D0))s"; else
   echo "G2-DELETE-RESULT NOT-COMPLETED after $((D1-D0))s; object: $(kubectl -n $NS get $R -o json | jq -c '{deletionTimestamp:.metadata.deletionTimestamp,finalizers:.metadata.finalizers,annotations:.metadata.annotations}')"
 fi
 sleep 5
-[ $gone = 1 ] || wedge_dump "$R"
-echo "G2-DELETE-LEFT: domain CR present=$([ $gone = 1 ] && echo no || echo yes); domains at Keystone by name: $(get "domains?name=$DOMAIN" | jq '.domains|length')"
+[ $gone = 1 ] && echo "G2-T finalizer-removed=$(date -u +%H:%M:%S) after $((D1-D0))s" || { echo "G2-T still-held-at-end=$(date -u +%H:%M:%S) after $((D1-D0))s"; wedge_reads "end-of-watch"; }
+echo "G2-DELETE-LEFT: arm=$ARM; domain CR present=$([ $gone = 1 ] && echo no || echo yes); domains at Keystone by name: $(get "domains?name=$DOMAIN" | jq '.domains|length')"
 echo "--- Keystone requests the controllers sent since the delete started (attributed)"
 wait "$ATTR_PID" || true; cat "$KS_DIR/attr.log"
 print_attributed

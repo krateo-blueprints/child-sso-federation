@@ -23,6 +23,10 @@ on:
         description: "RECOVERY_STEPS for only_variant=recovery: path of a script in the repository (default hack/ci/federation-proof/recovery-steps.sh, empty on purpose)"
         required: false
         default: ""
+      fault_arm:
+        description: "recreate only: before (the first create answers 503 and never reaches Keystone, default) or after (Keystone commits the create, the answer is lost as 502)"
+        required: false
+        default: ""
       kog_ref:
         description: >-
           Full 40-character commit SHA of krateo-blueprints/openstack-keystone-operator-kog. When set, the proof
@@ -218,6 +222,7 @@ jobs:
     env:
       KOG_REF: ${{ inputs.kog_ref }}
       RECREATE_MODE: ${{ inputs.only_variant == 'recreate-set' && 'set' || 'domain' }}
+      G2_ARM: ${{ inputs.fault_arm || 'before' }}
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
