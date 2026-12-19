@@ -9,16 +9,7 @@ set:
   openstack.project: acme
   mfa.username: u
   mfa.adminGroup: g
-  openstack.platformNeutron.cloudsSecret: platform-admin-clouds
 tests:
-  - it: enabled without a clouds Secret is refused, not rendered against a Secret nobody writes
-    template: templates/74-job-platform-neutron-kog.yaml
-    set:
-      openstack.platformNeutron.enabled: true
-      openstack.platformNeutron.cloudsSecret: ""
-    asserts:
-      - failedTemplate:
-          errorPattern: 'openstack\.platformNeutron\.cloudsSecret is required'
   - it: flag off renders nothing of the platform instance
     template: templates/74-job-platform-neutron-kog.yaml
     asserts:
@@ -45,7 +36,7 @@ tests:
           path: spec.chart
           value:
             url: oci://ghcr.io/krateo-blueprints/charts/openstack-neutron-operator-kog
-            version: "0.2.1"
+            version: "0.3.0"
   - it: both flags on still register ONE neutron CompositionDefinition (the instances share it)
     template: templates/00-compositiondefinitions.yaml
     set:
@@ -72,10 +63,19 @@ tests:
     asserts:
       - matchRegex:
           path: data["neutron-kog.yaml"]
-          pattern: 'apiVersion: composition\.krateo\.io/v0-2-1\nkind: OpenstackNeutronOperatorKog\nmetadata:\n  name: platform-neutron-kog\n  namespace: krateo-system\n'
+          pattern: 'apiVersion: composition\.krateo\.io/v0-3-0\nkind: OpenstackNeutronOperatorKog\nmetadata:\n  name: platform-neutron-kog\n  namespace: krateo-system\n'
       - matchRegex:
           path: data["neutron-kog.yaml"]
-          pattern: 'cloudsSecret: platform-admin-clouds\n    osCloud: openstack\n'
+          pattern: 'authBridge:\n    enabled: true\n    openrcSecret: keystone-keystone-admin\n'
+      - notMatchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'cloudsSecret|osCloud'
+      - matchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'restdefinitions:\n    network_tags:\n      enabled: false\n    subnet_tags:\n      enabled: false\n    router_tags:\n      enabled: false'
+      - notMatchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'credentialRetrySeconds'
       - notMatchRegex:
           path: data["neutron-kog.yaml"]
           pattern: 'resourceGroup'
@@ -106,7 +106,7 @@ tests:
     asserts:
       - matchRegex:
           path: spec.template.spec.initContainers[0].command[2]
-          pattern: 'get secret platform-admin-clouds'
+          pattern: 'get secret keystone-keystone-admin'
   - it: flag on lets the platform service account read CRDs
     template: templates/01-rbac-crd-reader.yaml
     documentIndex: 1

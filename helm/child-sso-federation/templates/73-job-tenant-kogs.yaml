@@ -71,8 +71,11 @@ spec:
     cloudsSecret: %s
     osCloud: %s
     upstreamEndpoint: %s
+  tagUniquenessPolicy:
+    enabled: true
+    namespace: %s
   restdefinitions:
-%s` .Values.compositionApiVersions.neutronKog $t.kogs.neutron.name $ns $t.cloudsSecret $t.cloudName ($t.kogs.neutron.upstreamEndpoint | quote) (include "child-sso.tsu.neutronRds" .) }}
+%s` .Values.compositionApiVersions.neutronKog $t.kogs.neutron.name $ns $t.cloudsSecret $t.cloudName ($t.kogs.neutron.upstreamEndpoint | quote) ($t.tagNamespace | default $ns | quote) (include "child-sso.tsu.neutronRds" .) }}
 {{- $cinderKogCR := printf `apiVersion: %s
 kind: OpenstackCinderProviderKog
 metadata:

@@ -2,17 +2,13 @@
 {{- $ns := include "child-sso.namespace" . }}
 {{- $sa := "csso-platform-neutron-kog" }}
 {{- $p := .Values.openstack.platformNeutron }}
-{{- if not $p.cloudsSecret }}
-{{- fail "openstack.platformNeutron.cloudsSecret is required when openstack.platformNeutron.enabled: name an existing Secret with the admin clouds.yaml (key clouds.yaml). This chart no longer writes keystone-clouds (the keystone KOG reads the admin Secret directly) and the neutron KOG can only read a clouds.yaml, so nothing would create the default" }}
-{{- end }}
 {{- $netNs := $p.networksNamespace | default $ns }}
 {{- if and .Values.openstack.tenantServiceUser.enabled (eq $p.name .Values.openstack.tenantServiceUser.kogs.neutron.name) }}
 {{- fail "openstack.platformNeutron.name must differ from openstack.tenantServiceUser.kogs.neutron.name: two Compositions of one CompositionDefinition cannot share a name (the name is the Helm release name)" }}
 {{- end }}
 # Platform instance of neutron-kog (openstack.platformNeutron.enabled): a second Composition of the SAME
 # CompositionDefinition (openstack-neutron-operator-kog, 00) as the tenant instance (73). It keeps the DEFAULT
-# restdefinition groups (network.openstack.krateo.io) and authenticates with the ADMIN clouds Secret the keystone KOG
-# already uses, so the platform can publish external networks. Tenants only read them (see the Role below).
+# restdefinition groups (network.openstack.krateo.io) and authenticates with the platform's admin credential (keystone.adminSecret, through authBridge.openrcSecret), so the platform can publish external networks. Tenants only read them (see the Role below).
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -100,10 +96,16 @@ metadata:
 spec:
   authBridge:
     enabled: true
-    cloudsSecret: %s
-    osCloud: %s
+    openrcSecret: %s
     upstreamEndpoint: %s
-` .Values.compositionApiVersions.neutronKog $p.name $ns $p.cloudsSecret $p.cloudName ($p.upstreamEndpoint | quote) }}
+  restdefinitions:
+    network_tags:
+      enabled: false
+    subnet_tags:
+      enabled: false
+    router_tags:
+      enabled: false
+` .Values.compositionApiVersions.neutronKog $p.name $ns .Values.keystone.adminSecret ($p.upstreamEndpoint | quote) }}
 {{- $script := printf `set -eu
 NS="%[1]s"
 echo "[platform-neutron-kog] clearing the Crossplane external-create-pending guard on the neutron KOG CD"
@@ -145,7 +147,7 @@ spec:
       serviceAccountName: {{ $sa }}
       restartPolicy: Never
       initContainers:
-        {{- include "child-sso.waitloop" (dict "cmd" (printf "{ kubectl -n %s get secret %s; }" $ns $p.cloudsSecret) "msg" "the admin clouds Secret exists" "root" .) | nindent 8 }}
+        {{- include "child-sso.waitloop" (dict "cmd" (printf "{ kubectl -n %s get secret %s; }" $ns .Values.keystone.adminSecret) "msg" "the admin credential Secret exists" "root" .) | nindent 8 }}
       containers:
         - name: main
           image: {{ .Values.images.tools | quote }}
