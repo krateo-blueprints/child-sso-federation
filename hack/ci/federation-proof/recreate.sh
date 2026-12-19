@@ -59,8 +59,9 @@ echo "G2-RESYNC parsed interval: [$RS] (empty = not found in the log; falls back
 RSEC=$(python3 - "$RS" <<'PY'
 import re,sys
 v=sys.argv[1] or "180s"
-m=re.fullmatch(r"([0-9.]+)(ms|s|m|h)?",v); n=float(m.group(1)); u=m.group(2) or "s"
-print(int(n*{"ms":0.001,"s":1,"m":60,"h":3600}[u]))
+m=re.fullmatch(r"([0-9.]+)(ms|s|m|h)?",v); n=float(m.group(1)); u=m.group(2)
+# the startup log prints a Go time.Duration as an integer count of nanoseconds
+print(int(n/1e9) if u is None else int(n*{"ms":0.001,"s":1,"m":60,"h":3600}[u]))
 PY
 )
 WATCH=$(( RSEC * 3 + 60 )); echo "G2-WATCH-PLAN resync=${RSEC}s watch=${WATCH}s (3 intervals + 60s)"
