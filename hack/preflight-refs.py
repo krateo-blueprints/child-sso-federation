@@ -200,7 +200,9 @@ def scan(root):
                     images.add((sp[0], sp[1], sp[2], rel, i + 1))
                 for m in IMG.finditer(line):
                     host, path, tag = m.group(1), m.group(2), m.group(3)
-                    if SKIP.search(m.group(0)) or host.endswith((".krateo.dev", ".svc")):
+                    if SKIP.search(m.group(0)) or host.endswith((".krateo.dev", ".svc")) or host == "kind.local":
+                        # kind.local is the host of an image built and loaded into the kind
+                        # cluster by the same job; it exists in no registry by construction.
                         continue
                     # A web link, not an image. `https://wiki.xen.org/wiki/Bus:Device.Function`
                     # in an OpenAPI description matches host/path:tag exactly, and these repos
