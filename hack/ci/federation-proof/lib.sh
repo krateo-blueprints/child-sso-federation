@@ -16,7 +16,11 @@ KS_URL_IN_CLUSTER="http://keystone-api.${NS}.svc.cluster.local:5000/v3"
 # the runner talks to Keystone directly; only the cluster goes through the fault proxy on :5000, so the proxy's
 # log holds exactly the calls the controllers made
 KS_LOCAL="http://127.0.0.1:5010/v3"
-OASGEN_VERSION="${OASGEN_VERSION:-1.11.0}"
+# oasgen-provider: the newest stable release, pinned by version AND chart digest (anonymous manifest HEAD at that tag;
+# 1.16.0 is where project scoping of the dependent lookups is correct). A different OASGEN_VERSION needs its two digests.
+OASGEN_VERSION="${OASGEN_VERSION:-1.16.0}"
+OASGEN_CRDS_DIGEST="${OASGEN_CRDS_DIGEST:-sha256:52876b3c481441ae79f6244264007cbee5e6939e82e3124b56160a2a5ae4b37f}"
+OASGEN_DIGEST="${OASGEN_DIGEST:-sha256:1bffcc8794b510eb8bababa65965c19ffe27805419ade0f79f8521c01560aefd}"
 KIND_VERSION=v0.32.0
 # Docker Hub answers 429 on shared runner IPs: every Docker Hub image is written with the public mirror host and
 # the digest Docker Hub serves for the tag (checked equal at the mirror), see .github/scripts/check-hub-images.py
@@ -46,7 +50,7 @@ cluster_up() {
   sudo chmod +x /usr/local/bin/kind
   kind create cluster --name proof --image "$KIND_NODE" --wait 120s
   kubectl create namespace "$NS"
-  helm install oasgen-provider-crds oci://ghcr.io/krateo-platformops/charts/oasgen-provider-crds --version "$OASGEN_VERSION" -n "$NS" --wait
+  helm install oasgen-provider-crds "oci://ghcr.io/krateo-platformops/charts/oasgen-provider-crds:$OASGEN_VERSION@$OASGEN_CRDS_DIGEST" -n "$NS" --wait
   local rdc_set=()
   if [ -n "${RDC_IMAGE_REF:-}" ]; then
     # The rest-dynamic-controller under test is built from source and loaded into the cluster, no registry push. Its image is
@@ -56,7 +60,7 @@ cluster_up() {
     kind load docker-image "$RDC_IMAGE_REF" --name proof
     rdc_set=(--set "rdc.image.registry=${RDC_IMAGE_REF%%/*}" --set "rdc.image.repository=$(r=${RDC_IMAGE_REF#*/}; echo "${r%:*}")" --set "rdc.image.tag=${RDC_IMAGE_REF##*:}" --set rdc.image.pullPolicy=IfNotPresent)
   fi
-  helm install oasgen-provider oci://ghcr.io/krateo-platformops/charts/oasgen-provider --version "$OASGEN_VERSION" -n "$NS" --wait --timeout 5m "${rdc_set[@]}"
+  helm install oasgen-provider "oci://ghcr.io/krateo-platformops/charts/oasgen-provider:$OASGEN_VERSION@$OASGEN_DIGEST" -n "$NS" --wait --timeout 5m "${rdc_set[@]}"
   # The Composition kinds job 10 applies. core-provider is not part of this proof: it is replaced by
   # permissive CRDs, and the keystone KOG is helm-installed below with the values its CR carries.
   for spec in "keycloaks Keycloak" "keycloakconfigkogs KeycloakConfigKog" "openstackkeystoneoperatorkogs OpenstackKeystoneOperatorKog"; do
