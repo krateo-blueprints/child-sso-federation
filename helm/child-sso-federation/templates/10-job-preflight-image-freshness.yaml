@@ -170,6 +170,15 @@ spec:
 {{- /* The Keystone federation objects, declared as the keystone KOG's resources. Applied once the
        KOG has generated their CRDs; from then on the KOG's controllers reconcile them against
        Keystone, so they are created when Keystone appears and again if Keystone is recreated. */ -}}
+{{- /* Back-channel logout: the logout token's `sub` is matched against Keystone's federated unique_id, so the mapping sets
+       the user id from the OIDC `sub` (mod_auth_openidc exposes it as OIDC-sub, next to the OIDC-preferred_username and
+       OIDC-email this mapping already reads). Off: the mapping is unchanged. */ -}}
+{{- $mapUserId := "" }}
+{{- $mapRemoteSub := "" }}
+{{- if .Values.keystone.backchannelLogout.enabled }}
+{{- $mapUserId = "              id: \"{2}\"\n" }}
+{{- $mapRemoteSub = "          - type: OIDC-sub\n" }}
+{{- end }}
 {{- $identityCR := printf `apiVersion: v1
 kind: Secret
 metadata:
@@ -282,7 +291,7 @@ spec:
     rules:
       - local:
           - user:
-              name: "{0}"
+%[7]s              name: "{0}"
               email: "{1}"
               domain:
                 name: "%[3]s"
@@ -293,7 +302,7 @@ spec:
         remote:
           - type: OIDC-preferred_username
           - type: OIDC-email
----
+%[8]s---
 apiVersion: %[2]s
 kind: IdentityFederationProtocol
 metadata:
@@ -305,7 +314,7 @@ spec:
   id: openid
   protocol:
     mapping_id: keycloak_mapping
-` $ns .Values.compositionApiVersions.keystoneIdentity $domain $project $issuer .Values.compositionApiVersions.keystoneIdentityConfiguration }}
+` $ns .Values.compositionApiVersions.keystoneIdentity $domain $project $issuer .Values.compositionApiVersions.keystoneIdentityConfiguration $mapUserId $mapRemoteSub }}
 {{- $script := printf `set -eu
 NS="%[1]s"
 CORE_DEPLOY="%[2]s"

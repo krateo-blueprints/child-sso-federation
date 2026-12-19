@@ -5,6 +5,12 @@
 {{- $portal := include "child-sso.host.portal" . }}
 {{- $keystone := include "child-sso.host.keystone" . }}
 {{- $ksSecret := include "child-sso.keystoneClientSecret" . }}
+{{- /* OIDC Back-Channel Logout to the Horizon receiver (off by default; the render is unchanged when off).
+       Keycloak calls the in-cluster URL; frontchannelLogout must be false or Keycloak never uses it. */ -}}
+{{- $bcl := "" }}
+{{- if .Values.keystone.backchannelLogout.enabled }}
+{{- $bcl = printf "  frontchannelLogout: false\n  attributes:\n    backchannel.logout.url: \"http://horizon-int.%s.svc:80/auth/backchannel-logout/\"\n    backchannel.logout.session.required: \"true\"\n" $ns }}
+{{- end }}
 # W4 — realm-apply: Configuration CRs + KeycloakRealm + mapper-less KeycloakClients
 # (krateo-authn, keystone). Then read the krateo-authn client secret back into the
 # krateo-authn-client Secret (idempotent, GET-before-create).
@@ -137,7 +143,7 @@ spec:
     - "https://%[4]s/redirect_uri"
   webOrigins:
     - "https://%[4]s"
-` $ns $realm $portal $keystone $ksSecret }}
+%[6]s` $ns $realm $portal $keystone $ksSecret $bcl }}
 {{- $script := printf `set -eu
 KC="%s"
 NS="%s"

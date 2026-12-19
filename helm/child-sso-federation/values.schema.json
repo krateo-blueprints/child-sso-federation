@@ -144,6 +144,15 @@
     },
     "keystone": {
       "type": "object",
+      "properties": {
+        "backchannelLogout": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        }
+      },
       "additionalProperties": true
     },
     "charts": {
