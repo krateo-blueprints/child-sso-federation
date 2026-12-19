@@ -1,0 +1,57 @@
+# The ApplyConfiguration form, tried first. ac-typed writes only typed fields; ac-untyped writes below the
+# untyped componentValues.horizon. They take no parameter ConfigMap: in this cluster a policy that was deleted and created again on the same paramKind did not find its parameter (see the probe mode).
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata: {name: ac-typed}
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: Never
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [mapol.example.test], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [widgets]}
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: |-
+          Object{
+            spec: Object.spec{
+              scheduling: Object.spec.scheduling{
+                controlPlaneNodeLabel: Object.spec.scheduling.controlPlaneNodeLabel{key: "kubernetes.io/os", value: "linux"}
+              }
+            }
+          }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata: {name: ac-typed}
+spec:
+  policyName: ac-typed
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata: {name: ac-untyped}
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: Never
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [mapol.example.test], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [widgets]}
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: |-
+          Object{
+            spec: Object.spec{
+              componentValues: Object.spec.componentValues{
+                horizon: Object.spec.componentValues.horizon{
+                  network: {"dashboard": {"service": {"type": "ClusterIP"}}, "node_port": {"enabled": false}}
+                }
+              }
+            }
+          }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata: {name: ac-untyped}
+spec:
+  policyName: ac-untyped
