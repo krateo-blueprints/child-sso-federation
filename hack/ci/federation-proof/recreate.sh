@@ -83,7 +83,7 @@ echo "G2-T delete-issued=$(date -u +%H:%M:%S)"
 for i in $(seq 1 $(( WATCH / 10 + 1 ))); do
   if ! kubectl -n $NS get $R >/dev/null 2>&1; then gone=1; break; fi
   nd=$(grep -a -c '^REQ DELETE /v3/domains' "$KS_DIR/proxy.log" || true)
-  c="finalizer-held ready=$(cond) DELETEs-sent=$nd domains-at-keystone=$(get "domains?name=$DOMAIN" | jq '.domains|length')"
+  c="finalizer-held ready=$(cond) DELETEs-sent=$nd domains-at-keystone=$(get "domains?name=$DOMAIN" 2>/dev/null | jq '.domains|length' 2>/dev/null || echo unreadable)"
   [ "$c" != "$last" ] && { echo "G2-WATCH $(date -u +%H:%M:%S) t+$(( $(date +%s) - D0 ))s $c"; last=$c; }
   [ $READ1 = 0 ] && [ $(( $(date +%s) - D0 )) -ge 30 ] && { READ1=1; wedge_reads "30s-after-delete"; }
   sleep 10
