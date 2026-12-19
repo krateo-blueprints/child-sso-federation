@@ -62,7 +62,37 @@ if [ "$V" = after ]; then
 fi
 
 log "waiting up to 10 minutes for the resources to recover"
-if wait_ready 600; then pass "f1[$V]: all five resources Ready"; else fail "f1[$V]: resources did not become Ready"; fi
+if wait_ready 600; then pass "f1[$V]: all five resources Ready"; else fail "f1[$V]: resources did not become Ready"
+  if [ "$V" = after ]; then
+    # (a) the stuck identity provider: the four create markers, verbatim, and the evaluation of main's predicate lastCreatePassDeclined
+    j=$(kubectl -n $NS get $IDP -o json)
+    A=$(echo "$j" | jq -c '.metadata.annotations//{}')
+    for k in pending not-requested succeeded failed; do echo "IDP-MARKER external-create-$k=[$(echo "$A" | jq -r --arg k "krateo.io/external-create-$k" '.[$k] // "absent"')]"; done
+    echo "IDP-READY $(echo "$j" | jq -c '(.status.conditions//[])|map(select(.type=="Ready"))|.[0]|{status,reason,message}')"
+    echo "$A" | python3 -c '
+import sys,json,datetime as d
+a=json.load(sys.stdin)
+def t(k):
+    v=a.get("krateo.io/external-create-"+k)
+    return d.datetime.strptime(v.split(".")[0].rstrip("Z"),"%Y-%m-%dT%H:%M:%S") if v else None
+p,n,s,f=t("pending"),t("not-requested"),t("succeeded"),t("failed")
+c1=n is not None
+c2=n is not None and (p is None or not n<p)
+c3=n is not None and all(x is None or n>x for x in (s,f))
+print("IDP-PREDICATE lastCreatePassDeclined: not-requested-set=%s not-earlier-than-pending(tie ok)=%s strictly-later-than-succeeded-and-failed(absent ok)=%s => %s"%(c1,c2,c3,c1 and c2 and c3))'
+    # (b) remove ONLY external-create-not-requested and measure
+    B0=$(date +%s); echo "IDP-RECOVERY removing only krateo.io/external-create-not-requested at $(date -u +%H:%M:%S)"
+    kubectl -n $NS annotate $IDP krateo.io/external-create-not-requested-
+    bd=0; for i in $(seq 1 120); do
+      st=$(kubectl -n $NS get $IDP -o json | jq -r '(.status.conditions//[])|map(select(.type=="Ready"))|.[0].status // "-"')
+      [ "$st" = True ] && { bd=1; break; }; sleep 5; done
+    echo "IDP-RECOVERY identity provider Ready=$bd after $(( $(date +%s)-B0 ))s; annotations now: $(kubectl -n $NS get $IDP -o json | jq -c '.metadata.annotations//{}|with_entries(select(.key|startswith("krateo.io/external")))')"
+    pr=0; for i in $(seq 1 120); do
+      kubectl -n $NS get identityfederationprotocols.identity.openstack.krateo.io/keycloak-openid -o json 2>/dev/null | jq -e '(.status.conditions//[])|any(.type=="Ready" and .status=="True")' >/dev/null && { pr=1; break; }; sleep 5; done
+    echo "IDP-RECOVERY protocol Ready=$pr after $(( $(date +%s)-B0 ))s total"
+    cr_states | sed 's/^/idp-recovery-state: /'
+  fi
+fi
 cr_states | sed "s/^/f-state[$V]: /"
 STATS=$(proxy_stats); log "faults injected: $STATS"
 case $V in
