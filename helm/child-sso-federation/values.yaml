@@ -89,6 +89,10 @@ openstack:
         name: tenant-cinder-kog
         resourceGroup: tenant.blockstorage.openstack.krateo.io
         upstreamEndpoint: ""
+    # The one namespace the tenant's neutron tag CRs are admitted in (neutron-kog's tagUniquenessPolicy.namespace). That policy
+    # makes a tag set's name equal its resource id, unique per namespace; admitting a single namespace also stops one resource
+    # being tagged from two. Empty -> `namespace`, where the tenant Configurations live. Tag CRs created elsewhere are refused.
+    tagNamespace: ""
     # Name of the Configurations the tenant blueprints reference (all four network kinds share one name).
     configurationNames:
       neutron: neutron-config

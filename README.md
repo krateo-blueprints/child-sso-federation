@@ -206,9 +206,10 @@ CompositionDefinition `openstack-neutron-operator-kog` (it is rendered when eith
 | | platform (`74-job-platform-neutron-kog.yaml`) | tenant (`73-job-tenant-kogs.yaml`) |
 | --- | --- | --- |
 | Composition / Helm release | `openstack.platformNeutron.name` (`platform-neutron-kog`) | `openstack.tenantServiceUser.kogs.neutron.name` (`tenant-neutron-kog`) |
-| restdefinition groups | the defaults (`network.openstack.krateo.io`), no override | every one moved to `tenant.network.openstack.krateo.io` |
-| credential | `authBridge.openrcSecret: keystone-keystone-admin` (`keystone.adminSecret`): the **admin** credential the OpenStack blueprint already provides, mounted by the bridge and re-read while it runs, so no new credential and no clouds file exists. The three tag kinds (`network_tags`, `subnet_tags`, `router_tags`) are disabled; `credentialRetrySeconds` stays at the KOG default | `tenant-openstack-clouds`: the project-scoped `member` service user |
+| restdefinition groups | the defaults (`network.openstack.krateo.io`), no override; the three tag kinds (`network_tags`, `subnet_tags`, `router_tags`) are **off** (the platform tags nothing) | every one, the three tag kinds included, moved to `tenant.network.openstack.krateo.io` and enabled |
+| credential | `authBridge.openrcSecret: keystone-keystone-admin` (`keystone.adminSecret`): the **admin** credential the OpenStack blueprint already provides, mounted by the bridge and re-read while it runs, so no new credential and no clouds file exists. |
 | who writes through it | the platform (the umbrella's `NeutronNetwork` CRs for its external networks) | tenant blueprints |
+| tag CR namespace | not applicable (no tag kinds) | `tagUniquenessPolicy.namespace` (neutron-kog 0.3.0's key) = `openstack.tenantServiceUser.tagNamespace`, default the chart namespace: a tag CR is admitted only there, so one resource cannot be tagged from two namespaces. Its policy also requires `metadata.name == spec.<resource>_id` (Kubernetes >= 1.30). |
 
 To turn both on: `openstack.tenantServiceUser.enabled=true` and `openstack.platformNeutron.enabled=true` (the names,
 Secrets and groups are the defaults). The chart refuses two equal names, and a platform name over 20 characters (the

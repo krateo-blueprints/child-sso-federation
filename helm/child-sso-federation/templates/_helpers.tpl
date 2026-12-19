@@ -175,8 +175,8 @@ Renders a container spec entry (image + shell that polls until `cmd` succeeds).
 {{- range $rd := list "network" "subnet" "router" "router_interface" "port" "security_group" "security_group_rule" "floatingip" -}}
 {{ printf "    %s:\n      enabled: true\n      resourceGroup: %s\n" $rd $g }}
 {{- end -}}
-{{- /* 0.3.0 added three tag kinds, enabled by default. The tenant instance used none of them on 0.2.1 and uses none now: off, and in the tenant group like every other kind, so no restdefinition of this instance is in the default group. */ -}}
+{{- /* 0.3.0 added three tag kinds (enabled by default). Tenants use them: on, and in the tenant group like every other kind. */ -}}
 {{- range $rd := list "network_tags" "subnet_tags" "router_tags" -}}
-{{ printf "    %s:\n      enabled: false\n      resourceGroup: %s\n" $rd $g }}
+{{ printf "    %s:\n      enabled: true\n      resourceGroup: %s\n" $rd $g }}
 {{- end -}}
 {{- end -}}

@@ -116,6 +116,7 @@
                 "cinder": {"$ref": "#/definitions/tenantKog"}
               }
             },
+            "tagNamespace": {"type": "string", "description": "The one namespace tenant neutron tag CRs are admitted in (tagUniquenessPolicy.namespace). Empty: the chart namespace."},
             "configurationNames": {
               "type": "object",
               "additionalProperties": false,
