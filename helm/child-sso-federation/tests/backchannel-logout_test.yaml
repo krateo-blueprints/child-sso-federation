@@ -1,0 +1,125 @@
+suite: back-channel logout wiring
+templates:
+  - templates/50-job-realm-apply.yaml
+  - templates/70-job-keystone-federation.yaml
+  - templates/61-job-openstack-instantiate.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: off by default - the keystone client carries no back-channel settings
+    template: templates/50-job-realm-apply.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - notMatchRegex:
+          path: data["realm.yaml"]
+          pattern: "backchannel|frontchannelLogout|attributes:"
+      - matchRegex:
+          path: data["realm.yaml"]
+          pattern: 'webOrigins:\n    - "https://keystone\.tenant\.example\.com"$'
+  - it: off by default - the mapping is byte-identical to the one without the switch
+    template: templates/70-job-keystone-federation.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data["mapping.json"]
+          value: '{"mapping":{"rules":[{"local":[{"user":{"name":"{0}","email":"{1}","domain":{"name":"keycloak"}}},{"projects":[{"name":"p","roles":[{"name":"member"}]}]}],"remote":[{"type":"OIDC-preferred_username"},{"type":"OIDC-email"}]}]}}'
+  - it: explicitly false renders the same as the default
+    set:
+      keystone.backchannelLogout.enabled: false
+    template: templates/70-job-keystone-federation.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - notMatchRegex:
+          path: data["mapping.json"]
+          pattern: OIDC-sub
+  - it: on - the keystone client gets the receiver URL, session required and no front-channel logout
+    set:
+      keystone.backchannelLogout.enabled: true
+    template: templates/50-job-realm-apply.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["realm.yaml"]
+          pattern: 'clientId: keystone\n(.*\n)*  frontchannelLogout: false\n  attributes:\n    backchannel\.logout\.url: "http://horizon-int\.krateo-system\.svc:80/auth/backchannel-logout/"\n    backchannel\.logout\.session\.required: "true"$'
+  - it: on - the receiver URL follows the chart namespace
+    set:
+      keystone.backchannelLogout.enabled: true
+      namespace: other-ns
+    template: templates/50-job-realm-apply.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["realm.yaml"]
+          pattern: 'http://horizon-int\.other-ns\.svc:80/auth/backchannel-logout/'
+  - it: on - only the keystone client is changed, not krateo-authn
+    set:
+      keystone.backchannelLogout.enabled: true
+    template: templates/50-job-realm-apply.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["realm.yaml"]
+          pattern: 'clientId: krateo-authn\n(  [^\n]*\n)*---'
+      - notMatchRegex:
+          path: data["realm.yaml"]
+          pattern: 'clientId: krateo-authn\n(  [^\n]*\n)*  (attributes|frontchannelLogout)'
+  - it: on - the mapping sets the user id from OIDC-sub and keeps name and email
+    set:
+      keystone.backchannelLogout.enabled: true
+    template: templates/70-job-keystone-federation.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data["mapping.json"]
+          value: '{"mapping":{"rules":[{"local":[{"user":{"id":"{2}","name":"{0}","email":"{1}","domain":{"name":"keycloak"}}},{"projects":[{"name":"p","roles":[{"name":"member"}]}]}],"remote":[{"type":"OIDC-preferred_username"},{"type":"OIDC-email"},{"type":"OIDC-sub"}]}]}}'
+  - it: the schema refuses a non-boolean switch
+    set:
+      keystone.backchannelLogout.enabled: "yes"
+    template: templates/70-job-keystone-federation.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "backchannelLogout"
+  - it: the schema refuses an unknown key under the switch
+    set:
+      keystone.backchannelLogout.url: "http://x"
+    template: templates/70-job-keystone-federation.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "backchannelLogout"
+  - it: off by default - the Openstack object carries no receiver settings
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - notMatchRegex:
+          path: data["openstack.yaml"]
+          pattern: backchannel
+  - it: on - the Openstack object enables the receiver with issuer, audience, JWKS and forward URL
+    set:
+      keystone.backchannelLogout.enabled: true
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'backchannel_logout:\n( +)enabled: true\n +issuer: "https://keycloak\.tenant\.example\.com/realms/krateo"\n +audience: keystone\n +jwks_url: "https://keycloak\.tenant\.example\.com/realms/krateo/protocol/openid-connect/certs"\n +forward_url: "http://keystone-api\.krateo-system\.svc\.cluster\.local:5000/v3/auth/OS-FEDERATION/identity_providers/keycloak/protocols/openid/redirect_uri\?logout=backchannel"\n +identity_provider: keycloak\n'

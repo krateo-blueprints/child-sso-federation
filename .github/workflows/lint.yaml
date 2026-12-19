@@ -111,3 +111,33 @@ jobs:
             sed -i "s/CHART_VERSION/${OPENSTACK_CHART_VERSION}/" "$UMBRELLA/Chart.yaml"
           fi
           python3 hack/validate-openstack-cr.py helm/child-sso-federation "$RUNNER_TEMP/openstack.schema.json" "$OPENSTACK_API_VERSION" "$UMBRELLA" "$RUNNER_TEMP/horizon.schema.json"
+
+  # keystone.backchannelLogout.enabled sets conf.horizon.backchannel_logout on the Openstack object. It is checked
+  # against the horizon chart of the openstack version this chart pins (compositionApiVersions.openstack in
+  # values.yaml, so a pin bump revalidates by itself): its values schema, and a render of the chart with the values
+  # this chart sets.
+  horizon-backchannel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: render the receiver settings through the horizon chart
+        run: |
+          set -euo pipefail
+          pip install --quiet jsonschema pyyaml
+          # composition.krateo.io/v0-3-76 -> 0.3.76
+          OPENSTACK_BLUEPRINT_TAG="$(sed -n 's|^  openstack: "composition.krateo.io/v\([0-9]*\)-\([0-9]*\)-\([0-9]*\)"$|\1.\2.\3|p' helm/child-sso-federation/values.yaml)"
+          [[ "$OPENSTACK_BLUEPRINT_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::cannot read the pinned openstack version from values.yaml"; exit 1; }
+          echo "validating against the horizon chart of openstack ${OPENSTACK_BLUEPRINT_TAG}"
+          sed -i "s/CHART_VERSION/0.0.0/g" helm/child-sso-federation/Chart.yaml
+          mkdir -p "$RUNNER_TEMP/bp"
+          curl -fsSL "https://codeload.github.com/krateo-blueprints/krateo-openstack-blueprint/tar.gz/${OPENSTACK_BLUEPRINT_TAG}" | tar xz -C "$RUNNER_TEMP/bp"
+          root="$(ls -d "$RUNNER_TEMP"/bp/*)"
+          sed -i "s/CHART_VERSION/${OPENSTACK_BLUEPRINT_TAG}/" "$root/blueprints/horizon/chart/Chart.yaml" "$root/charts/helm-toolkit/Chart.yaml"
+          (cd "$root/blueprints/horizon/chart" && helm dependency build)
+          python3 hack/validate-horizon-backchannel.py helm/child-sso-federation "$root/blueprints/horizon/chart"

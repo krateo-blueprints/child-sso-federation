@@ -118,6 +118,26 @@ Keep the manual recovery at hand on any version.
   (krateo-blueprints/keycloak-provider-kog#6).
 - RBAC-gap fixes for two wait-loops (deployments/secrets read) — see repo issues.
 
+## Back-channel logout (off by default)
+
+`keystone.backchannelLogout.enabled: true` makes signing out of the platform end the user's Horizon and Keystone
+sessions, through OIDC Back-Channel Logout from Keycloak to Horizon's receiver
+(`POST /auth/backchannel-logout/`). The Horizon receiver is off by default in the openstack blueprint; this switch turns it on. It changes three objects, and nothing else:
+
+- the `keystone` Keycloak client: `frontchannelLogout: false` and the attributes `backchannel.logout.url`
+  (`http://horizon-int.<namespace>.svc:80/auth/backchannel-logout/`, from `namespace`) and
+  `backchannel.logout.session.required: "true"`;
+- the Openstack object: `componentValues.horizon.conf.horizon.backchannel_logout` enabled, with the issuer, audience `keystone`, the realm's JWKS URL, and the forward URL (Keystone's in-cluster address, the path of its `OIDCRedirectURI`, plus `?logout=backchannel`). Horizon's session engine must stay the database one, which is its default. The Openstack object is applied once at creation, so set the switch before the first install; for an existing install, set `conf.horizon.backchannel_logout` on its Openstack object yourself;
+- the Keystone federation mapping: the user id is set from `OIDC-sub` (`"id": "{2}"`), so the logout token's `sub`
+  equals the federated user's `unique_id`. Name and email are mapped as before.
+
+Migration: Keystone keys a federated user by (identity provider, protocol, `unique_id`) and derives its public
+user id from the domain and `unique_id`. Today `unique_id` is the user name; with the switch on it is the Keycloak
+`sub`. Each existing user therefore gets a new shadow user at their next login. The mapped `member` role on the
+project is granted again to the new user at that login. Role assignments made by hand, and anything owned by the
+old user (key pairs, application credentials, user-scoped resources), stay with the old shadow user and do not
+follow. Enable the switch on a deployment with no such state, or move it across first.
+
 ## Tenant OpenStack credentials
 
 Off by default (`openstack.tenantServiceUser.enabled: false`; a default render is unchanged). Every KOG auth bridge
