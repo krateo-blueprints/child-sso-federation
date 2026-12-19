@@ -187,7 +187,7 @@ CompositionDefinition `openstack-neutron-operator-kog` (it is rendered when eith
 | --- | --- | --- |
 | Composition / Helm release | `openstack.platformNeutron.name` (`platform-neutron-kog`) | `openstack.tenantServiceUser.kogs.neutron.name` (`tenant-neutron-kog`) |
 | restdefinition groups | the defaults (`network.openstack.krateo.io`), no override | every one moved to `tenant.network.openstack.krateo.io` |
-| clouds Secret | `keystone-clouds`, cloud `openstack`: the **admin** file the keystone KOG already uses (written by the federation Job, so no new credential exists) | `tenant-openstack-clouds`: the project-scoped `member` service user |
+| clouds Secret | `openstack.platformNeutron.cloudsSecret` (required, no default), cloud `openstack`: an **admin** clouds.yaml that you provide; this chart no longer writes one (the keystone KOG reads the admin Secret directly) and the render refuses an empty value | `tenant-openstack-clouds`: the project-scoped `member` service user |
 | who writes through it | the platform (the umbrella's `NeutronNetwork` CRs for its external networks) | tenant blueprints |
 
 To turn both on: `openstack.tenantServiceUser.enabled=true` and `openstack.platformNeutron.enabled=true` (the names,

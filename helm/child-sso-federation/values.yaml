@@ -68,7 +68,7 @@ openstack:
   project: ""
   # Tenant OpenStack credentials. OFF by default (a default render is unchanged). When enabled, tenant networks
   # and volumes authenticate as a per-child service user that holds ONLY `member` on `project`, not as the
-  # admin of keystone-clouds: the chart creates the user and a project-scoped clouds Secret (72) and installs
+  # admin credentials: the chart creates the user and a project-scoped clouds Secret (72) and installs
   # a tenant instance of neutron-kog and of cinder-kog on it (73), in API groups of their own so that they never
   # collide with a platform instance of the same KOG. See README "Tenant OpenStack credentials".
   tenantServiceUser:
@@ -106,9 +106,11 @@ openstack:
     enabled: false
     # Composition name = Helm release name; it must differ from openstack.tenantServiceUser.kogs.neutron.name.
     name: platform-neutron-kog
-    # The admin clouds file the neutron KOG's auth bridge mounts, and the cloud in it. Nothing in this chart writes it any
-    # more (the keystone KOG reads the admin Secret directly), so it must exist before this is enabled.
-    cloudsSecret: keystone-clouds
+    # The Secret (key clouds.yaml) holding the ADMIN clouds file the neutron KOG's auth bridge mounts, and the cloud in
+    # it. REQUIRED when enabled, and no default: nothing in this chart writes it (the keystone KOG reads the admin
+    # Secret `keystone.adminSecret` directly, and the neutron KOG can only read a clouds.yaml), so the render refuses
+    # an empty value instead of mounting a Secret nobody creates. The operator provides it.
+    cloudsSecret: ""
     cloudName: openstack
     # Empty -> the bridge discovers the endpoint from the admin catalog.
     upstreamEndpoint: ""

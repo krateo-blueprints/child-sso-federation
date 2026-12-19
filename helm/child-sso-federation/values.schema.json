@@ -133,7 +133,7 @@
           "properties": {
             "enabled": {"type": "boolean", "default": false, "description": "Install a platform neutron-kog (default groups, admin clouds Secret) and a read-only grant on neutronnetworks for tenants."},
             "name": {"type": "string", "minLength": 1, "maxLength": 20, "description": "Composition = Helm release name; <=20 so the auth-bridge Deployment name stays under 63 characters."},
-            "cloudsSecret": {"type": "string", "minLength": 1},
+            "cloudsSecret": {"type": "string", "description": "Name of an existing Secret holding the ADMIN clouds.yaml (key clouds.yaml). REQUIRED when enabled: this chart does not write it."},
             "cloudName": {"type": "string", "minLength": 1},
             "upstreamEndpoint": {"type": "string"},
             "networksNamespace": {"type": "string"},
