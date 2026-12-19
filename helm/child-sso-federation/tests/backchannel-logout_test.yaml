@@ -19,7 +19,7 @@ tests:
           pattern: "backchannel|frontchannelLogout|attributes:"
       - matchRegex:
           path: data["realm.yaml"]
-          pattern: 'webOrigins:\n    - "https://keystone\.tenant\.example\.com"\n$'
+          pattern: 'webOrigins:\n    - "https://keystone\.tenant\.example\.com"$'
   - it: off by default - the mapping is byte-identical to the one without the switch
     template: templates/70-job-keystone-federation.yaml
     documentSelector:
@@ -50,7 +50,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["realm.yaml"]
-          pattern: 'clientId: keystone\n(.*\n)*  frontchannelLogout: false\n  attributes:\n    backchannel\.logout\.url: "http://horizon-int\.krateo-system\.svc:80/auth/backchannel-logout/"\n    backchannel\.logout\.session\.required: "true"\n$'
+          pattern: 'clientId: keystone\n(.*\n)*  frontchannelLogout: false\n  attributes:\n    backchannel\.logout\.url: "http://horizon-int\.krateo-system\.svc:80/auth/backchannel-logout/"\n    backchannel\.logout\.session\.required: "true"$'
   - it: on - the receiver URL follows the chart namespace
     set:
       keystone.backchannelLogout.enabled: true
