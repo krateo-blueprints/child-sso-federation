@@ -19,8 +19,14 @@ KS_LOCAL="http://127.0.0.1:5010/v3"
 # oasgen-provider: the newest stable release, pinned by version AND chart digest (anonymous manifest HEAD at that tag;
 # 1.16.0 is where project scoping of the dependent lookups is correct). A different OASGEN_VERSION needs its two digests.
 OASGEN_VERSION="${OASGEN_VERSION:-1.16.0}"
-OASGEN_CRDS_DIGEST="${OASGEN_CRDS_DIGEST:-sha256:52876b3c481441ae79f6244264007cbee5e6939e82e3124b56160a2a5ae4b37f}"
-OASGEN_DIGEST="${OASGEN_DIGEST:-sha256:1bffcc8794b510eb8bababa65965c19ffe27805419ade0f79f8521c01560aefd}"
+case "$OASGEN_VERSION" in
+  1.16.0) _crds=sha256:52876b3c481441ae79f6244264007cbee5e6939e82e3124b56160a2a5ae4b37f; _chart=sha256:1bffcc8794b510eb8bababa65965c19ffe27805419ade0f79f8521c01560aefd;;
+  1.11.0) _crds=sha256:3874d2161d74485950bb424d43f04d597dbef425139a8ac420c21bb2cc7cc98a; _chart=sha256:d8617ff9e78625af0c4ea9add423e30c0297f9f787b261c4f7c9a022db54a5e2;;
+  *) _crds=; _chart=;;
+esac
+OASGEN_CRDS_DIGEST="${OASGEN_CRDS_DIGEST:-$_crds}"
+OASGEN_DIGEST="${OASGEN_DIGEST:-$_chart}"
+[ -n "$OASGEN_CRDS_DIGEST" ] && [ -n "$OASGEN_DIGEST" ] || { echo "::error::no pinned digests for oasgen-provider $OASGEN_VERSION (set OASGEN_CRDS_DIGEST and OASGEN_DIGEST)"; exit 1; }
 KIND_VERSION=v0.32.0
 # Docker Hub answers 429 on shared runner IPs: every Docker Hub image is written with the public mirror host and
 # the digest Docker Hub serves for the tag (checked equal at the mirror), see .github/scripts/check-hub-images.py

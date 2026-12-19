@@ -23,6 +23,10 @@ on:
         description: "RECOVERY_STEPS for only_variant=recovery: path of a script in the repository (default hack/ci/federation-proof/recovery-steps.sh, empty on purpose)"
         required: false
         default: ""
+      oasgen_version:
+        description: "Measurement only: oasgen-provider chart version (1.16.0 default, or 1.11.0), digests pinned in lib.sh. Only the ambiguous-create cases read it."
+        required: false
+        default: ""
       fault_arm:
         description: "recreate only: before (the first create answers 503 and never reaches Keystone, default) or after (Keystone commits the create, the answer is lost as 502)"
         required: false
@@ -111,6 +115,7 @@ jobs:
     env:
       KOG_REF: ${{ inputs.kog_ref }}
       ATTRIBUTE: ${{ inputs.only_variant != '' && '1' || '' }}
+      OASGEN_VERSION: ${{ inputs.oasgen_version }}
     strategy:
       fail-fast: false
       matrix:

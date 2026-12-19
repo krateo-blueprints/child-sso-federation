@@ -9,6 +9,7 @@ cd "$(dirname "$0")/../../.."
 . hack/ci/federation-proof/lib.sh
 FAILED=0
 V=${1:?variant}
+[ "$V" = after ] && ATTRIBUTE=1   # attribute every Keystone request to the controller pod that sent it
 ks_install
 trap 'rc=$?; dump_state || true; [ "${ATTRIBUTE:-}" = 1 ] && { cat "$KS_DIR/attr.log" 2>/dev/null; print_attributed || true; check_prediction || true; }; echo "--- fault proxy: $(proxy_stats 2>&1)"; exit $rc' ERR
 
@@ -36,6 +37,13 @@ JOB=$(kubectl -n $NS get job -o name | grep csso-preflight)
 until kubectl -n $NS get openstackkeystoneoperatorkogs.composition.krateo.io openstack-keystone-kog >/dev/null 2>&1; do sleep 3; done
 if [ "${ATTRIBUTE:-}" = 1 ]; then attr_install > "$KS_DIR/attr.log" 2>&1 & ATTR_PID=$!; fi
 kog_apply "$(kog_version)" openstack-keystone-kog
+IDP=identityfederationproviders.identity.openstack.krateo.io/keycloak
+# the identity provider's own trail: annotations and Ready condition, one line per change
+( last=; while :; do
+    j=$(kubectl -n $NS get $IDP -o json 2>/dev/null) && c=$(echo "$j" | jq -c '{ann:((.metadata.annotations//{})|with_entries(select(.key|startswith("krateo.io/")))),ready:((.status.conditions//[])|map(select(.type=="Ready"))|.[0]|{reason,message:(.message//""|.[0:140])}),deleting:.metadata.deletionTimestamp}')
+    [ -n "${c:-}" ] && [ "$c" != "$last" ] && { echo "IDP-TRAIL $(date -u +%H:%M:%S) $c"; last=$c; }
+    sleep 3; done ) > "$KS_DIR/idp-trail.log" 2>&1 &
+TRAIL_PID=$!
 kubectl -n $NS wait --for=condition=complete "$JOB" --timeout=15m
 assert_versions
 
@@ -85,6 +93,11 @@ for k in identitydomains/federation-domain identityprojects/federation-project; 
   echo "PROOF-LATCH $k latched-absence-signature=[$sig] latched-absence-repeats=[$rep] external-create-pending=[$pend]"
   if [ -n "$sig" ] && [ -n "$rep" ]; then echo "LATCH-CONFIRMED $k"; else echo "LATCH-NOT-FOUND $k; all annotations: $ann"; fi
 done
+kill "$TRAIL_PID" 2>/dev/null || true
+sed 's/^/IDP-TRAIL-LINE /' "$KS_DIR/idp-trail.log"
+kubectl -n $NS get events --field-selector "involvedObject.name=keycloak,involvedObject.kind=IdentityFederationProvider" --sort-by=.metadata.creationTimestamp -o json | jq -r '.items[]|"IDP-EVENT \(.firstTimestamp // .eventTime) x\(.count//1) \(.type) \(.reason) \((.message//"")[0:300])"'
+IDPPOD=$(kubectl -n $NS get pods -o name | grep identity-provider-controller | head -1)
+kubectl -n $NS logs "$IDPPOD" 2>/dev/null | grep -a -i -E 'not requested|create|lookup|keycloak' | cut -c1-420 | sed 's/^/IDP-LOG /' | head -60
 print_requests
 if [ "${ATTRIBUTE:-}" = 1 ]; then wait "$ATTR_PID" || true; cat "$KS_DIR/attr.log"; print_attributed; check_prediction; fi
 [ "$FAILED" = 0 ] || { echo "PROOF-RESULT ambiguous[$V]: FAILED"; exit 1; }
