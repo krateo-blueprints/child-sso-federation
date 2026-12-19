@@ -149,7 +149,7 @@ charts:
     version: "0.4.3"
   keystoneKog:
     url: "oci://ghcr.io/krateo-blueprints/charts/openstack-keystone-operator-kog"
-    version: "0.4.3"
+    version: "0.4.4"
   # Only used when openstack.tenantServiceUser.enabled.
   neutronKog:
     url: "oci://ghcr.io/krateo-blueprints/charts/openstack-neutron-operator-kog"
@@ -170,7 +170,7 @@ charts:
 compositionApiVersions:
   keycloak: "composition.krateo.io/v0-1-3"
   keycloakConfigKog: "composition.krateo.io/v0-4-3"
-  keystoneKog: "composition.krateo.io/v0-4-3"
+  keystoneKog: "composition.krateo.io/v0-4-4"
   neutronKog: "composition.krateo.io/v0-3-0"
   cinderKog: "composition.krateo.io/v0-1-0"
   openstack: "composition.krateo.io/v0-3-76"
