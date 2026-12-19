@@ -7,6 +7,17 @@
     "baseHost"
   ],
   "additionalProperties": true,
+  "definitions": {
+    "tenantKog": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "resourceGroup": {"type": "string", "minLength": 1},
+        "upstreamEndpoint": {"type": "string"}
+      }
+    }
+  },
   "properties": {
     "baseHost": {
       "type": "string",
@@ -59,12 +70,18 @@
       "type": "object",
       "additionalProperties": true
     },
+    "groupsFullPath": {
+      "type": "boolean",
+      "default": false,
+      "description": "true makes the groups claim carry full group paths, e.g. /admins; must match the parent realm's groupsFullPath."
+    },
     "mfa": {
       "type": "object",
       "additionalProperties": true,
       "properties": {
         "username": {"type": "string", "description": "Required when mfa.enabled; no default."},
-        "adminGroup": {"type": "string", "description": "Required when mfa.enabled; no default."},
+        "adminGroup": {"type": "string", "description": "Deprecated alias of a one-entry mfa.adminGroups. Required (or adminGroups) when mfa.enabled; no default."},
+        "adminGroups": {"type": "array", "items": {"type": "string", "minLength": 1}, "default": [], "description": "The groups allowed to delete Compositions after step-up, each in the form the groups claim carries (both forms may be listed). Takes precedence over adminGroup."},
         "email": {"type": "string"},
         "firstName": {"type": "string"},
         "lastName": {"type": "string"}
@@ -81,6 +98,47 @@
           "minimum": 1280,
           "maximum": 9216,
           "description": "Tunnel NIC MTU of the host nodes, set as the Openstack CR's network.underlayMTU (GKE: 1460)."
+        },
+        "tenantServiceUser": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean", "default": false, "description": "Create the member-only service user and the project-scoped clouds Secret, and install the tenant neutron-kog and cinder-kog on it."},
+            "name": {"type": "string", "description": "Keystone user name; empty -> <project>-svc."},
+            "passwordSecret": {"type": "string", "description": "Secret holding the generated password; empty -> <name>-password."},
+            "cloudsSecret": {"type": "string", "minLength": 1},
+            "cloudName": {"type": "string", "minLength": 1},
+            "region": {"type": "string", "minLength": 1},
+            "kogs": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "neutron": {"$ref": "#/definitions/tenantKog"},
+                "cinder": {"$ref": "#/definitions/tenantKog"}
+              }
+            },
+            "configurationNames": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "neutron": {"type": "string", "minLength": 1},
+                "cinder": {"type": "string", "minLength": 1}
+              }
+            }
+          }
+        },
+        "platformNeutron": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean", "default": false, "description": "Install a platform neutron-kog (default groups, admin clouds Secret) and a read-only grant on neutronnetworks for tenants."},
+            "name": {"type": "string", "minLength": 1, "maxLength": 20, "description": "Composition = Helm release name; <=20 so the auth-bridge Deployment name stays under 63 characters."},
+            "cloudsSecret": {"type": "string", "minLength": 1},
+            "cloudName": {"type": "string", "minLength": 1},
+            "upstreamEndpoint": {"type": "string"},
+            "networksNamespace": {"type": "string"},
+            "readerGroups": {"type": "array", "items": {"type": "string", "minLength": 1}}
+          }
         }
       }
     },

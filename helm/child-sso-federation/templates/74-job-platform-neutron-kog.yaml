@@ -1,0 +1,158 @@
+{{- if .Values.openstack.platformNeutron.enabled }}
+{{- $ns := include "child-sso.namespace" . }}
+{{- $sa := "csso-platform-neutron-kog" }}
+{{- $p := .Values.openstack.platformNeutron }}
+{{- $netNs := $p.networksNamespace | default $ns }}
+{{- if and .Values.openstack.tenantServiceUser.enabled (eq $p.name .Values.openstack.tenantServiceUser.kogs.neutron.name) }}
+{{- fail "openstack.platformNeutron.name must differ from openstack.tenantServiceUser.kogs.neutron.name: two Compositions of one CompositionDefinition cannot share a name (the name is the Helm release name)" }}
+{{- end }}
+# Platform instance of neutron-kog (openstack.platformNeutron.enabled): a second Composition of the SAME
+# CompositionDefinition (openstack-neutron-operator-kog, 00) as the tenant instance (73). It keeps the DEFAULT
+# restdefinition groups (network.openstack.krateo.io) and authenticates with the ADMIN clouds Secret the keystone KOG
+# already uses, so the platform can publish external networks. Tenants only read them (see the Role below).
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["composition.krateo.io"]
+    resources: ["openstackneutronoperatorkogs"]
+    verbs: ["get", "create", "patch", "update"]
+  - apiGroups: ["core.krateo.io"]
+    resources: ["compositiondefinitions"]
+    verbs: ["get", "list", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $sa }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ $ns }}
+---
+# Tenants: READ ONLY on the platform's NeutronNetwork objects (so a blueprint can read an external network's id).
+# One resource of one group, three read verbs, one namespace. No write verb, no other kind, no cluster scope.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: platform-neutronnetworks-reader
+  namespace: {{ $netNs }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["network.openstack.krateo.io"]
+    resources: ["neutronnetworks"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: platform-neutronnetworks-reader
+  namespace: {{ $netNs }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: platform-neutronnetworks-reader
+subjects:
+  {{- range $g := $p.readerGroups }}
+  {{- $form := ternary (printf "/%s" (trimPrefix "/" $g)) $g $.Values.groupsFullPath }}
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: {{ $form | quote }}
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: {{ printf "oidc:%s" $form | quote }}
+  {{- end }}
+---
+{{- $neutronKogCR := printf `apiVersion: %s
+kind: OpenstackNeutronOperatorKog
+metadata:
+  name: %s
+  namespace: %s
+spec:
+  authBridge:
+    enabled: true
+    cloudsSecret: %s
+    osCloud: %s
+    upstreamEndpoint: %s
+` .Values.compositionApiVersions.neutronKog $p.name $ns $p.cloudsSecret $p.cloudName ($p.upstreamEndpoint | quote) }}
+{{- $script := printf `set -eu
+NS="%[1]s"
+echo "[platform-neutron-kog] clearing the Crossplane external-create-pending guard on the neutron KOG CD"
+kubectl -n "$NS" annotate compositiondefinition openstack-neutron-operator-kog krateo.io/external-create-pending- >/dev/null 2>&1 || true
+until kubectl get crd openstackneutronoperatorkogs.composition.krateo.io >/dev/null 2>&1; do echo "[platform-neutron-kog] waiting for the Composition CRD"; sleep 5; done
+echo "[platform-neutron-kog] instantiating the platform neutron KOG Composition (server-side apply, idempotent)"
+kubectl apply --server-side --force-conflicts -f /manifests/neutron-kog.yaml
+echo "[platform-neutron-kog] done"
+` $ns }}
+{{- $cmData := dict "neutron-kog.yaml" $neutronKogCR "run.sh" $script }}
+{{- $suffix := ($cmData | toYaml | sha256sum | trunc 8) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+data:
+{{- range $key, $v := $cmData }}
+  {{ $key }}: |-
+{{ $v | indent 4 }}
+{{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $sa }}-{{ $suffix }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: child-sso-federation
+    spec:
+      serviceAccountName: {{ $sa }}
+      restartPolicy: Never
+      initContainers:
+        {{- include "child-sso.waitloop" (dict "cmd" (printf "{ kubectl -n %s get secret %s; }" $ns $p.cloudsSecret) "msg" "the admin clouds Secret exists" "root" .) | nindent 8 }}
+      containers:
+        - name: main
+          image: {{ .Values.images.tools | quote }}
+          imagePullPolicy: {{ .Values.images.toolsPullPolicy }}
+          command: ["/bin/sh", "/manifests/run.sh"]
+          volumeMounts:
+            - name: manifests
+              mountPath: /manifests
+      volumes:
+        - name: manifests
+          configMap:
+            name: {{ $sa }}
+{{- end }}

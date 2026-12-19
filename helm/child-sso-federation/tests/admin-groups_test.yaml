@@ -1,0 +1,53 @@
+suite: mfa admin groups
+templates:
+  - templates/95-mfa-vap-rbac.yaml
+  - templates/55-job-mfa-bootstrap.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  mfa.username: u
+tests:
+  - it: the single mfa.adminGroup alias binds one subject, as before
+    set:
+      mfa.adminGroup: g
+    template: templates/95-mfa-vap-rbac.yaml
+    documentSelector: {path: kind, value: RoleBinding}
+    asserts:
+      - equal:
+          path: subjects
+          value:
+            - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: "oidc:g"}
+  - it: mfa.adminGroups binds one subject per entry, bare and full-path side by side
+    set:
+      mfa.adminGroups: [admins, /admins]
+    template: templates/95-mfa-vap-rbac.yaml
+    documentSelector: {path: kind, value: RoleBinding}
+    asserts:
+      - equal:
+          path: subjects
+          value:
+            - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: "oidc:admins"}
+            - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: "oidc:/admins"}
+  - it: mfa.adminGroups wins over the alias
+    set:
+      mfa.adminGroup: old
+      mfa.adminGroups: [new]
+    template: templates/95-mfa-vap-rbac.yaml
+    documentSelector: {path: kind, value: RoleBinding}
+    asserts:
+      - equal: {path: 'subjects[0].name', value: "oidc:new"}
+      - lengthEqual: {path: subjects, count: 1}
+  - it: the bootstrap job enrols the user in the first group
+    set:
+      mfa.adminGroups: [admins, /admins]
+    template: templates/55-job-mfa-bootstrap.yaml
+    documentIndex: 2
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: GROUP_NAME, value: admins}
+  - it: neither value set is refused
+    template: templates/95-mfa-vap-rbac.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'mfa.adminGroup is required when mfa.enabled=true'

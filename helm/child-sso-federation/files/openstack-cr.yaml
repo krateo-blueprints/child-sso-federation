@@ -9,7 +9,7 @@ metadata:
   namespace: __NAMESPACE__
 spec:
   profile: __PROFILE__
-  # The host nodes' tunnel NIC MTU (values: openstack.underlayMTU). 0.3.74 refuses to start neutron's OVS
+  # The host nodes' tunnel NIC MTU (values: openstack.underlayMTU). 0.3.74 and later refuse to start neutron's OVS
   # agent when the node MTU is below network.underlayMTU, whose own default is 1500.
   network:
     underlayMTU: __UNDERLAY_MTU__
@@ -80,10 +80,21 @@ spec:
             </Location>
           </VirtualHost>
     horizon:
+      # The tenant edge gateway ends TLS and forwards X-Forwarded-Proto: https. Without these Horizon
+      # believes it is on plain HTTP: it builds http:// redirect URLs, sets cookies without Secure and
+      # rejects the HTTPS origin of its own login form (CSRF). Values keep the chart's own types: the
+      # booleans-as-strings are rendered verbatim as Python literals into local_settings.
       conf:
         horizon:
           local_settings:
             config:
+              use_ssl: "True"
+              csrf_cookie_secure: "True"
+              session_cookie_secure: "True"
+              session_cookie_httponly: "True"
+              secure_proxy_ssl_header: true
+              csrf_trusted_origins:
+                - https://__HORIZON_HOST__
               auth:
                 sso:
                   enabled: true
@@ -94,3 +105,10 @@ spec:
                     label: "Login with Keycloak"
                     idp: keycloak
                     protocol: openid
+      # Reached through the tenant edge Service only: no fixed NodePort (31000) on the host nodes.
+      network:
+        dashboard:
+          service:
+            type: ClusterIP
+        node_port:
+          enabled: false

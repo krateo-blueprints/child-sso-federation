@@ -24,9 +24,9 @@ Run-specific values are inputs, never baked defaults. The render fails with a me
 | `baseHost` | always | the child external base host |
 | `openstack.project` | always | Keystone project federated users are provisioned into |
 | `mfa.username` | `mfa.enabled` (default true) | Keycloak user enrolled with password + TOTP |
-| `mfa.adminGroup` | `mfa.enabled` | Keycloak group allowed to delete Compositions after step-up |
+| `mfa.adminGroup` or `mfa.adminGroups` | `mfa.enabled` | Keycloak group(s) allowed to delete Compositions after step-up. `mfa.adminGroups` is a list (one RoleBinding subject per entry; list the bare and the full-path form, `[admins, /admins]`, while a platform moves between them) and takes precedence; `mfa.adminGroup` is its single-value alias |
 
-Optional: `mfa.email`, `mfa.firstName`, `mfa.lastName` (names default to the username; email is omitted when empty).
+Optional: `groupsFullPath` (boolean, default `false`): true makes the groups claim carry full group paths, e.g. `/admins`; must match the parent realm's `groupsFullPath`. When true, `mfa.adminGroup` must use the same form as the claim. `mfa.email`, `mfa.firstName`, `mfa.lastName` (names default to the username; email is omitted when empty).
 
 **Breaking values change** (callers that relied on the old defaults): `mfa.demoUser` is renamed `mfa.username`,
 `openstack.demoProject` is renamed `openstack.project`, and the old defaults for `mfa.demoUser`, `mfa.adminGroup` and
@@ -40,6 +40,36 @@ manage, create a Secret in `namespace` and set `tenantUser.passwordSecretRef: {n
 points at it at runtime and the chart never reads it. With no reference the chart still generates a random password,
 lookup-preserved in Secret `<username>-password` (the name is unchanged, so live Secrets carry over). The schema
 refuses the three removed keys, so a stale values file fails the render instead of being ignored.
+
+## Platform defaults on an object (`platformDefaults`, off by default)
+
+A `MutatingAdmissionPolicy` (admissionregistration.k8s.io/v1) that sets platform-owned values on every object of a configured
+group, resources and versions at CREATE and UPDATE, whatever the client sent (see `values.yaml`,
+`templates/98-platform-defaults-policy.yaml`, and the kind cases in `hack/mapol/`). It uses `patchType: JSONPatch`: it creates
+missing parents and replaces only the leaves it is given, below fields the CRD types and below fields that keep unknown
+fields. `ApplyConfiguration` cannot write below an untyped field (the API server rejects the policy at creation).
+
+- **No parameters.** The values are written into the policy at render time; there is no ConfigMap and no `paramKind`, so a
+  parameter cannot be lost. Changing a value is a chart upgrade; it takes effect on the next write of each object, once the
+  API server has the new policy (seconds), and an object keeps its old values until it is written again.
+- **A missing value.** An entry with no value stops the render naming its path (add `emptyMessage` to say where the value
+  comes from), unless it has `ifEmpty: skip`, which leaves the field out. A platform with no base domain therefore leaves out
+  only `console.url`.
+- **`failurePolicy: Fail`.** If the policy cannot be evaluated for an object (for example a path that expects an object finds
+  a scalar), creating or updating that object is refused with the API server's error instead of being stored without the
+  values. The policy matches only the configured group and resources, so objects of other kinds are never affected.
+- **Schemas.** The policy cannot know whether the served schema has a field: it writes it, and a schema without it prunes it
+  silently, the rest of the object being stored. Point `target` only at versions whose schema has the fields you set.
+- **Kubernetes versions.** It needs the API server to serve `admissionregistration.k8s.io/v1` MutatingAdmissionPolicy
+  (Kubernetes 1.36). A cluster that does not serve it fails the render with a message; the policy is never skipped silently.
+  The child runs v1.36.0; the kind tests ran on v1.36.1 (there is no v1.36.0 kind image), so v1.36.0 itself is not tested.
+  `helm template` offline needs `--api-versions admissionregistration.k8s.io/v1/MutatingAdmissionPolicy`.
+
+**GitOps drift.** The values are written by the API server after the client's request, so the live object differs from the
+manifest in Git. A tool that compares Git with the cluster (Argo CD, Flux) shows those fields as drift, and may try to
+remove them, which the policy then sets again. Either keep the same values in Git, or have the tool ignore the paths the
+policy sets (Argo CD `ignoreDifferences` with `jsonPointers`, Flux `ignore` rules for the same paths, or server-side apply
+with the policy's fields left unmanaged).
 
 ## Publish (CI only — never `helm push` locally)
 Merge to `main`, then push a semver tag from `main`:
@@ -87,3 +117,105 @@ Keep the manual recovery at hand on any version.
   `keycloak.ogen.krateo.io` CRs once the KOG RestDefinition gaps close
   (krateo-blueprints/keycloak-provider-kog#6).
 - RBAC-gap fixes for two wait-loops (deployments/secrets read) — see repo issues.
+
+## Tenant OpenStack credentials
+
+Off by default (`openstack.tenantServiceUser.enabled: false`; a default render is unchanged). Every KOG auth bridge
+this chart installs in the child (keystone) uses an **admin** `clouds.yaml`, so a tenant network or volume created
+through one would land in the admin project. With the flag on, tenant objects authenticate as a per-child **project
+service user** instead.
+
+What the chart renders when enabled:
+
+- `72-job-tenant-service-user.yaml`: a Job that, with the Keystone admin credential already used by the federation
+  Job, creates the user `openstack.tenantServiceUser.name` (default `<openstack.project>-svc`) in `openstack.domain`,
+  assigns it **only** `member` on the tenant project, and writes the project-scoped Secret
+  `openstack.tenantServiceUser.cloudsSecret` (default `tenant-openstack-clouds`, key `clouds.yaml`, cloud
+  `openstack.tenantServiceUser.cloudName`, default `tenant`). It verifies the credential gets a token scoped to the project whose
+  roles are exactly `[member]`.
+- `73-job-tenant-kogs.yaml` plus two CompositionDefinitions (`00`): tenant instances of neutron-kog 0.2.1
+  (`OpenstackNeutronOperatorKog`) and cinder-kog 0.1.0 (`OpenstackCinderProviderKog`), whose `authBridge.cloudsSecret`
+  is that Secret. A KOG has one auth bridge per install and a Configuration cannot pick another, so these are installs
+  of their own. **Every** `restdefinitions.*.resourceGroup` is moved to `tenant.network.openstack.krateo.io` (neutron) and
+  `tenant.blockstorage.openstack.krateo.io` (cinder), so their CRDs never collide with a platform instance of the same KOG
+  that keeps the default group and an admin Secret (for the umbrella's `external.networks`).
+- The per-kind Configurations the tenant blueprints reference, in `krateo-system`, in those groups:
+  `NeutronNetworkConfiguration`, `NeutronSubnetConfiguration`, `NeutronRouterConfiguration`,
+  `NeutronRouterInterfaceConfiguration` all named `neutron-config`, and `VolumeConfiguration` named `cinder-config`
+  (`openstack.tenantServiceUser.configurationNames`). Each holds a placeholder bearer token; the bridge injects the real one.
+
+The password is generated by the Job from `/dev/urandom` on its first run into Secret `<name>-password` (key `password`),
+never overwritten, never printed, and never in a rendered manifest.
+
+### What the service user can and cannot do
+
+It can create and delete the project's networks, subnets, routers (with a gateway on an existing external network),
+router interfaces and volumes. It cannot create external or shared networks, set `provider:*` attributes, or use networks
+the project cannot see. The Job **refuses to continue** (and logs which assignment) if the user has any role assignment
+other than `member` on the tenant project, in any scope, or belongs to any group.
+
+### Rotation
+
+Rotation is a follow-up: nothing rotates the password on a schedule. A password you change in `<name>-password` is applied
+on the next run of the Job in this order: (1) Keystone password set with the admin token, (2) the clouds Secret rewritten,
+(3) the new credential is verified, (4) the tenant auth bridges are restarted. Tokens a bridge already holds stay valid until they expire, so
+the interval between steps 1 and 2 is not an outage.
+
+### Attribution and teardown
+
+OpenStack shows a tenant's networks and volumes as created by the service user (`<project>-svc`), in the tenant project,
+not by the person who requested them. The user lives in the child's own Keystone: it goes away when the child is removed.
+Deleting only the project leaves the user in Keystone (Keystone does not delete users with a project) with no assignment.
+
+### Limits
+
+Tenant children have no external network today. The network blueprint's router needs one, which only an admin-scoped
+platform neutron-kog (the umbrella's `external.networks`) can create, so `router.enabled` is not usable on a tenant
+child until `openstack.platformNeutron.enabled` ("Platform and tenant neutron instances") and the umbrella's external networks are in place. A tenant
+instance must not use the default groups: the platform instance owns them. The CompositionDefinitions
+`openstack-neutron-operator-kog` and `openstack-cinder-provider-kog` are shared by name with any other install of those
+KOGs.
+
+## Platform and tenant neutron instances
+
+Off by default (`openstack.platformNeutron.enabled: false`; a default render, and a render with only
+`openstack.tenantServiceUser.enabled`, are unchanged). The platform publishes external networks; tenants only read
+them and attach routers. Two instances of neutron-kog therefore run in the child, as two Compositions of the **one**
+CompositionDefinition `openstack-neutron-operator-kog` (it is rendered when either flag is on):
+
+| | platform (`74-job-platform-neutron-kog.yaml`) | tenant (`73-job-tenant-kogs.yaml`) |
+| --- | --- | --- |
+| Composition / Helm release | `openstack.platformNeutron.name` (`platform-neutron-kog`) | `openstack.tenantServiceUser.kogs.neutron.name` (`tenant-neutron-kog`) |
+| restdefinition groups | the defaults (`network.openstack.krateo.io`), no override | every one moved to `tenant.network.openstack.krateo.io` |
+| clouds Secret | `keystone-clouds`, cloud `openstack`: the **admin** file the keystone KOG already uses (written by the federation Job, so no new credential exists) | `tenant-openstack-clouds`: the project-scoped `member` service user |
+| who writes through it | the platform (the umbrella's `NeutronNetwork` CRs for its external networks) | tenant blueprints |
+
+To turn both on: `openstack.tenantServiceUser.enabled=true` and `openstack.platformNeutron.enabled=true` (the names,
+Secrets and groups are the defaults). The chart refuses two equal names, and a platform name over 20 characters (the
+auth-bridge Deployment name is `<release>-openstack-neutron-operator-kog-auth-bridge`, limited to 63).
+
+**Coexistence.** neutron-kog 0.2.1 renders only namespaced objects of its own, all named from the release name
+(RestDefinitions `<release>-<kind>`, the OpenAPI ConfigMaps, the auth-bridge ConfigMap, Deployment and Service) and
+no ClusterRole, webhook or CRD. The CRDs are generated by oasgen-provider per RestDefinition and are named
+`<plural>.<group>`, so two groups never collide; the per-controller objects oasgen creates are named from the RestDefinition
+(hence the release). That the two sets of generated controllers and cluster-scoped RBAC coexist is read from the
+chart and oasgen-provider sources, not yet observed live. What does not coexist: both instances share one namespace
+and one CompositionDefinition, so a chart version bump of the CD upgrades both together; and a Configuration kind
+(`NeutronNetworkConfiguration`, ...) exists once per group, so each instance needs its own (this chart creates the tenant
+ones; the umbrella that declares the external networks owns the platform's, which this chart does not create).
+
+**Who creates external networks.** The openstack-as-a-service umbrella declares `NeutronNetwork` CRs in the default
+group for them. This chart only installs the instance that reconciles them.
+
+**What tenants can see and do.** `74` renders one namespaced Role and RoleBinding (`platform-neutronnetworks-reader`,
+in `openstack.platformNeutron.networksNamespace`, default `namespace`): verbs exactly `get`, `list`, `watch` on the single
+resource `neutronnetworks` of group `network.openstack.krateo.io`, bound to the groups in
+`openstack.platformNeutron.readerGroups` (default `devs`, bound as written and with the `oidc:` prefix, in the form
+`groupsFullPath` selects). The blueprint reads the external network's id through
+`router.externalNetwork.resourceGroup` (default `network.openstack.krateo.io`) and `router.externalNetwork.name`.
+Tenants get no write verb, no other kind of the default groups, and nothing cluster-wide. Set `readerGroups` to the
+groups your tenants' tokens carry; this chart cannot know them.
+
+**Router gateway (to be measured live).** Neutron's default policy lets a project member set an external gateway on
+their own router, but not `enable_snat: false` and not a fixed external IP. Unmeasured: whether the `member` service
+user's router gateway call succeeds against the platform's external network on this child, and which fields it may set.

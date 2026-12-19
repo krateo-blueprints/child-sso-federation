@@ -1,0 +1,286 @@
+suite: platform neutron kog
+templates:
+  - templates/00-compositiondefinitions.yaml
+  - templates/01-rbac-crd-reader.yaml
+  - templates/73-job-tenant-kogs.yaml
+  - templates/74-job-platform-neutron-kog.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: acme
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: flag off renders nothing of the platform instance
+    template: templates/74-job-platform-neutron-kog.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: flag off keeps the default CompositionDefinitions (no neutron, no cinder)
+    template: templates/00-compositiondefinitions.yaml
+    asserts:
+      - hasDocuments:
+          count: 3
+  - it: flag on adds exactly one CompositionDefinition, the neutron one, at the released version
+    template: templates/00-compositiondefinitions.yaml
+    set:
+      openstack.platformNeutron.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 4
+      - documentIndex: 3
+        equal:
+          path: metadata.name
+          value: openstack-neutron-operator-kog
+      - documentIndex: 3
+        equal:
+          path: spec.chart
+          value:
+            url: oci://ghcr.io/krateo-blueprints/charts/openstack-neutron-operator-kog
+            version: "0.2.1"
+  - it: both flags on still register ONE neutron CompositionDefinition (the instances share it)
+    template: templates/00-compositiondefinitions.yaml
+    set:
+      openstack.platformNeutron.enabled: true
+      openstack.tenantServiceUser.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 5
+      - documentIndex: 3
+        equal:
+          path: metadata.name
+          value: openstack-neutron-operator-kog
+      - documentIndex: 4
+        equal:
+          path: metadata.name
+          value: openstack-cinder-provider-kog
+  - it: flag on renders a Composition in the default groups on the admin clouds Secret
+    template: templates/74-job-platform-neutron-kog.yaml
+    set:
+      openstack.platformNeutron.enabled: true
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'apiVersion: composition\.krateo\.io/v0-2-1\nkind: OpenstackNeutronOperatorKog\nmetadata:\n  name: platform-neutron-kog\n  namespace: krateo-system\n'
+      - matchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'cloudsSecret: keystone-clouds\n    osCloud: openstack\n'
+      - notMatchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'resourceGroup'
+      - notMatchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'tenant'
+  - it: the platform Job only applies the Composition and never touches Configurations or credentials
+    template: templates/74-job-platform-neutron-kog.yaml
+    set:
+      openstack.platformNeutron.enabled: true
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - notMatchRegex:
+          path: data["run.sh"]
+          pattern: 'Configuration'
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: 'kubectl apply --server-side --force-conflicts -f /manifests/neutron-kog\.yaml'
+  - it: the platform Job waits for the admin Secret and mounts nothing else
+    template: templates/74-job-platform-neutron-kog.yaml
+    set:
+      openstack.platformNeutron.enabled: true
+    documentSelector:
+      path: kind
+      value: Job
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: 'get secret keystone-clouds'
+  - it: flag on lets the platform service account read CRDs
+    template: templates/01-rbac-crd-reader.yaml
+    documentIndex: 1
+    set:
+      openstack.platformNeutron.enabled: true
+    asserts:
+      - contains:
+          path: subjects
+          content:
+            kind: ServiceAccount
+            name: csso-platform-neutron-kog
+            namespace: krateo-system
+  - it: flag off leaves the CRD reader binding without the platform service account
+    template: templates/01-rbac-crd-reader.yaml
+    documentIndex: 1
+    asserts:
+      - notContains:
+          path: subjects
+          content:
+            kind: ServiceAccount
+            name: csso-platform-neutron-kog
+            namespace: krateo-system
+  - it: both flags on - the tenant Composition is named tenant-neutron-kog and never platform-neutron-kog
+    template: templates/73-job-tenant-kogs.yaml
+    set:
+      openstack.platformNeutron.enabled: true
+      openstack.tenantServiceUser.enabled: true
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'kind: OpenstackNeutronOperatorKog\nmetadata:\n  name: tenant-neutron-kog\n'
+      - notMatchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'platform-neutron-kog'
+  - it: both flags on - the platform Composition is named platform-neutron-kog and never tenant-neutron-kog
+    template: templates/74-job-platform-neutron-kog.yaml
+    set:
+      openstack.platformNeutron.enabled: true
+      openstack.tenantServiceUser.enabled: true
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'kind: OpenstackNeutronOperatorKog\nmetadata:\n  name: platform-neutron-kog\n'
+      - notMatchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'tenant'
+  - it: both flags on keep the tenant instance in the tenant group and on its own Secret
+    template: templates/73-job-tenant-kogs.yaml
+    set:
+      openstack.platformNeutron.enabled: true
+      openstack.tenantServiceUser.enabled: true
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'cloudsSecret: tenant-openstack-clouds'
+      - notMatchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'resourceGroup: network\.openstack'
+  - it: the two instance names may not be equal (one name is one Helm release)
+    template: templates/74-job-platform-neutron-kog.yaml
+    set:
+      openstack.platformNeutron.enabled: true
+      openstack.tenantServiceUser.enabled: true
+      openstack.platformNeutron.name: tenant-neutron-kog
+    asserts:
+      - failedTemplate:
+          errorPattern: 'must differ from openstack.tenantServiceUser.kogs.neutron.name'
+  - it: a name too long for the auth-bridge Deployment name (63 chars) is refused by the schema
+    template: templates/74-job-platform-neutron-kog.yaml
+    set:
+      openstack.platformNeutron.enabled: true
+      openstack.platformNeutron.name: a-platform-neutron-kog-instance
+    asserts:
+      - failedTemplate: {}
+  - it: the tenant read grant is exactly get/list/watch on neutronnetworks of network.openstack.krateo.io
+    template: templates/74-job-platform-neutron-kog.yaml
+    set:
+      openstack.platformNeutron.enabled: true
+    asserts:
+      - equal:
+          path: rules
+          value:
+            - apiGroups: ["network.openstack.krateo.io"]
+              resources: ["neutronnetworks"]
+              verbs: ["get", "list", "watch"]
+        documentIndex: 3
+  - it: the tenant read grant carries no write verb and is namespaced, bound to groups only
+    template: templates/74-job-platform-neutron-kog.yaml
+    set:
+      openstack.platformNeutron.enabled: true
+    asserts:
+      - notContains:
+          path: rules[0].verbs
+          content: create
+        documentIndex: 3
+      - notContains:
+          path: rules[0].verbs
+          content: update
+        documentIndex: 3
+      - notContains:
+          path: rules[0].verbs
+          content: patch
+        documentIndex: 3
+      - notContains:
+          path: rules[0].verbs
+          content: delete
+        documentIndex: 3
+      - notContains:
+          path: rules[0].verbs
+          content: deletecollection
+        documentIndex: 3
+      - notContains:
+          path: rules[0].verbs
+          content: "*"
+        documentIndex: 3
+      - equal:
+          path: metadata.namespace
+          value: krateo-system
+        documentIndex: 3
+      - lengthEqual:
+          path: rules
+          count: 1
+        documentIndex: 3
+  - it: only namespaced kinds are rendered for the platform instance (no ClusterRole, ClusterRoleBinding or webhook)
+    template: templates/74-job-platform-neutron-kog.yaml
+    set:
+      openstack.platformNeutron.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 7
+      - equal: {path: kind, value: ServiceAccount}
+        documentIndex: 0
+      - equal: {path: kind, value: Role}
+        documentIndex: 1
+      - equal: {path: kind, value: RoleBinding}
+        documentIndex: 2
+      - equal: {path: kind, value: Role}
+        documentIndex: 3
+      - equal: {path: kind, value: RoleBinding}
+        documentIndex: 4
+      - equal: {path: kind, value: ConfigMap}
+        documentIndex: 5
+      - equal: {path: kind, value: Job}
+        documentIndex: 6
+  - it: the grant is bound to the reader groups, with and without the oidc prefix, in the networks namespace
+    template: templates/74-job-platform-neutron-kog.yaml
+    set:
+      openstack.platformNeutron.enabled: true
+      openstack.platformNeutron.networksNamespace: nets
+      openstack.platformNeutron.readerGroups: [devs]
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: nets
+        documentIndex: 3
+      - equal:
+          path: metadata.namespace
+          value: nets
+        documentIndex: 4
+      - equal:
+          path: subjects
+          value:
+            - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: devs}
+            - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: "oidc:devs"}
+        documentIndex: 4
+  - it: groupsFullPath puts the reader groups in the claim's form
+    template: templates/74-job-platform-neutron-kog.yaml
+    set:
+      openstack.platformNeutron.enabled: true
+      groupsFullPath: true
+    asserts:
+      - equal:
+          path: subjects
+          value:
+            - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: /devs}
+            - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: "oidc:/devs"}
+        documentIndex: 4

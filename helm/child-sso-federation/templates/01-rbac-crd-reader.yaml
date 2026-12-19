@@ -31,3 +31,15 @@ subjects:
     name: {{ $sa }}
     namespace: {{ $ns }}
 {{- end }}
+{{- if .Values.openstack.tenantServiceUser.enabled }}
+{{- range $sa := list "csso-tenant-service-user" "csso-tenant-kogs" }}
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ $ns }}
+{{- end }}
+{{- end }}
+{{- if .Values.openstack.platformNeutron.enabled }}
+  - kind: ServiceAccount
+    name: csso-platform-neutron-kog
+    namespace: {{ $ns }}
+{{- end }}

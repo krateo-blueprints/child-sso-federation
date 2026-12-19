@@ -1,0 +1,81 @@
+{{- with .Values.platformDefaults }}
+{{- if .enabled }}
+{{- if not ($.Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy") }}
+{{- fail "platformDefaults.enabled needs a cluster that serves admissionregistration.k8s.io/v1 MutatingAdmissionPolicy (Kubernetes 1.36 or later); this cluster does not. Upgrade the cluster, or set platformDefaults.enabled=false." }}
+{{- end }}
+{{- $t := .target | default dict }}
+{{- $resources := $t.resources | default list }}
+{{- $versions := $t.versions | default list }}
+{{- if not $resources }}{{ fail "platformDefaults.target.resources is required when platformDefaults.enabled" }}{{ end }}
+{{- if not $versions }}{{ fail "platformDefaults.target.versions is required when platformDefaults.enabled" }}{{ end }}
+{{- /* The sets to apply: a set whose value is absent, null, "", [] or {} is left out (ifEmpty: skip) or stops the render naming its path. */}}
+{{- $active := list }}
+{{- range $s := .sets }}
+  {{- $path := required "platformDefaults.sets[].path is required" $s.path }}
+  {{- $empty := or (not (hasKey $s "value")) (kindIs "invalid" $s.value) (has (toJson $s.value) (list "\"\"" "[]" "{}")) }}
+  {{- if not $empty }}{{ $active = append $active $s }}
+  {{- else if ne ($s.ifEmpty | default "fail") "skip" }}{{ fail (printf "platformDefaults.sets: %s has no value, and the platform must provide it. %s Set it, or set ifEmpty: skip to leave the field out." $path ($s.emptyMessage | default "")) }}
+  {{- end }}
+{{- end }}
+{{- /* Parent objects to create, in first-seen order. A parent is created once, so two leaves below one missing parent
+       never overwrite each other. */}}
+{{- $order := list }}
+{{- $maxDepth := 0 }}
+{{- range $s := $active }}
+  {{- $segs := splitList "." $s.path }}
+  {{- range $k := until (sub (len $segs) 1 | int) }}
+    {{- $key := join "." (slice $segs 0 (add $k 1 | int)) }}
+    {{- if not (has $key $order) }}{{ $order = append $order $key }}{{ end }}
+    {{- if gt (add $k 1 | int) $maxDepth }}{{ $maxDepth = (add $k 1 | int) }}{{ end }}
+  {{- end }}
+{{- end }}
+{{- $parts := list }}
+{{- range $d := untilStep 1 (add $maxDepth 1 | int) 1 }}
+  {{- range $key := $order }}
+    {{- $segs := splitList "." $key }}
+    {{- if eq (len $segs) $d }}
+      {{- $present := list }}
+      {{- range $i := until (len $segs) }}{{ $present = append $present (printf "has(object.%s)" (join "." (slice $segs 0 (add $i 1 | int)))) }}{{ end }}
+      {{- $parts = append $parts (printf "(!(%s) ? [JSONPatch{op: \"add\", path: \"/%s\", value: {}}] : [])" (join " && " $present) (join "/" $segs)) }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- range $s := $active }}
+  {{- $parts = append $parts (printf "[JSONPatch{op: \"add\", path: \"/%s\", value: %s}]" (join "/" (splitList "." $s.path)) (toJson $s.value)) }}
+{{- end }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "child-sso.labels" $ | nindent 4 }}
+spec:
+  # Fail: a policy that cannot be evaluated refuses the request (see values.yaml). It matches only the target resources.
+  failurePolicy: Fail
+  reinvocationPolicy: {{ .reinvocationPolicy | default "Never" }}
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [{{ $t.group | default "" | quote }}]
+        apiVersions: {{ $versions | toJson }}
+        operations: ["CREATE", "UPDATE"]
+        resources: {{ $resources | toJson }}
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: |-
+          {{- if $parts }}
+          {{ join " +\n" $parts | nindent 10 | trim }}
+          {{- else }}
+          []
+          {{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "child-sso.labels" $ | nindent 4 }}
+spec:
+  policyName: {{ .name }}
+{{- end }}
+{{- end }}

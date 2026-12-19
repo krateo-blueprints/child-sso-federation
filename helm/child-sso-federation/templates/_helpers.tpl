@@ -22,8 +22,20 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- define "child-sso.mfa.username" -}}
 {{- required "mfa.username is required when mfa.enabled=true (the Keycloak user enrolled with password + TOTP); set it, or set mfa.enabled=false" .Values.mfa.username -}}
 {{- end -}}
+{{/* The groups allowed to delete Compositions after step-up, as a JSON list: mfa.adminGroups, else the single mfa.adminGroup (the
+     deprecated alias). A list so that both the bare and the full-path form of a group are accepted while a platform moves
+     between them. At least one is required, and none may be empty. */}}
+{{- define "child-sso.mfa.adminGroups" -}}
+{{- $l := .Values.mfa.adminGroups | default list -}}
+{{- if not $l -}}{{- $l = compact (list .Values.mfa.adminGroup) -}}{{- end -}}
+{{- if not $l -}}{{- fail "mfa.adminGroup is required when mfa.enabled=true (the Keycloak group allowed to delete Compositions after step-up; mfa.adminGroups, a list, may be set instead); set it, or set mfa.enabled=false" -}}{{- end -}}
+{{- range $l -}}{{- if not (toString . | trim) -}}{{- fail "mfa.adminGroups must not contain an empty entry" -}}{{- end -}}{{- end -}}
+{{- $l | toJson -}}
+{{- end -}}
+{{/* The first admin group: the one the bootstrap creates and enrols the step-up user in. "x" and "/x" name the same Keycloak group
+     (build-user.py normalises both to "/x"), so one group serves every form in the list. */}}
 {{- define "child-sso.mfa.adminGroup" -}}
-{{- required "mfa.adminGroup is required when mfa.enabled=true (the Keycloak group allowed to delete Compositions after step-up); set it, or set mfa.enabled=false" .Values.mfa.adminGroup -}}
+{{- first (include "child-sso.mfa.adminGroups" . | fromJsonArray | default (list "")) -}}
 {{- end -}}
 {{- define "child-sso.openstack.project" -}}
 {{- required "openstack.project is required (the Keystone project federated users are provisioned into)" .Values.openstack.project -}}
@@ -148,4 +160,19 @@ Renders a container spec entry (image + shell that polls until `cmd` succeeds).
         sleep 5
       done
       echo "[wait] ready: {{ .msg }}"
+{{- end -}}
+
+{{/* -------- tenant service user (openstack.tenantServiceUser) -------- */}}
+{{- define "child-sso.tsu.name" -}}
+{{- .Values.openstack.tenantServiceUser.name | default (printf "%s-svc" (include "child-sso.openstack.project" .)) -}}
+{{- end -}}
+{{- define "child-sso.tsu.passwordSecret" -}}
+{{- .Values.openstack.tenantServiceUser.passwordSecret | default (printf "%s-password" (include "child-sso.tsu.name" .)) -}}
+{{- end -}}
+{{/* All eight neutron-kog restdefinitions, each moved to the tenant group (indented for the Composition spec). */}}
+{{- define "child-sso.tsu.neutronRds" -}}
+{{- $g := .Values.openstack.tenantServiceUser.kogs.neutron.resourceGroup -}}
+{{- range $rd := list "network" "subnet" "router" "router_interface" "port" "security_group" "security_group_rule" "floatingip" -}}
+{{ printf "    %s:\n      enabled: true\n      resourceGroup: %s\n" $rd $g }}
+{{- end -}}
 {{- end -}}

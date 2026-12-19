@@ -1,6 +1,8 @@
 {{- if .Values.mfa.enabled }}
 {{- $ns := include "child-sso.namespace" . }}
-{{- $group := printf "oidc:%s" (include "child-sso.mfa.adminGroup" .) }}
+{{- /* each mfa.adminGroups entry must use the same form as the token's groups claim: a bare name while groupsFullPath is false,
+       the full path ("/<name>", so the subject is "oidc:/<name>" if authn keeps the oidc: prefix) when it is true. */ -}}
+{{- $groups := include "child-sso.mfa.adminGroups" . | fromJsonArray }}
 # W8 (MFA) — the step-up gate. DENY DELETE of any *.composition.krateo.io object
 # unless the caller presents a FRESH MFA step-up (acr=2). Only oidc: end-user
 # identities are gated (controllers/SAs/CDC/snowplow/portal/HS256 authn are exempt).
@@ -81,7 +83,9 @@ roleRef:
   kind: Role
   name: composition-stepup-admin
 subjects:
+  {{- range $groups }}
   - apiGroup: rbac.authorization.k8s.io
     kind: Group
-    name: {{ $group | quote }}
+    name: {{ printf "oidc:%s" . | quote }}
+  {{- end }}
 {{- end }}
