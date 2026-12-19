@@ -145,3 +145,23 @@ jobs:
           sed -i "s/CHART_VERSION/${OPENSTACK_BLUEPRINT_TAG}/" "$root/blueprints/horizon/chart/Chart.yaml" "$root/charts/helm-toolkit/Chart.yaml"
           (cd "$root/blueprints/horizon/chart" && helm dependency build)
           python3 hack/validate-horizon-backchannel.py helm/child-sso-federation "$root/blueprints/horizon/chart"
+
+  # The platform neutron-kog Composition this chart renders is checked against the chart it instantiates: pulled by
+  # version AND digest, its spec validated against that chart's values schema, and the chart rendered with it to assert the
+  # bridge Deployment mounts the admin credential Secret and the tag restdefinitions are off.
+  neutron-kog-render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet jsonschema pyyaml
+      - name: validate the platform neutron-kog Composition
+        run: |
+          set -euo pipefail
+          sed -i "s/CHART_VERSION/0.0.0/g" helm/child-sso-federation/Chart.yaml
+          python3 -I hack/validate-neutron-kog.py helm/child-sso-federation

@@ -47,7 +47,7 @@ tests:
           path: spec.chart
           value:
             url: oci://ghcr.io/krateo-blueprints/charts/openstack-neutron-operator-kog
-            version: "0.2.1"
+            version: "0.3.0"
       - documentIndex: 4
         equal:
           path: spec.chart
@@ -161,7 +161,7 @@ tests:
           pattern: 'cloudsSecret: tenant-openstack-clouds\n    osCloud: tenant\n'
       - matchRegex:
           path: data["neutron-kog.yaml"]
-          pattern: 'apiVersion: composition\.krateo\.io/v0-2-1\n'
+          pattern: 'apiVersion: composition\.krateo\.io/v0-3-0\n'
       - matchRegex:
           path: data["cinder-kog.yaml"]
           pattern: 'apiVersion: composition\.krateo\.io/v0-1-0\n'
@@ -175,10 +175,33 @@ tests:
     asserts:
       - matchRegex:
           path: data["neutron-kog.yaml"]
-          pattern: '    network:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    subnet:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    router:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    router_interface:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    port:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    security_group:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    security_group_rule:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    floatingip:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io'
+          pattern: '    network:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    subnet:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    router:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    router_interface:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    port:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    security_group:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    security_group_rule:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    floatingip:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    network_tags:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    subnet_tags:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    router_tags:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io'
       - notMatchRegex:
           path: data["neutron-kog.yaml"]
           pattern: 'resourceGroup: network\.openstack'
+  - it: the tenant neutron instance admits its tag CRs in one namespace, the chart namespace by default
+    template: templates/73-job-tenant-kogs.yaml
+    set:
+      openstack.tenantServiceUser.enabled: true
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'tagUniquenessPolicy:\n    enabled: true\n    namespace: "krateo-system"\n'
+  - it: openstack.tenantServiceUser.tagNamespace overrides that namespace
+    template: templates/73-job-tenant-kogs.yaml
+    set:
+      openstack.tenantServiceUser.enabled: true
+      openstack.tenantServiceUser.tagNamespace: acme
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["neutron-kog.yaml"]
+          pattern: 'tagUniquenessPolicy:\n    enabled: true\n    namespace: "acme"\n'
   - it: the cinder restdefinition is moved to the tenant group
     template: templates/73-job-tenant-kogs.yaml
     set:

@@ -116,6 +116,7 @@
                 "cinder": {"$ref": "#/definitions/tenantKog"}
               }
             },
+            "tagNamespace": {"type": "string", "description": "The one namespace tenant neutron tag CRs are admitted in (tagUniquenessPolicy.namespace). Empty: the chart namespace."},
             "configurationNames": {
               "type": "object",
               "additionalProperties": false,
@@ -130,10 +131,8 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "enabled": {"type": "boolean", "default": false, "description": "Install a platform neutron-kog (default groups, admin clouds Secret) and a read-only grant on neutronnetworks for tenants."},
+            "enabled": {"type": "boolean", "default": false, "description": "Install a platform neutron-kog (default groups, authenticating with keystone.adminSecret through the bridge's openrcSecret) and a read-only grant on neutronnetworks for tenants."},
             "name": {"type": "string", "minLength": 1, "maxLength": 20, "description": "Composition = Helm release name; <=20 so the auth-bridge Deployment name stays under 63 characters."},
-            "cloudsSecret": {"type": "string", "minLength": 1},
-            "cloudName": {"type": "string", "minLength": 1},
             "upstreamEndpoint": {"type": "string"},
             "networksNamespace": {"type": "string"},
             "readerGroups": {"type": "array", "items": {"type": "string", "minLength": 1}}
