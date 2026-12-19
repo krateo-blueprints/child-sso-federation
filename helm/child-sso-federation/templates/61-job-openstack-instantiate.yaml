@@ -13,7 +13,7 @@
 {{- $cr = $cr | replace "__KEYCLOAK_HOST__" $keycloak }}
 {{- $cr = $cr | replace "__KEYSTONE_HOST__" $keystone }}
 {{- $cr = $cr | replace "__HORIZON_HOST__" $horizon }}
-{{- /* Back-channel logout receiver on Horizon (openstack blueprint 0.3.77 and later; off by default, the CR is
+{{- /* Back-channel logout receiver on Horizon (off by default, the CR is
        unchanged when off). The keys are those of the horizon chart's conf.horizon.backchannel_logout. The token's
        iss is the issuer exactly; the audience is the keystone client; the JWKS is read from the issuer; the forward
        goes to mod_auth_openidc on Keystone's in-cluster address, on the path of its OIDCRedirectURI. */ -}}

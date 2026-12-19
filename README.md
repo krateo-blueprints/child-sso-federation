@@ -122,7 +122,7 @@ Keep the manual recovery at hand on any version.
 
 `keystone.backchannelLogout.enabled: true` makes signing out of the platform end the user's Horizon and Keystone
 sessions, through OIDC Back-Channel Logout from Keycloak to Horizon's receiver
-(`POST /auth/backchannel-logout/`). Needs openstack blueprint 0.3.77 or later, which ships the Horizon receiver (off by default there). It changes three objects, and nothing else:
+(`POST /auth/backchannel-logout/`). The Horizon receiver is off by default in the openstack blueprint; this switch turns it on. It changes three objects, and nothing else:
 
 - the `keystone` Keycloak client: `frontchannelLogout: false` and the attributes `backchannel.logout.url`
   (`http://horizon-int.<namespace>.svc:80/auth/backchannel-logout/`, from `namespace`) and
