@@ -1,0 +1,22 @@
+suite: platform defaults policy on a cluster without MutatingAdmissionPolicy v1
+templates:
+  - templates/98-platform-defaults-policy.yaml
+set:
+  baseHost: tenant.example.com
+  tenantUser.username: u
+  openstack.project: p
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: fails the render, with a clear message, instead of skipping the policy
+    set:
+      platformDefaults:
+        enabled: true
+        target: {group: g.example.test, resources: [things], versions: [v1]}
+    asserts:
+      - failedTemplate:
+          errorPattern: needs a cluster that serves admissionregistration.k8s.io/v1 MutatingAdmissionPolicy
+  - it: renders nothing when disabled, whatever the cluster serves
+    asserts:
+      - hasDocuments:
+          count: 0
