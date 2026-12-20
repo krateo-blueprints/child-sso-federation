@@ -46,8 +46,20 @@ Run-specific values are inputs, never baked defaults. The render fails with a me
 |---|---|---|
 | `baseHost` | always | the child external base host |
 | `openstack.project` | always | Keystone project federated users are provisioned into |
+| `openstack.compositionVersion` | `openstack.instantiate` (default true) | the OpenStack blueprint version, `X.Y.Z`: the chart version of the Openstack CompositionDefinition registered on the platform. The one OpenStack version of this chart; see below |
 | `mfa.username` | `mfa.enabled` (default true) | Keycloak user enrolled with password + TOTP |
 | `mfa.adminGroup` or `mfa.adminGroups` | `mfa.enabled` | Keycloak group(s) allowed to delete Compositions after step-up. `mfa.adminGroups` is a list (one RoleBinding subject per entry; list the bare and the full-path form, `[admins, /admins]`, while a platform moves between them) and takes precedence; `mfa.adminGroup` is its single-value alias |
+
+**One OpenStack version (`openstack.compositionVersion`).** The `Openstack` object the instantiate job applies has the apiVersion `composition.krateo.io/vX-Y-Z`, derived from `openstack.compositionVersion` (`0.3.77` gives `v0-3-77`; core-provider serves a chart version `X.Y.Z` under that version). Set it to the chart version of the `Openstack` CompositionDefinition the platform registers, so the object can only address a version the platform serves. There is no default and no second place for the version: with `openstack.instantiate=true` the render fails naming the key when it is missing, and fails when it is below the floor of what is rendered:
+
+| floor | needed by | source (krateo-blueprints/krateo-openstack-blueprint) |
+|---|---|---|
+| 0.3.74 | the `Openstack` object, which always sets `network.underlayMTU` | `network.underlayMTU` first appears in the umbrella chart's `values.schema.json` at tag 0.3.74 (commit 5c561151); below it the field is ignored |
+| 0.3.50 | `keystone.backchannelLogout.enabled`, which sets `componentValues.horizon.conf.horizon.backchannel_logout` | the Horizon receiver is in tag 0.3.48 (commit 7be3842c), and the receiver revoking the browser's WebSSO token in 0.3.50 (commit ba8ffe32); the six keys this chart sets are in the horizon schema from 0.3.48 |
+
+The highest floor of what is enabled applies, so today the back-channel floor sits below the base floor. CI validates the rendered object against the umbrella and horizon schemas of the reference version in `helm/child-sso-federation/ci/render-values.yaml`.
+
+**Breaking values change (OpenStack version)**: `compositionApiVersions.openstack` (default `composition.krateo.io/v0-3-76`) is removed and `openstack.compositionVersion` replaces it. Migration: set `openstack.compositionVersion` to the version of the platform's `Openstack` CompositionDefinition (e.g. `0.3.77` for the apiVersion `v0-3-77`) and delete any `compositionApiVersions.openstack` override; a values file that still sets it fails the render with that instruction. A child whose `Openstack` object already exists is untouched (the job never re-applies it), so for it the value only needs to be set so the release renders.
 
 Optional: `groupsFullPath` (boolean, default `false`): true makes the groups claim carry full group paths, e.g. `/admins`; must match the parent realm's `groupsFullPath`. When true, `mfa.adminGroup` must use the same form as the claim. `mfa.email`, `mfa.firstName`, `mfa.lastName` (names default to the username; email is omitted when empty).
 

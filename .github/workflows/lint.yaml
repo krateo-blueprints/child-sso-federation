@@ -47,14 +47,15 @@ jobs:
             helm lint "$dir"
             if [ "$(basename "$dir")" = child-sso-federation ]; then
               base="--set baseHost=tenant.example.com --set tenantUser.username=example-user"
-              full="$base --set openstack.project=example-project --set mfa.username=example-user --set mfa.adminGroup=example-admins"
+              full="$base --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set mfa.username=example-user --set mfa.adminGroup=example-admins"
               helm template t "$dir" $full >/dev/null
               # mfa enabled (default) with the keys missing must fail, naming the key
-              for k in mfa.username mfa.adminGroup openstack.project; do
+              for k in mfa.username mfa.adminGroup openstack.project openstack.compositionVersion; do
                 args="$full"; case $k in
-                  mfa.username) args="$base --set openstack.project=example-project --set mfa.adminGroup=example-admins";;
-                  mfa.adminGroup) args="$base --set openstack.project=example-project --set mfa.username=example-user";;
-                  openstack.project) args="$base --set mfa.username=example-user --set mfa.adminGroup=example-admins";;
+                  mfa.username) args="$base --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set mfa.adminGroup=example-admins";;
+                  mfa.adminGroup) args="$base --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set mfa.username=example-user";;
+                  openstack.compositionVersion) args="$base --set openstack.project=example-project --set mfa.username=example-user --set mfa.adminGroup=example-admins";;
+                  openstack.project) args="$base --set openstack.compositionVersion=0.3.77 --set mfa.username=example-user --set mfa.adminGroup=example-admins";;
                 esac
                 if out=$(helm template t "$dir" $args 2>&1); then echo "::error::render succeeded without $k"; exit 1; fi
                 echo "$out" | grep -q "$k is required" || { echo "::error::failure does not name $k: $out"; exit 1; }
@@ -65,7 +66,7 @@ jobs:
               helm template t "$dir" $full --set openstack.platformNeutron.enabled=true >/dev/null
               helm template t "$dir" $full --set openstack.tenantServiceUser.enabled=true --set openstack.platformNeutron.enabled=true >/dev/null
               # mfa disabled needs neither mfa key
-              helm template t "$dir" $base --set openstack.project=example-project --set mfa.enabled=false >/dev/null
+              helm template t "$dir" $base --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set mfa.enabled=false >/dev/null
             else
               helm template t "$dir" --set baseHost=tenant.example.com --set tenantUser.username=example-user >/dev/null
             fi
@@ -75,9 +76,9 @@ jobs:
           echo "lint + template OK"
 
   # The CR this chart instantiates must validate against the umbrella values schema of the OpenStack
-  # blueprint version it pins. The one pin is compositionApiVersions.openstack in values.yaml (core-provider derives
-  # the served version from the chart version: v0-3-76 is chart 0.3.76, tag 0.3.76 of
-  # krateo-blueprints/krateo-openstack-blueprint); everything below is derived from it.
+  # blueprint version it is given. The chart has no pin of its own (openstack.compositionVersion is required, one source); CI
+  # validates against the reference version in ci/render-values.yaml (core-provider derives the served version from the chart
+  # version: v0-3-77 is chart 0.3.77, tag 0.3.77 of krateo-blueprints/krateo-openstack-blueprint); everything below is derived from it.
   openstack-cr-schema:
     runs-on: ubuntu-latest
     steps:
@@ -91,9 +92,9 @@ jobs:
       - name: read the pinned openstack version
         run: |
           set -euo pipefail
-          v="$(sed -n 's|^  openstack: "\(composition.krateo.io/v[0-9]*-[0-9]*-[0-9]*\)"$|\1|p' helm/child-sso-federation/values.yaml)"
-          [[ "$v" =~ ^composition\.krateo\.io/v([0-9]+)-([0-9]+)-([0-9]+)$ ]] || { echo "::error::cannot read compositionApiVersions.openstack from values.yaml"; exit 1; }
-          ver="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+          ver="$(sed -n 's|^  compositionVersion: "\([0-9]*\.[0-9]*\.[0-9]*\)"$|\1|p' helm/child-sso-federation/ci/render-values.yaml)"
+          [[ "$ver" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "::error::cannot read openstack.compositionVersion from ci/render-values.yaml"; exit 1; }
+          v="composition.krateo.io/v${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]}"
           { echo "OPENSTACK_API_VERSION=$v"; echo "OPENSTACK_CHART_VERSION=$ver"; echo "OPENSTACK_BLUEPRINT_REF=$ver"; } >> "$GITHUB_ENV"
           echo "pinned openstack $ver ($v)"
       - name: validate the rendered Openstack CR against the blueprint schema
@@ -117,8 +118,8 @@ jobs:
           python3 hack/validate-openstack-cr.py helm/child-sso-federation "$RUNNER_TEMP/openstack.schema.json" "$OPENSTACK_API_VERSION" "$UMBRELLA" "$RUNNER_TEMP/horizon.schema.json"
 
   # keystone.backchannelLogout.enabled sets conf.horizon.backchannel_logout on the Openstack object. It is checked
-  # against the horizon chart of the openstack version this chart pins (compositionApiVersions.openstack in
-  # values.yaml, so a pin bump revalidates by itself): its values schema, and a render of the chart with the values
+  # against the horizon chart of the reference openstack version (openstack.compositionVersion in
+  # ci/render-values.yaml, so a bump revalidates by itself): its values schema, and a render of the chart with the values
   # this chart sets.
   horizon-backchannel:
     runs-on: ubuntu-latest
@@ -134,9 +135,8 @@ jobs:
         run: |
           set -euo pipefail
           pip install --quiet jsonschema pyyaml
-          # composition.krateo.io/v0-3-76 -> 0.3.76
-          OPENSTACK_BLUEPRINT_TAG="$(sed -n 's|^  openstack: "composition.krateo.io/v\([0-9]*\)-\([0-9]*\)-\([0-9]*\)"$|\1.\2.\3|p' helm/child-sso-federation/values.yaml)"
-          [[ "$OPENSTACK_BLUEPRINT_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::cannot read the pinned openstack version from values.yaml"; exit 1; }
+          OPENSTACK_BLUEPRINT_TAG="$(sed -n 's|^  compositionVersion: "\([0-9]*\.[0-9]*\.[0-9]*\)"$|\1|p' helm/child-sso-federation/ci/render-values.yaml)"
+          [[ "$OPENSTACK_BLUEPRINT_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::cannot read openstack.compositionVersion from ci/render-values.yaml"; exit 1; }
           echo "validating against the horizon chart of openstack ${OPENSTACK_BLUEPRINT_TAG}"
           sed -i "s/CHART_VERSION/0.0.0/g" helm/child-sso-federation/Chart.yaml
           mkdir -p "$RUNNER_TEMP/bp"

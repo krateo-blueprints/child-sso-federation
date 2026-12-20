@@ -1,0 +1,70 @@
+# The OpenStack version has ONE source, openstack.compositionVersion: the Openstack CR's apiVersion is derived from it,
+# the render fails without it, and it fails below the floor of what the CR sets or an enabled feature needs.
+suite: openstack version, one source
+templates:
+  - templates/61-job-openstack-instantiate.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: the CR apiVersion follows the passed version
+    set:
+      openstack.compositionVersion: "0.3.77"
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'apiVersion: composition\.krateo\.io/v0-3-77\nkind: Openstack\n'}
+  - it: another version gives another apiVersion, with multi-digit parts
+    set:
+      openstack.compositionVersion: "1.12.100"
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'apiVersion: composition\.krateo\.io/v1-12-100\n'}
+  - it: the floor itself is accepted
+    set:
+      openstack.compositionVersion: "0.3.74"
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'composition\.krateo\.io/v0-3-74\n'}
+  - it: a version change changes the job (the Job name carries a hash of the CR)
+    set:
+      openstack.compositionVersion: "0.3.77"
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - matchRegex: {path: metadata.name, pattern: '^csso-openstack-instantiate-[0-9a-f]{8}$'}
+  - it: missing, the render fails naming the key
+    asserts:
+      - failedTemplate:
+          errorPattern: 'openstack\.compositionVersion is required'
+  - it: below the floor, the render fails naming the version and the floor
+    set:
+      openstack.compositionVersion: "0.3.73"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'openstack\.compositionVersion 0\.3\.73 is below 0\.3\.74'
+  - it: not a release version, the values schema refuses it naming the key
+    set:
+      openstack.compositionVersion: "v0.3.77"
+    asserts:
+      - failedTemplate:
+          errorPattern: '/openstack/compositionVersion'
+  - it: the removed compositionApiVersions.openstack fails the render with the migration
+    set:
+      openstack.compositionVersion: "0.3.77"
+      compositionApiVersions.openstack: "composition.krateo.io/v0-3-76"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'compositionApiVersions\.openstack is removed'
+  - it: with the job off the version is not needed and nothing renders
+    set:
+      openstack.instantiate: false
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: with back-channel logout on, a version at the base floor is accepted
+    set:
+      openstack.compositionVersion: "0.3.74"
+      keystone.backchannelLogout.enabled: true
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'backchannel_logout:\n            enabled: true'}
