@@ -1,3 +1,4 @@
+{{- if .Values.openstack.instantiate }}
 {{- $ns := include "child-sso.namespace" . }}
 {{- $sa := "csso-openstack-instantiate" }}
 {{- $keycloak := include "child-sso.host.keycloak" . }}
@@ -132,3 +133,4 @@ spec:
             items:
               - key: openstack.yaml
                 path: openstack.yaml
+{{- end }}

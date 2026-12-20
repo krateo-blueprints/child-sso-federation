@@ -53,6 +53,10 @@ tenantUser:
   #   key: password
 
 openstack:
+  # Create the tenant's Openstack CR (once, never re-patched). Set false when the platform leaves creating
+  # the instance to the tenant (a portal form): the federation objects below are declared either way and
+  # connect as soon as the tenant's Keystone exists.
+  instantiate: true
   profile: identity      # identity = MariaDB+Memcached+Keystone+Glance+Horizon
   # The tunnel NIC MTU of the nodes the child's OpenStack runs on, set as the Openstack CR's
   # network.underlayMTU. openstack 0.3.74 refuses to start neutron's OVS agent when the node MTU is
@@ -64,7 +68,7 @@ openstack:
   project: ""
   # Tenant OpenStack credentials. OFF by default (a default render is unchanged). When enabled, tenant networks
   # and volumes authenticate as a per-child service user that holds ONLY `member` on `project`, not as the
-  # admin of keystone-clouds: the chart creates the user and a project-scoped clouds Secret (72) and installs
+  # admin credentials: the chart creates the user and a project-scoped clouds Secret (72) and installs
   # a tenant instance of neutron-kog and of cinder-kog on it (73), in API groups of their own so that they never
   # collide with a platform instance of the same KOG. See README "Tenant OpenStack credentials".
   tenantServiceUser:
@@ -115,23 +119,11 @@ openstack:
     readerGroups:
       - devs
 
-# Keystone admin credentials (OSH-created RC secret) used to drive the Keystone
-# REST API for federation setup + tenant-cred provisioning.
+# The Keystone admin credentials Secret the OpenStack blueprint creates (OS_* keys). The keystone KOG's
+# auth bridge mounts it directly (authBridge.openrcSecret) and re-reads it while running, so a rotated
+# or recreated admin password needs no step here and no copy of it is written anywhere else.
 keystone:
   adminSecret: keystone-keystone-admin
-  # keys within adminSecret (OSH openrc shape); fallbacks apply if a key is empty.
-  keys:
-    username: OS_USERNAME
-    password: OS_PASSWORD
-    projectName: OS_PROJECT_NAME
-    userDomainName: OS_USER_DOMAIN_NAME
-    projectDomainName: OS_PROJECT_DOMAIN_NAME
-  # Fernet resilience: on a fresh install a keystone helm re-render can wipe the
-  # keystone-fernet-keys Secret (credential-keys survive, fernet doesn't) -> token
-  # 500s (KeysNotFound). This Job repopulates the keyset if it is EMPTY + rolls
-  # keystone-api. Idempotent: a no-op when the keyset already has entries.
-  fernetEnsure:
-    enabled: true
   # OIDC Back-Channel Logout: signing out of the platform ends the user's Horizon and Keystone sessions.
   # OFF by default, because the Horizon receiver (POST /auth/backchannel-logout/) is itself off by default and
   # the migration below must be a deliberate choice. Enabling it does three things:
@@ -157,7 +149,7 @@ charts:
     version: "0.4.3"
   keystoneKog:
     url: "oci://ghcr.io/krateo-blueprints/charts/openstack-keystone-operator-kog"
-    version: "0.2.3"
+    version: "0.4.4"
   # Only used when openstack.tenantServiceUser.enabled.
   neutronKog:
     url: "oci://ghcr.io/krateo-blueprints/charts/openstack-neutron-operator-kog"
@@ -178,10 +170,14 @@ charts:
 compositionApiVersions:
   keycloak: "composition.krateo.io/v0-1-3"
   keycloakConfigKog: "composition.krateo.io/v0-4-3"
-  keystoneKog: "composition.krateo.io/v0-2-3"
+  keystoneKog: "composition.krateo.io/v0-4-4"
   neutronKog: "composition.krateo.io/v0-3-0"
   cinderKog: "composition.krateo.io/v0-1-0"
   openstack: "composition.krateo.io/v0-3-76"
+  # apiVersions of the objects the keystone KOG generates (its OpenAPI document's version and the
+  # per-kind Configuration): the Keystone federation objects declared in 10-job-preflight.
+  keystoneIdentity: "identity.openstack.krateo.io/v3-0"
+  keystoneIdentityConfiguration: "identity.openstack.krateo.io/v1alpha1"
 
 # In-cluster service endpoints (server-to-server; NOT the issuer). Admin/token
 # calls take these fast in-cluster paths, unaffected by external TLS.

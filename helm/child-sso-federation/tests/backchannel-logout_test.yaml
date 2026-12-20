@@ -1,7 +1,7 @@
 suite: back-channel logout wiring
 templates:
   - templates/50-job-realm-apply.yaml
-  - templates/70-job-keystone-federation.yaml
+  - templates/10-job-preflight-image-freshness.yaml
   - templates/61-job-openstack-instantiate.yaml
 set:
   baseHost: tenant.example.com
@@ -21,25 +21,28 @@ tests:
       - matchRegex:
           path: data["realm.yaml"]
           pattern: 'webOrigins:\n    - "https://keystone\.tenant\.example\.com"$'
-  - it: off by default - the mapping is byte-identical to the one without the switch
-    template: templates/70-job-keystone-federation.yaml
+  - it: off by default - the declared mapping carries no user id and no OIDC-sub
+    template: templates/10-job-preflight-image-freshness.yaml
     documentSelector:
       path: kind
       value: ConfigMap
     asserts:
-      - equal:
-          path: data["mapping.json"]
-          value: '{"mapping":{"rules":[{"local":[{"user":{"name":"{0}","email":"{1}","domain":{"name":"keycloak"}}},{"projects":[{"name":"p","roles":[{"name":"member"}]}]}],"remote":[{"type":"OIDC-preferred_username"},{"type":"OIDC-email"}]}]}}'
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'kind: IdentityMapping\n(.*\n)*          - user:\n              name: "\{0\}"\n              email: "\{1\}"\n(.*\n)*        remote:\n          - type: OIDC-preferred_username\n          - type: OIDC-email\n---'
+      - notMatchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'OIDC-sub|id: "\{2\}"'
   - it: explicitly false renders the same as the default
     set:
       keystone.backchannelLogout.enabled: false
-    template: templates/70-job-keystone-federation.yaml
+    template: templates/10-job-preflight-image-freshness.yaml
     documentSelector:
       path: kind
       value: ConfigMap
     asserts:
       - notMatchRegex:
-          path: data["mapping.json"]
+          path: data["keystone-identity.yaml"]
           pattern: OIDC-sub
   - it: on - the keystone client gets the receiver URL, session required and no front-channel logout
     set:
@@ -78,28 +81,28 @@ tests:
       - notMatchRegex:
           path: data["realm.yaml"]
           pattern: 'clientId: krateo-authn\n(  [^\n]*\n)*  (attributes|frontchannelLogout)'
-  - it: on - the mapping sets the user id from OIDC-sub and keeps name and email
+  - it: on - the declared mapping sets the user id from OIDC-sub and keeps name and email
     set:
       keystone.backchannelLogout.enabled: true
-    template: templates/70-job-keystone-federation.yaml
+    template: templates/10-job-preflight-image-freshness.yaml
     documentSelector:
       path: kind
       value: ConfigMap
     asserts:
-      - equal:
-          path: data["mapping.json"]
-          value: '{"mapping":{"rules":[{"local":[{"user":{"id":"{2}","name":"{0}","email":"{1}","domain":{"name":"keycloak"}}},{"projects":[{"name":"p","roles":[{"name":"member"}]}]}],"remote":[{"type":"OIDC-preferred_username"},{"type":"OIDC-email"},{"type":"OIDC-sub"}]}]}}'
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'kind: IdentityMapping\n(.*\n)*          - user:\n              id: "\{2\}"\n              name: "\{0\}"\n              email: "\{1\}"\n(.*\n)*        remote:\n          - type: OIDC-preferred_username\n          - type: OIDC-email\n          - type: OIDC-sub\n---'
   - it: the schema refuses a non-boolean switch
     set:
       keystone.backchannelLogout.enabled: "yes"
-    template: templates/70-job-keystone-federation.yaml
+    template: templates/10-job-preflight-image-freshness.yaml
     asserts:
       - failedTemplate:
           errorPattern: "backchannelLogout"
   - it: the schema refuses an unknown key under the switch
     set:
       keystone.backchannelLogout.url: "http://x"
-    template: templates/70-job-keystone-federation.yaml
+    template: templates/10-job-preflight-image-freshness.yaml
     asserts:
       - failedTemplate:
           errorPattern: "backchannelLogout"

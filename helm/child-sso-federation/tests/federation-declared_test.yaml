@@ -1,0 +1,50 @@
+suite: keystone federation is declared, not scripted
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: the keystone KOG's bridge reads the blueprint's admin Secret, not a copy
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["keystone-kog.yaml"]
+          pattern: 'openrcSecret: "keystone-keystone-admin"'
+      - notMatchRegex:
+          path: data["keystone-kog.yaml"]
+          pattern: 'cloudsSecret'
+  - it: the federation objects are declared in the preflight manifests
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'kind: IdentityFederationProvider'
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'kind: IdentityMapping'
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'kind: IdentityFederationProtocol'
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'domain: "keycloak"'
+  - it: instantiate defaults to true and renders the Openstack job
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - hasDocuments:
+          count: 5
+  - it: instantiate false renders no Openstack job at all
+    template: templates/61-job-openstack-instantiate.yaml
+    set:
+      openstack.instantiate: false
+    asserts:
+      - hasDocuments:
+          count: 0
