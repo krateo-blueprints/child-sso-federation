@@ -50,7 +50,7 @@ metadata:
 rules:
   - apiGroups: ["composition.krateo.io"]
     resources: ["openstacks"]
-    verbs: ["get", "list", "create"]
+    verbs: [{{ if .Values.openstack.adoptExisting }}"get", "list", "create", "patch"{{ else }}"get", "list", "create"{{ end }}]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -68,16 +68,36 @@ subjects:
     name: {{ $sa }}
     namespace: {{ $ns }}
 ---
+{{- /* The Openstack CR carries the marker label krateo.io/created-by=child-sso-federation (files/openstack-cr.yaml). The job CREATES the CR
+       (atomic: no get-then-apply race) and never writes to an existing one. On AlreadyExists it reads the marker: ours -> untouched,
+       exit 0; not ours -> exit 1, because the federation settings were then not applied. openstack.adoptExisting is the operator's
+       assertion that a CR without the marker was made by an older version of this job: the job then adds the label only. */ -}}
 {{- $script := printf `set -eu
 NS="%s"
-if kubectl -n "$NS" get openstack openstack >/dev/null 2>&1; then
-  echo "[openstack-instantiate] Openstack CR already exists — leaving it UNTOUCHED (fernet-safe, never re-patch)"
+ADOPT="%s"
+KEY="krateo.io/created-by"
+VAL="child-sso-federation"
+if out=$(kubectl create -f /manifests/openstack.yaml 2>&1); then
+  echo "[openstack-instantiate] created the Openstack CR with FINAL federation componentValues (once)"
   exit 0
 fi
-echo "[openstack-instantiate] creating Openstack CR with FINAL federation componentValues (once)"
-kubectl apply -f /manifests/openstack.yaml
-echo "[openstack-instantiate] done"
-` $ns }}
+case "$out" in
+  *AlreadyExists*) ;;
+  *) echo "[openstack-instantiate] create failed: $out" >&2; exit 1 ;;
+esac
+have=$(kubectl -n "$NS" get openstack openstack -o jsonpath='{.metadata.labels.krateo\.io/created-by}')
+if [ "$have" = "$VAL" ]; then
+  echo "[openstack-instantiate] Openstack CR already exists and carries $KEY=$VAL — leaving it UNTOUCHED (fernet-safe, never re-patch)"
+  exit 0
+fi
+if [ -z "$have" ] && [ "$ADOPT" = "true" ]; then
+  echo "[openstack-instantiate] openstack.adoptExisting=true: the existing Openstack CR has no $KEY label; adding the label only (no spec change)"
+  kubectl -n "$NS" label openstack openstack "$KEY=$VAL"
+  exit 0
+fi
+echo "[openstack-instantiate] an Openstack CR 'openstack' exists in $NS that this chart did not create ($KEY is '${have:-absent}'); the federation settings were NOT applied. Delete it so this job can create it, or, if an older version of this job created it, set openstack.adoptExisting=true to label it as ours (an assertion by the operator; the spec is not changed)" >&2
+exit 1
+` $ns (.Values.openstack.adoptExisting | default false | toString) }}
 {{- $suffix := (printf "%s%s" $cr $script | sha256sum | trunc 8) }}
 apiVersion: v1
 kind: ConfigMap

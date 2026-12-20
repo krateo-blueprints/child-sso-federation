@@ -62,6 +62,11 @@ openstack:
   # childKrateo.openstack.version); the Openstack CR's apiVersion is derived from it (0.3.77 -> composition.krateo.io/v0-3-77),
   # so there is one source. The render fails below 0.3.74, or below what an enabled feature needs.
   compositionVersion: ""
+  # Migration only. The job creates the Openstack CR with the label krateo.io/created-by=child-sso-federation and, when a CR named
+  # `openstack` already exists, leaves it alone only if it carries that label; one without it fails the job (the federation settings
+  # were not applied). Set true ONLY when an older version of this job created the CR (before the label existed): the job then adds the
+  # label and nothing else (no spec change). It is the operator's assertion that the CR came from this chart.
+  adoptExisting: false
   profile: identity      # identity = MariaDB+Memcached+Keystone+Glance+Horizon
   # The tunnel NIC MTU of the nodes the child's OpenStack runs on, set as the Openstack CR's
   # network.underlayMTU. openstack 0.3.74 refuses to start neutron's OVS agent when the node MTU is
