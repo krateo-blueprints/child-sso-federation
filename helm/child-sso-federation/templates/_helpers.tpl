@@ -57,7 +57,7 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- $v := required "openstack.compositionVersion is required when openstack.instantiate=true (X.Y.Z, the chart version of the Openstack CompositionDefinition registered on the platform; the Openstack CR's apiVersion is derived from it); set it, or set openstack.instantiate=false" .Values.openstack.compositionVersion | toString -}}
 {{- if not (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+$" $v) -}}
 {{- fail (printf "openstack.compositionVersion %q is not a release version X.Y.Z" $v) -}}
-{{- end -}}
+{{- else -}}
 {{- $floors := list (dict "need" "the Openstack CR (network.underlayMTU)" "min" "0.3.74") -}}
 {{- if .Values.keystone.backchannelLogout.enabled -}}
 {{- $floors = append $floors (dict "need" "keystone.backchannelLogout.enabled (the Horizon back-channel receiver)" "min" "0.3.50") -}}
@@ -65,6 +65,7 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- range $f := $floors -}}
 {{- if semverCompare (printf "<%s" $f.min) $v -}}
 {{- fail (printf "openstack.compositionVersion %s is below %s, which %s needs; set a version >= %s" $v $f.min $f.need $f.min) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- printf "composition.krateo.io/v%s" (replace "." "-" $v) -}}
