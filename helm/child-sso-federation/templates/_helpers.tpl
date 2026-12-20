@@ -41,6 +41,36 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- required "openstack.project is required (the Keystone project federated users are provisioned into)" .Values.openstack.project -}}
 {{- end -}}
 
+{{/* -------- the OpenStack blueprint version: ONE source, openstack.compositionVersion --------
+     The Openstack CR's apiVersion is derived from it (core-provider serves a chart version X.Y.Z as composition.krateo.io/vX-Y-Z),
+     so the CR can only address the version the platform registered. The same value must be the chart version of the Openstack
+     CompositionDefinition the platform registers; nothing else in this chart carries an OpenStack version.
+     Required, no default. Refused when below the floor of anything the CR sets. Floors (tags of krateo-blueprints/krateo-openstack-blueprint):
+       0.3.74  the CR always sets network.underlayMTU, which the umbrella chart's values schema declares from 0.3.74 (first tag with it; below it the field is ignored)
+       0.3.50  keystone.backchannelLogout.enabled sets conf.horizon.backchannel_logout and needs the Horizon receiver
+               including the WebSSO token revoke; both are in 0.3.50 and later (0.3.48 has the receiver, 0.3.50 the revoke).
+     The highest floor of what is enabled applies, so the back-channel floor is today below the base floor. */}}
+{{- define "child-sso.openstack.compositionVersion" -}}
+{{- if hasKey (.Values.compositionApiVersions | default dict) "openstack" -}}
+{{- fail "compositionApiVersions.openstack is removed: the OpenStack version has one source. Set openstack.compositionVersion (X.Y.Z, the chart version of the Openstack CompositionDefinition on the platform) and drop compositionApiVersions.openstack" -}}
+{{- end -}}
+{{- $v := required "openstack.compositionVersion is required when openstack.instantiate=true (X.Y.Z, the chart version of the Openstack CompositionDefinition registered on the platform; the Openstack CR's apiVersion is derived from it); set it, or set openstack.instantiate=false" .Values.openstack.compositionVersion | toString -}}
+{{- if not (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+$" $v) -}}
+{{- fail (printf "openstack.compositionVersion %q is not a release version X.Y.Z" $v) -}}
+{{- else -}}
+{{- $floors := list (dict "need" "the Openstack CR (network.underlayMTU)" "min" "0.3.74") -}}
+{{- if .Values.keystone.backchannelLogout.enabled -}}
+{{- $floors = append $floors (dict "need" "keystone.backchannelLogout.enabled (the Horizon back-channel receiver)" "min" "0.3.50") -}}
+{{- end -}}
+{{- range $f := $floors -}}
+{{- if semverCompare (printf "<%s" $f.min) $v -}}
+{{- fail (printf "openstack.compositionVersion %s is below %s, which %s needs; set a version >= %s" $v $f.min $f.need $f.min) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- printf "composition.krateo.io/v%s" (replace "." "-" $v) -}}
+{{- end -}}
+
 {{- define "child-sso.host.keycloak" -}}
 {{- .Values.hosts.keycloak | default (printf "keycloak.%s" (include "child-sso.baseHost" .)) -}}
 {{- end -}}

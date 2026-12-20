@@ -93,6 +93,7 @@
       "properties": {
         "instantiate": {"type": "boolean", "description": "Create the tenant's Openstack CR (once). False leaves creating the instance to the tenant; the Keystone federation objects are declared either way."},
         "project": {"type": "string", "description": "Required; no default. Keystone project federated users are provisioned into."},
+        "compositionVersion": {"type": "string", "pattern": "^([0-9]+\\.[0-9]+\\.[0-9]+)?$", "description": "X.Y.Z of the OpenStack blueprint: required when instantiate is true; the Openstack CR's apiVersion is derived from it (the one OpenStack version)."},
         "underlayMTU": {
           "type": "integer",
           "minimum": 1280,

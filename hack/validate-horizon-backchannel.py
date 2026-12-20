@@ -5,13 +5,16 @@ into the receiver's settings.
 
 usage: validate-horizon-backchannel.py <this chart dir> <horizon chart dir (dependencies built)> 
 """
-import base64, json, subprocess, sys, tempfile, os
+import base64, json, re, subprocess, sys, tempfile, os
 import jsonschema, yaml
 
 chart, horizon = sys.argv[1:3]
+# The one OpenStack version this chart is given: the reference version CI renders with.
+VERSION = re.search(r'compositionVersion: "([0-9.]+)"', open(os.path.join(chart, "ci", "render-values.yaml")).read()).group(1)
 BASE = ["--set", "baseHost=tenant.example.com", "--set", "tenantUser.username=example-user",
         "--set", "openstack.project=example-project", "--set", "mfa.username=example-user",
-        "--set", "mfa.adminGroup=example-admins"]
+        "--set", "mfa.adminGroup=example-admins",
+        "--set", "openstack.compositionVersion=" + VERSION]
 
 
 def tpl(*extra):

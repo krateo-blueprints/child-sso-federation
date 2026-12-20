@@ -5,7 +5,7 @@
 {{- $keystone := include "child-sso.host.keystone" . }}
 {{- $horizon := include "child-sso.host.horizon" . }}
 {{- $cr := .Files.Get "files/openstack-cr.yaml" }}
-{{- $cr = $cr | replace "__APIVERSION__" .Values.compositionApiVersions.openstack }}
+{{- $cr = $cr | replace "__APIVERSION__" (include "child-sso.openstack.compositionVersion" .) }}
 {{- $cr = $cr | replace "__NAMESPACE__" $ns }}
 {{- $cr = $cr | replace "__PROFILE__" .Values.openstack.profile }}
 {{- $cr = $cr | replace "__UNDERLAY_MTU__" (toString (int .Values.openstack.underlayMTU)) }}

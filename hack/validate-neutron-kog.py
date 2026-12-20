@@ -42,7 +42,8 @@ tgz = next(tmp.glob("*.tgz"))
 check(True, f"chart {k['url']} {k['version']} pulled by version and digest {k['digest']}")
 
 base = ["--set", "baseHost=tenant.example.com", "--set", "tenantUser.username=u", "--set", "openstack.project=p",
-        "--set", "mfa.username=u", "--set", "mfa.adminGroup=g"]
+        "--set", "mfa.username=u", "--set", "mfa.adminGroup=g",
+        "--set", "openstack.compositionVersion=0.3.77"]
 
 
 def composition(*sets):

@@ -6,6 +6,8 @@ baseHost: tenant.example.com
 tenantUser:
   username: example-user
 openstack:
+  # The reference OpenStack version CI validates the Openstack CR against (schema, horizon chart); the latest release.
+  compositionVersion: "0.3.77"
   project: example-project
 mfa:
   username: example-user
