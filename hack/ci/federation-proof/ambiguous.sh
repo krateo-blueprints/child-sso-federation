@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Case (f): an ambiguous create recovers. Usage: ambiguous.sh before|after|control
-#   before   Keystone answers the first 2 POSTs to /v3/domains and /v3/projects with 503 WITHOUT having done
+#   before   (dispatch-only measurement; the default run uses hold.sh, known defect oasgen-provider#901) Keystone answers the first 2 POSTs to /v3/domains and /v3/projects with 503 WITHOUT having done
 #            them (a real Keystone behind a fault proxy: only the response is altered, Keystone is not stubbed).
 #   after    Keystone commits the first 2 creates but the caller gets a 502 (response lost).
 #   control  no fault; a project with the SAME NAME exists in ANOTHER domain beforehand and must not be adopted.

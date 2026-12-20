@@ -108,7 +108,7 @@ jobs:
         if: always()
         run: grep -E '^PROOF-' upgrade.log || true
   ambiguous:
-    if: ${{ !startsWith(inputs.only_variant, 'group') && inputs.only_variant != 'recovery' && !startsWith(inputs.only_variant, 'recreate') && inputs.only_variant != 'annotate' && !startsWith(inputs.only_variant, 'delete-') && !startsWith(inputs.only_variant, 'rdc-1298') && inputs.only_variant != 'fresh' && inputs.only_variant != 'latch-clear' && inputs.only_variant != 'latch-clear-post' && inputs.only_variant != 'post-duplicate' }}
+    if: ${{ !startsWith(inputs.only_variant, 'group') && inputs.only_variant != 'recovery' && !startsWith(inputs.only_variant, 'recreate') && inputs.only_variant != 'annotate' && !startsWith(inputs.only_variant, 'delete-') && !startsWith(inputs.only_variant, 'rdc-1298') && inputs.only_variant != 'fresh' && inputs.only_variant != 'latch-clear' && inputs.only_variant != 'latch-clear-post' && inputs.only_variant != 'post-duplicate' && inputs.only_variant != 'hold' }}
     name: ambiguous create recovers (${{ matrix.variant }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -119,7 +119,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: ${{ fromJSON(inputs.only_variant != '' && format('["{0}"]', inputs.only_variant) || '["before","after","control"]') }}
+        variant: ${{ fromJSON(inputs.only_variant != '' && format('["{0}"]', inputs.only_variant) || '["after","control"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
@@ -146,6 +146,45 @@ jobs:
       - name: result lines
         if: always()
         run: grep -E '^(PROOF-|f-state|ATTR|PREDICTION|LATCH)' ambiguous.log || true
+  hold:
+    # Known defect oasgen-provider#901 (https://github.com/krateo-platformops/oasgen-provider/issues/901): a create that
+    # got a 5xx before it reached Keystone is correctly never blindly retried, but nothing bounds the wait. The
+    # IdentityDomain stays Ready=False (CreateOutcomeUnknown) with external-create-pending set, and no second create is
+    # sent. This job passes while it sees exactly that hold, and fails with a message naming #901 when the hold is
+    # gone, so a fix cannot go unnoticed. This chart does not cause the hold and does not change it.
+    if: ${{ inputs.only_variant == '' || inputs.only_variant == 'hold' }}
+    name: uncommitted ambiguous create holds (known defect oasgen-provider#901)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KOG_REF: ${{ inputs.kog_ref }}
+      OASGEN_VERSION: ${{ inputs.oasgen_version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: validate kog_ref
+        if: env.KOG_REF != ''
+        run: |
+          [[ "$KOG_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kog_ref must be a full 40-character lowercase SHA"; exit 1; }
+      - name: checkout the keystone KOG at kog_ref
+        if: env.KOG_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/openstack-keystone-operator-kog
+          ref: ${{ inputs.kog_ref }}
+          path: kog-src
+      - name: package the KOG chart from source
+        if: env.KOG_REF != ''
+        shell: bash
+        run: hack/ci/federation-proof/kog-from-source.sh "$KOG_REF" kog-src
+      - name: hold
+        shell: bash
+        run: hack/ci/federation-proof/hold.sh 2>&1 | tee hold.log
+      - name: result lines
+        if: always()
+        run: grep -E '^(PROOF-|HOLD-)' hold.log || true
   group:
     # Dispatch-only (only_variant=group or group-after); NOT part of the default set. It documents a known released
     # defect: rest-dynamic-controller's findby drops the domain filter (oasgen-provider #1296), so an IdentityGroup
