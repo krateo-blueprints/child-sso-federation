@@ -137,8 +137,9 @@ resets the SAME password/OTP every run (idempotent, never rotates).
 
 {{/*
 -------- generic init-container wait-loop --------
-Usage: {{ include "child-sso.waitloop" (dict "cmd" "<test cmd>" "msg" "<desc>" "root" .) }}
-Renders a container spec entry (image + shell that polls until `cmd` succeeds).
+Usage: {{ include "child-sso.waitloop" (dict "cmd" "<test cmd>" "msg" "<desc>" "root" . "onTimeout" "<optional shell>") }}
+Renders a container spec entry (image + shell that polls until `cmd` succeeds). `onTimeout`, when given, runs just
+before the timeout exit; use it to print a named cause (for example a CRD that is absent) instead of only the generic gate.
 */}}
 {{- define "child-sso.waitloop" -}}
 - name: wait
@@ -154,6 +155,9 @@ Renders a container spec entry (image + shell that polls until `cmd` succeeds).
       until {{ .cmd }}; do
         if [ "$(date +%s)" -ge "$deadline" ]; then
           echo "[wait] TIMEOUT waiting for: {{ .msg }}" >&2
+          {{- with .onTimeout }}
+          {{ . }}
+          {{- end }}
           exit 1
         fi
         echo "[wait] not ready ({{ .msg }}); retrying in 5s"

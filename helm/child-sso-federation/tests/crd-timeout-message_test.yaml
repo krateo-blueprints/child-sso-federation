@@ -1,0 +1,16 @@
+suite: a wait that times out on an absent CRD names it
+templates:
+  - templates/60-job-authn-oidcconfig.yaml
+set:
+  baseHost: tenant.example.com
+  tenantUser.username: u
+  openstack.project: p
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: the authn OIDCConfig job names the missing portal CRD on timeout
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: "CRD oidcconfigs.oidc.authn.krateo.io not present: enable the portal feature on this platform"
