@@ -170,6 +170,8 @@ sessions, through OIDC Back-Channel Logout from Keycloak to Horizon's receiver
 - the Keystone federation mapping: the user id is set from `OIDC-sub` (`"id": "{2}"`), so the logout token's `sub`
   equals the federated user's `unique_id`. Name and email are mapped as before.
 
+What a sign-out ends: the user's Horizon session, the Keystone session, and the browser's WebSSO Keystone token, which the receiver revokes. Only other Keystone tokens, such as application credentials or tokens issued through the CLI, live until they expire.
+
 Migration: Keystone keys a federated user by (identity provider, protocol, `unique_id`) and derives its public
 user id from the domain and `unique_id`. Today `unique_id` is the user name; with the switch on it is the Keycloak
 `sub`. Each existing user therefore gets a new shadow user at their next login. The mapped `member` role on the
