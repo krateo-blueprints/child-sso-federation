@@ -1,0 +1,36 @@
+suite: the KOG jobs wait for a CRD with a deadline and name it on timeout
+templates:
+  - templates/73-job-tenant-kogs.yaml
+  - templates/74-job-platform-neutron-kog.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: acme
+  mfa.username: u
+  mfa.adminGroup: g
+  waitTimeoutSeconds: 1234
+  openstack.tenantServiceUser.enabled: true
+  openstack.platformNeutron.enabled: true
+tests:
+  - it: the tenant KOG job bounds both waits by waitTimeoutSeconds and names the CRD
+    template: templates/73-job-tenant-kogs.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: 'deadline=\$\(\( \$\(date \+%s\) \+ 1234 \)\)'
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: 'TIMEOUT: CRD \$1 not present'
+      - notMatchRegex:
+          path: data["run.sh"]
+          pattern: 'until kubectl get crd "\$crd"'
+  - it: the platform neutron job bounds its wait by waitTimeoutSeconds and names the CRD
+    template: templates/74-job-platform-neutron-kog.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: 'deadline=\$\(\( \$\(date \+%s\) \+ 1234 \)\)'
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: 'wait_crd openstackneutronoperatorkogs\.composition\.krateo\.io "core-provider has not generated it'

@@ -153,23 +153,30 @@ spec:
 ` $ns $ng $nc $cg $cc }}
 {{- $script := printf `set -eu
 NS="%[1]s"
+wait_crd() {
+  deadline=$(( $(date +%%s) + %[3]d ))
+  until kubectl get crd "$1" >/dev/null 2>&1; do
+    [ "$(date +%%s)" -lt "$deadline" ] || { echo "[tenant-kogs] TIMEOUT: CRD $1 not present: $2" >&2; exit 1; }
+    echo "[tenant-kogs] waiting for $1"; sleep 5
+  done
+}
 echo "[tenant-kogs] clearing the Crossplane external-create-pending guard on the KOG CDs"
 for cd in openstack-neutron-operator-kog openstack-cinder-provider-kog; do
   kubectl -n "$NS" annotate compositiondefinition "$cd" krateo.io/external-create-pending- >/dev/null 2>&1 || true
 done
 for crd in openstackneutronoperatorkogs.composition.krateo.io openstackcinderproviderkogs.composition.krateo.io; do
-  until kubectl get crd "$crd" >/dev/null 2>&1; do echo "[tenant-kogs] waiting for $crd"; sleep 5; done
+  wait_crd "$crd" "core-provider has not generated it from the KOG CompositionDefinition; check core-provider and the operator bootstrap"
 done
 echo "[tenant-kogs] instantiating the tenant KOG Compositions (server-side apply, idempotent)"
 kubectl apply --server-side --force-conflicts -f /manifests/neutron-kog.yaml
 kubectl apply --server-side --force-conflicts -f /manifests/cinder-kog.yaml
 for crd in %[2]s; do
-  until kubectl get crd "$crd" >/dev/null 2>&1; do echo "[tenant-kogs] waiting for $crd"; sleep 5; done
+  wait_crd "$crd" "the KOG has not generated it from its restdefinitions; check the oasgen provider and the KOG Composition"
 done
 echo "[tenant-kogs] applying the per-kind Configurations"
 kubectl apply --server-side --force-conflicts -f /manifests/configurations.yaml
 echo "[tenant-kogs] done"
-` $ns (join " " (list (printf "neutronnetworkconfigurations.%s" $ng) (printf "neutronsubnetconfigurations.%s" $ng) (printf "neutronrouterconfigurations.%s" $ng) (printf "neutronrouterinterfaceconfigurations.%s" $ng) (printf "volumeconfigurations.%s" $cg))) }}
+` $ns (join " " (list (printf "neutronnetworkconfigurations.%s" $ng) (printf "neutronsubnetconfigurations.%s" $ng) (printf "neutronrouterconfigurations.%s" $ng) (printf "neutronrouterinterfaceconfigurations.%s" $ng) (printf "volumeconfigurations.%s" $cg))) (.Values.waitTimeoutSeconds | int) }}
 {{- $cmData := dict "neutron-kog.yaml" $neutronKogCR "cinder-kog.yaml" $cinderKogCR "configurations.yaml" $configs "run.sh" $script }}
 {{- $suffix := ($cmData | toYaml | sha256sum | trunc 8) }}
 apiVersion: v1
