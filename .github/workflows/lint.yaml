@@ -20,7 +20,11 @@ jobs:
       - uses: azure/setup-helm@v4
         with:
           version: v3.19.0
-      - name: python unit tests (mfa bootstrap scripts)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet pyyaml
+      - name: python unit tests (mfa bootstrap scripts, the Openstack instantiate job)
         run: python3 -I -m unittest discover -s tests -v
       - name: helm unittest
         run: |
