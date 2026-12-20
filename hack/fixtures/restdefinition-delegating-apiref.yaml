@@ -1,0 +1,17 @@
+# Self-test input for hack/check-no-delegating-apiref.py: a RestDefinition that delegates observe to another API
+# through observeApiRef. The check must refuse it.
+apiVersion: ogen.krateo.io/v1alpha1
+kind: RestDefinition
+metadata:
+  name: fixture-delegating
+spec:
+  resourceGroup: fixture.example.org
+  resource:
+    kind: Fixture
+    verbsDescription:
+      - action: get
+        method: GET
+        path: /fixtures/{id}
+    observeApiRef:
+      name: fixture-observe
+      namespace: default
