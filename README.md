@@ -16,6 +16,29 @@ hooks):
   second factor) to DELETE a `composition.krateo.io` — enforced against the child's own apiserver
   (paired with `selfservice-krateo` ≥ 0.2.4 which wires `--authentication-config`).
 
+## Requirements
+
+The target platform must serve the kinds below before this chart is installed. Where a missing kind fails depends on who applies it.
+
+| Kind | apiVersion | Comes from | Applied by | When it is used | If absent |
+|---|---|---|---|---|---|
+| `Markdown` | `widgets.templates.krateo.io/v1beta1` | portal feature (frontend) | Helm (`templates/90-widget.yaml`) | `widget.enabled` (default true) | the Helm install fails on an unknown kind |
+| `User` | `basic.authn.krateo.io/v1alpha1` | portal feature (authn) | Helm (`templates/07-basic-user.yaml`) | `tenantUser.username` is set | the Helm install fails on an unknown kind |
+| `OIDCConfig` | `oidc.authn.krateo.io/v1alpha1` | portal feature (authn) | the authn job (`templates/60-job-authn-oidcconfig.yaml`), at runtime | always | the job waits up to `waitTimeoutSeconds`, then exits non-zero with `CRD oidcconfigs.oidc.authn.krateo.io not present: enable the portal feature on this platform` |
+| `CompositionDefinition` | `core.krateo.io/v1alpha1` | core-provider | Helm (`templates/00-compositiondefinitions.yaml`) | always | the Helm install fails on an unknown kind |
+| Keycloak and OpenStack KOG kinds (`keycloaks`, `keycloakclients.keycloak.ogen.krateo.io`, `openstacks.composition.krateo.io`, the `identity.openstack.krateo.io` kinds, ...) | generated at runtime | core-provider and the oasgen provider, from the CompositionDefinitions above | the bootstrap jobs | always | the job waits, then exits non-zero naming the missing CRD |
+
+Enable the portal feature on the platform (the Krateo installer's `features.portal`) before installing this chart. To check:
+
+```sh
+kubectl api-resources --api-group=widgets.templates.krateo.io
+kubectl api-resources --api-group=basic.authn.krateo.io
+kubectl api-resources --api-group=oidc.authn.krateo.io
+kubectl api-resources --api-group=core.krateo.io
+```
+
+Each command must list its kinds (`Markdown`, `User`, `OIDCConfig`, `CompositionDefinition`).
+
 ## Required values (no defaults)
 Run-specific values are inputs, never baked defaults. The render fails with a message naming the key when one is missing:
 

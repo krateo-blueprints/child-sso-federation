@@ -108,13 +108,20 @@ spec:
 ` .Values.compositionApiVersions.neutronKog $p.name $ns .Values.keystone.adminSecret ($p.upstreamEndpoint | quote) }}
 {{- $script := printf `set -eu
 NS="%[1]s"
+wait_crd() {
+  deadline=$(( $(date +%%s) + %[2]d ))
+  until kubectl get crd "$1" >/dev/null 2>&1; do
+    [ "$(date +%%s)" -lt "$deadline" ] || { echo "[platform-neutron-kog] TIMEOUT: CRD $1 not present: $2" >&2; exit 1; }
+    echo "[platform-neutron-kog] waiting for $1"; sleep 5
+  done
+}
 echo "[platform-neutron-kog] clearing the Crossplane external-create-pending guard on the neutron KOG CD"
 kubectl -n "$NS" annotate compositiondefinition openstack-neutron-operator-kog krateo.io/external-create-pending- >/dev/null 2>&1 || true
-until kubectl get crd openstackneutronoperatorkogs.composition.krateo.io >/dev/null 2>&1; do echo "[platform-neutron-kog] waiting for the Composition CRD"; sleep 5; done
+wait_crd openstackneutronoperatorkogs.composition.krateo.io "core-provider has not generated it from the neutron KOG CompositionDefinition; check core-provider and the operator bootstrap"
 echo "[platform-neutron-kog] instantiating the platform neutron KOG Composition (server-side apply, idempotent)"
 kubectl apply --server-side --force-conflicts -f /manifests/neutron-kog.yaml
 echo "[platform-neutron-kog] done"
-` $ns }}
+` $ns (.Values.waitTimeoutSeconds | int) }}
 {{- $cmData := dict "neutron-kog.yaml" $neutronKogCR "run.sh" $script }}
 {{- $suffix := ($cmData | toYaml | sha256sum | trunc 8) }}
 apiVersion: v1
