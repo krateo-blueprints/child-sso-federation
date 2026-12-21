@@ -213,9 +213,9 @@ images:
   # kubectl + curl + jq — used by every bootstrap Job (wait-loops +
   # idempotent apply + Admin/Keystone API calls). NB: NO openssl (alpine/k8s
   # ships none) — random creds are generated from /dev/urandom.
-  tools: "alpine/k8s:1.31.1"
+  tools: "alpine/k8s:1.31.1@sha256:dfe8c7a06c41d0b6e8757da99531f8f302e9a2687fa0155af4c4087df585c9c8"
   # python3 stdlib — runs the Keycloak step-up Admin-API flow-builders (MFA).
-  python: "python:3.12-alpine"
+  python: "python:3.12-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc"
   toolsPullPolicy: IfNotPresent
 
 # child-stale-image-cache handling: the installer pins a stale core-provider
