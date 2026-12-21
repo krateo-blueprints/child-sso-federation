@@ -307,6 +307,51 @@ def case_b2(kcadm, uid):
            f"the user's session intact={alive}")
 
 
+def case_h(kcadm, uid):
+    """The admin ends ALL sessions of a user who is signed in from two separate browsers: what ends, how fast, and what is left.
+
+    Keycloak delivered one logout token for a user with several sessions in earlier runs. This measures the outcome for
+    two browsers: Horizon session, Keystone token and the Apache module's own session of each, right after the logout and
+    after the token life (SESSION_SECONDS). The case passes when nothing that carries access is left after the token life; the
+    module sessions are reported, because a surviving one lets the same browser fetch a new token without signing in.
+    """
+    out = []
+    ses = []
+    for _ in range(2):
+        b = Browser()
+        s, t, _, _ = websso(b, "dave")
+        hb, _ = horizon_login(t)
+        ses.append((b, t, hb))
+    alive0 = [horizon_alive(x[2])[0] for x in ses]
+    t0 = time.time()
+    kca("POST", f"/{REALM}/users/{uid['dave']}/logout", kcadm)
+    gone_at = [None, None]
+    for _ in range(20):
+        time.sleep(1)
+        for i, x in enumerate(ses):
+            if gone_at[i] is None and not horizon_alive(x[2])[0]:
+                gone_at[i] = round(time.time() - t0, 1)
+        if all(g is not None for g in gone_at):
+            break
+    def module_state():
+        st = []
+        for x in ses:
+            rr, _ = x[0].follow("https://keystone.proof.test/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/websso?origin="
+                                + up.quote("https://horizon.proof.test/auth/websso/", safe=""))
+            st.append("token page" if 'name="token"' in rr.text else ("login form" if "kc-form-login" in rr.text else "other %s" % rr.status_code))
+        return st
+    mod_now = module_state()
+    tok_now = [validate(ks_admin_token(), x[1]).status_code == 200 for x in ses]
+    time.sleep(TTL + 10)
+    hz_late = [horizon_alive(x[2])[0] for x in ses]
+    tok_late = [validate(ks_admin_token(), x[1]).status_code == 200 for x in ses]
+    mod_late = module_state()
+    ok = alive0 == [True, True] and not any(hz_late) and not any(tok_late)
+    result("h", ok, f"two browsers, one user, admin logout of all sessions: both signed in before={alive0}; Horizon session ended after (seconds)={gone_at}; "
+           f"right after: module session says {mod_now}, keystone token still valid={tok_now}; after {TTL}s+10: Horizon alive={hz_late}, keystone token valid={tok_late}, "
+           f"module session says {mod_late} ('token page' = that browser can still fetch a new token without signing in)")
+
+
 def main():
     kcadm, uid, gids = setup_keycloak()
     at, dom, proj = setup_keystone()
@@ -439,6 +484,7 @@ def main():
     result("e-no-other-way", rescope_ok, "token rescoped after the group was removed expires no later than the original")
 
     case_b2(kc_admin(), uid)
+    case_h(kc_admin(), uid)
     case_g(kcadm, uid, gids, at, proj)
     sys.exit(0 if all(RESULTS) else 1)
 
