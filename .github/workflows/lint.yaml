@@ -51,15 +51,15 @@ jobs:
             helm lint "$dir"
             if [ "$(basename "$dir")" = child-sso-federation ]; then
               base="--set baseHost=tenant.example.com --set tenantUser.username=example-user"
-              full="$base --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set mfa.username=example-user --set mfa.adminGroup=example-admins"
+              full="$base --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set openstack.osInterface=internal --set openstack.underlayMTU=1460 --set mfa.username=example-user --set mfa.adminGroup=example-admins"
               helm template t "$dir" $full >/dev/null
               # mfa enabled (default) with the keys missing must fail, naming the key
               for k in mfa.username mfa.adminGroup openstack.project openstack.compositionVersion; do
                 args="$full"; case $k in
-                  mfa.username) args="$base --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set mfa.adminGroup=example-admins";;
-                  mfa.adminGroup) args="$base --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set mfa.username=example-user";;
-                  openstack.compositionVersion) args="$base --set openstack.project=example-project --set mfa.username=example-user --set mfa.adminGroup=example-admins";;
-                  openstack.project) args="$base --set openstack.compositionVersion=0.3.77 --set mfa.username=example-user --set mfa.adminGroup=example-admins";;
+                  mfa.username) args="$base --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set openstack.osInterface=internal --set openstack.underlayMTU=1460 --set mfa.adminGroup=example-admins";;
+                  mfa.adminGroup) args="$base --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set openstack.osInterface=internal --set openstack.underlayMTU=1460 --set mfa.username=example-user";;
+                  openstack.compositionVersion) args="$base --set openstack.project=example-project --set openstack.osInterface=internal --set openstack.underlayMTU=1460 --set mfa.username=example-user --set mfa.adminGroup=example-admins";;
+                  openstack.project) args="$base --set openstack.compositionVersion=0.3.77 --set openstack.osInterface=internal --set openstack.underlayMTU=1460 --set mfa.username=example-user --set mfa.adminGroup=example-admins";;
                 esac
                 if out=$(helm template t "$dir" $args 2>&1); then echo "::error::render succeeded without $k"; exit 1; fi
                 echo "$out" | grep -q "$k is required" || { echo "::error::failure does not name $k: $out"; exit 1; }
@@ -70,7 +70,7 @@ jobs:
               helm template t "$dir" $full --set openstack.platformNeutron.enabled=true >/dev/null
               helm template t "$dir" $full --set openstack.tenantServiceUser.enabled=true --set openstack.platformNeutron.enabled=true >/dev/null
               # mfa disabled needs neither mfa key
-              helm template t "$dir" $base --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set mfa.enabled=false >/dev/null
+              helm template t "$dir" $base --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set openstack.osInterface=internal --set openstack.underlayMTU=1460 --set mfa.enabled=false >/dev/null
             else
               helm template t "$dir" --set baseHost=tenant.example.com --set tenantUser.username=example-user >/dev/null
             fi

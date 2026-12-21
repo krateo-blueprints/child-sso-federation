@@ -109,7 +109,12 @@
           "type": "integer",
           "minimum": 1280,
           "maximum": 9216,
-          "description": "Tunnel NIC MTU of the host nodes, set as the Openstack CR's network.underlayMTU (GKE: 1460)."
+          "description": "Required when instantiate is true; no default. Tunnel NIC MTU of the host nodes, set as the Openstack CR's network.underlayMTU."
+        },
+        "osInterface": {
+          "type": "string",
+          "enum": ["public", "internal", "admin"],
+          "description": "Required wherever an OpenStack operator auth bridge is rendered (preflight.enabled, platformNeutron.enabled, tenantServiceUser.enabled); no default. The catalog interface the bridges use as OS_INTERFACE."
         },
         "tenantServiceUser": {
           "type": "object",

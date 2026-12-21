@@ -139,6 +139,7 @@ spec:
   authBridge:
     enabled: true
     openrcSecret: "%s"
+    osInterface: "%s"
     upstreamEndpoint: "%s"
   restdefinitions:
     project:
@@ -163,7 +164,7 @@ spec:
       enabled: false
     group_role_assignment:
       enabled: false
-` .Values.compositionApiVersions.keystoneKog $ns .Values.keystone.adminSecret .Values.inCluster.keystoneAuthUrl }}
+` .Values.compositionApiVersions.keystoneKog $ns .Values.keystone.adminSecret (include "child-sso.openstack.osInterface" .) .Values.inCluster.keystoneAuthUrl }}
 {{- $domain := .Values.openstack.domain }}
 {{- $project := include "child-sso.openstack.project" . }}
 {{- $issuer := include "child-sso.issuer" . }}

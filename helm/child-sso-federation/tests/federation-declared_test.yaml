@@ -2,6 +2,8 @@ suite: keystone federation is declared, not scripted
 set:
   baseHost: tenant.example.com
   openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
   openstack.compositionVersion: "0.3.77"
   tenantUser.username: u
   mfa.username: u

@@ -14,7 +14,8 @@ VERSION = re.search(r'compositionVersion: "([0-9.]+)"', open(os.path.join(chart,
 BASE = ["--set", "baseHost=tenant.example.com", "--set", "tenantUser.username=example-user",
         "--set", "openstack.project=example-project", "--set", "mfa.username=example-user",
         "--set", "mfa.adminGroup=example-admins",
-        "--set", "openstack.compositionVersion=" + VERSION]
+        "--set", "openstack.compositionVersion=" + VERSION,
+        "--set", "openstack.osInterface=internal", "--set", "openstack.underlayMTU=1460"]
 
 
 def tpl(*extra):

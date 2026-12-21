@@ -6,6 +6,8 @@ templates:
 set:
   baseHost: tenant.example.com
   openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
   openstack.compositionVersion: "0.3.77"
   mfa.username: u
   mfa.adminGroup: g

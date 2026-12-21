@@ -1,0 +1,146 @@
+# openstack.osInterface and openstack.underlayMTU depend on the infrastructure, so each is required with no default,
+# and refused only where the feature that needs it is on. The suite sets neither; each case sets what it tests.
+suite: openstack.osInterface and openstack.underlayMTU are required, no default
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.compositionVersion: "0.3.77"
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  # ---- osInterface ----
+  - it: unset, the preflight Job (keystone operator) fails naming the key
+    template: templates/10-job-preflight-image-freshness.yaml
+    set:
+      openstack.underlayMTU: 1500
+    asserts:
+      - failedTemplate:
+          errorPattern: 'openstack\.osInterface is required and has no default'
+  - it: unset, the platform neutron instance fails naming the key
+    template: templates/74-job-platform-neutron-kog.yaml
+    set:
+      preflight.enabled: false
+      openstack.underlayMTU: 1500
+      openstack.platformNeutron.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: 'openstack\.osInterface is required and has no default'
+  - it: unset, the tenant instances fail naming the key
+    template: templates/73-job-tenant-kogs.yaml
+    set:
+      preflight.enabled: false
+      openstack.underlayMTU: 1500
+      openstack.tenantServiceUser.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: 'openstack\.osInterface is required and has no default'
+  - it: the error says which value keeps the behaviour of earlier versions
+    template: templates/10-job-preflight-image-freshness.yaml
+    set:
+      openstack.underlayMTU: 1500
+    asserts:
+      - failedTemplate:
+          errorPattern: 'set openstack\.osInterface: internal'
+  - it: every operator instance is off, so the key is not needed
+    set:
+      preflight.enabled: false
+      openstack.underlayMTU: 1500
+    template: templates/10-job-preflight-image-freshness.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: public reaches the keystone operator instance
+    template: templates/10-job-preflight-image-freshness.yaml
+    set:
+      openstack.underlayMTU: 1500
+      openstack.osInterface: public
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["keystone-kog.yaml"]', pattern: 'openrcSecret: "[^"]*"\n    osInterface: "public"\n'}
+  - it: internal reaches the keystone operator instance
+    template: templates/10-job-preflight-image-freshness.yaml
+    set:
+      openstack.underlayMTU: 1500
+      openstack.osInterface: internal
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["keystone-kog.yaml"]', pattern: 'osInterface: "internal"\n'}
+  - it: admin reaches the keystone operator instance
+    template: templates/10-job-preflight-image-freshness.yaml
+    set:
+      openstack.underlayMTU: 1500
+      openstack.osInterface: admin
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["keystone-kog.yaml"]', pattern: 'osInterface: "admin"\n'}
+  - it: the platform neutron instance gets the value
+    template: templates/74-job-platform-neutron-kog.yaml
+    set:
+      openstack.underlayMTU: 1500
+      openstack.osInterface: public
+      openstack.platformNeutron.enabled: true
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["neutron-kog.yaml"]', pattern: 'openrcSecret: keystone-keystone-admin\n    osInterface: "public"\n'}
+  - it: the tenant neutron and cinder instances get the value
+    template: templates/73-job-tenant-kogs.yaml
+    set:
+      openstack.underlayMTU: 1500
+      openstack.osInterface: admin
+      openstack.tenantServiceUser.enabled: true
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["neutron-kog.yaml"]', pattern: 'osInterface: "admin"\n'}
+      - matchRegex: {path: 'data["cinder-kog.yaml"]', pattern: 'osInterface: "admin"\n'}
+  - it: a value outside public, internal and admin is refused by the schema naming the key
+    set:
+      openstack.underlayMTU: 1500
+      openstack.osInterface: private
+    asserts:
+      - failedTemplate:
+          errorPattern: 'osInterface'
+  # ---- underlayMTU ----
+  - it: unset, the Openstack CR job fails naming the key and the value that keeps the old behaviour
+    template: templates/61-job-openstack-instantiate.yaml
+    set:
+      openstack.osInterface: internal
+    asserts:
+      - failedTemplate:
+          errorPattern: 'openstack\.underlayMTU is required when openstack\.instantiate=true and has no default.*set openstack\.underlayMTU: 1460'
+  - it: instantiate off, the key is not needed
+    template: templates/61-job-openstack-instantiate.yaml
+    set:
+      openstack.osInterface: internal
+      openstack.instantiate: false
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: a set value reaches the Openstack CR
+    template: templates/61-job-openstack-instantiate.yaml
+    set:
+      openstack.osInterface: internal
+      openstack.underlayMTU: 1500
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'underlayMTU: 1500\n'}
+  - it: a value below the sane bound is refused by the schema
+    set:
+      openstack.osInterface: internal
+      openstack.underlayMTU: 100
+    asserts:
+      - failedTemplate:
+          errorPattern: 'underlayMTU'
+  - it: a value above the sane bound is refused by the schema
+    set:
+      openstack.osInterface: internal
+      openstack.underlayMTU: 65000
+    asserts:
+      - failedTemplate:
+          errorPattern: 'underlayMTU'
+  - it: a non-integer is refused by the schema
+    set:
+      openstack.osInterface: internal
+      openstack.underlayMTU: "big"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'underlayMTU'

@@ -11,7 +11,8 @@ import yaml
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHART = os.path.join(ROOT, "helm", "child-sso-federation")
 BASE = ["--set", "baseHost=tenant.example.com", "--set", "openstack.project=p", "--set", "mfa.username=u",
-        "--set", "mfa.adminGroup=g", "--set", "openstack.compositionVersion=0.3.77"]
+        "--set", "mfa.adminGroup=g", "--set", "openstack.compositionVersion=0.3.77",
+        "--set", "openstack.osInterface=internal", "--set", "openstack.underlayMTU=1460"]
 
 KUBECTL = r'''#!/bin/sh
 # stand-in kubectl: one Openstack object, kept in $STATE (spec = a file, labels = a file), every call logged
