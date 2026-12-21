@@ -1,0 +1,35 @@
+name: main-keycloak-proof
+# Protocol proof, on docker: a real Keycloak as the platform's main issuer, the keystone-oidc image and a real Horizon
+# with the blueprint's back-channel receiver. See hack/ci/main-keycloak-proof/run.sh.
+on:
+  pull_request:
+    paths:
+      - "hack/ci/main-keycloak-proof/**"
+      - ".github/workflows/main-keycloak-proof.yaml"
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  proof:
+    name: proof (token endpoint auth ${{ matrix.token_auth }}, groups claim full path ${{ matrix.full_path }})
+    strategy:
+      fail-fast: false
+      matrix:
+        token_auth: [none, omit]
+        full_path: [false, true]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: checkout the openstack blueprint (back-channel receiver, keystone callback page), pinned
+        uses: actions/checkout@v4
+        with:
+          repository: krateo-blueprints/krateo-openstack-blueprint
+          ref: 8df15e406e65764f4ed25563bcb33672b5b9653c
+          path: osb
+      - name: proof
+        shell: bash
+        run: TOKEN_AUTH="${{ matrix.token_auth }}" FULL_PATH="${{ matrix.full_path }}" OSB_DIR="$PWD/osb" hack/ci/main-keycloak-proof/run.sh 2>&1 | tee proof.log
+      - name: result lines
+        if: always()
+        run: grep -aE '^PROOF-' proof.log || true
