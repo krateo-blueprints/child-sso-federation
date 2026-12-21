@@ -201,10 +201,9 @@ What this chart does with it:
   generated `keystone-oidc-crypto` Secret.
 - `group` must not contain a comma or a semicolon (Keystone splits the claim on a semicolon); that is refused at render.
 
-The first sign-in of a user of another tenant is refused by the mapping, and the proof under `hack/ci/main-keycloak-proof`
-runs the cases (login with PKCE and no secret, back-channel logout to a public client, outsiders refused with no account,
-code replay across clients, group loss, credentials that outlive the group, forged and foreign logout tokens) against a real
-Keycloak, Keystone and Horizon on a CI runner. It does not prove sign-out started from the portal, the HTTPS route from the
+The first sign-in of a user of another tenant is refused by the mapping, and a separate CI proof (a real Keycloak, Keystone and
+Horizon on a runner) runs the cases (login with PKCE and no secret, back-channel logout to a public client, outsiders refused with no account,
+code replay across clients, group loss, credentials that outlive the group, forged and foreign logout tokens). It does not prove sign-out started from the portal, the HTTPS route from the
 issuer to Horizon, or Keystone started from this chart instead of a start script.
 
 ## Back-channel logout (off by default)
