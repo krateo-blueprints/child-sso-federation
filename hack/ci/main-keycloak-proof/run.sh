@@ -17,13 +17,13 @@ rm -rf "$W"; mkdir -p "$W/certs" "$W/ks" "$W/hz" "$W/creds"
 
 rand() { head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24; }
 secret() { local v; v=$(rand); echo "::add-mask::$v" >&2; printf '%s' "$v"; }
-export ADMIN_PASSWORD=$(secret) KC_ADMIN_PASSWORD=$(secret) OIDC_CRYPTO_PASSPHRASE=$(secret) HORIZON_SECRET_KEY=$(secret)
+export DB_PASSWORD=$(secret) ADMIN_PASSWORD=$(secret) KC_ADMIN_PASSWORD=$(secret) OIDC_CRYPTO_PASSPHRASE=$(secret) HORIZON_SECRET_KEY=$(secret)
 for u in ALICE BOB CAROL DAVE ERIN; do export "PW_$u=$(secret)"; done
 
 dump() {
-  for c in kc keystone horizon; do echo "::group::docker logs $c"; docker logs "$c" 2>&1 | tail -120 | sed -E 's/(password|secret|token)=[^& ]+/\1=<redacted>/Ig'; echo "::endgroup::"; done
+  for c in kc mariadb keystone horizon; do echo "::group::docker logs $c"; docker logs "$c" 2>&1 | tail -120 | sed -E 's/(password|secret|token)=[^& ]+/\1=<redacted>/Ig'; echo "::endgroup::"; done
 }
-trap 'rc=$?; [ $rc -ne 0 ] && dump; docker rm -f kc keystone horizon >/dev/null 2>&1 || true; exit $rc' EXIT
+trap 'rc=$?; [ $rc -ne 0 ] && dump; docker rm -f kc mariadb keystone horizon >/dev/null 2>&1 || true; exit $rc' EXIT
 
 echo "127.0.0.1 kc.proof.test keystone.proof.test horizon.proof.test" | sudo tee -a /etc/hosts >/dev/null
 # throwaway CA + Keycloak certificate
@@ -47,8 +47,11 @@ v = yaml.safe_load(open(sys.argv[1]))
 open(sys.argv[2], "w").write(v["conf"]["sso_callback_template"])
 PY
 cp "$HERE/keystone-start.sh" "$W/ks/"
+docker run -d --name mariadb --network proof --network-alias mariadb -e MARIADB_ROOT_PASSWORD="$DB_PASSWORD" -e MARIADB_DATABASE=keystone \
+  'mirror.gcr.io/library/mariadb:11@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8' >/dev/null
+for i in $(seq 1 60); do docker exec -e MYSQL_PWD="$DB_PASSWORD" mariadb mariadb -uroot -e 'select 1' >/dev/null 2>&1 && break; sleep 2; done
 docker run -d --name keystone --network proof --network-alias keystone -p 5000:5000 \
-  -v "$W/ks:/work:ro" -v "$W/certs:/certs:ro" -e ADMIN_PASSWORD -e OIDC_CRYPTO_PASSPHRASE -e SESSION_SECONDS -e ISSUER -e CLIENT_ID \
+  -v "$W/ks:/work:ro" -v "$W/certs:/certs:ro" -e DB_PASSWORD -e ADMIN_PASSWORD -e OIDC_CRYPTO_PASSPHRASE -e SESSION_SECONDS -e ISSUER -e CLIENT_ID \
   --entrypoint /work/keystone-start.sh "$KEYSTONE_IMAGE" >/dev/null
 
 for f in horizon-start.sh local_settings.py _90_krateo_backchannel.py; do cp "$HERE/$f" "$W/hz/"; done

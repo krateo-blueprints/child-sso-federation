@@ -102,11 +102,13 @@ def ks(method, path, token, **kw):
     return requests.request(method, KS_ADMIN + path, headers={"X-Auth-Token": token}, timeout=30, **kw)
 
 
+def mysql(sql):
+    return subprocess.run(["docker", "exec", "-e", "MYSQL_PWD=" + os.environ["DB_PASSWORD"], "mariadb", "mariadb", "-uroot", "-N", "-B", "keystone", "-e", sql],
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
 def db_count(table):
-    out = subprocess.run(["docker", "exec", "keystone", "python3", "-c",
-        f"import sqlite3;print(sqlite3.connect('/var/lib/keystone/keystone.db').execute('select count(*) from {table}').fetchone()[0])"],
-        capture_output=True, text=True, check=True).stdout.strip()
-    return int(out)
+    return int(mysql(f"select count(*) from {table}"))
 
 
 def counts():
@@ -190,7 +192,7 @@ def horizon_login(token):
 
 
 def horizon_alive(br):
-    r = br.req("GET", "https://horizon.proof.test/api/keystone/user-session/", headers={"Accept": "application/json"})
+    r = br.req("GET", "https://horizon.proof.test/api/keystone/user-session/", headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"})
     return r.status_code == 200 and "application/json" in r.headers.get("Content-Type", ""), r.status_code
 
 
@@ -226,9 +228,7 @@ def main():
         if sc.status_code == 201:
             b = sc.json()["token"]
             roles = sorted(x["name"] for x in b["roles"])
-            uq = subprocess.run(["docker", "exec", "keystone", "python3", "-c",
-                "import sqlite3;print(sqlite3.connect('/var/lib/keystone/keystone.db').execute(\"select group_concat(unique_id) from federated_user\").fetchone()[0])"],
-                capture_output=True, text=True).stdout.strip()
+            uq = mysql("select group_concat(unique_id) from federated_user")
             # "reader" is implied by "member" (Keystone's default role inference)
             ok_f = (b["project"]["name"] == PROJECT and "member" in roles and set(roles) <= {"member", "reader"}
                     and b["user"]["name"] == "alice" and uq == uid["alice"])

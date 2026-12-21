@@ -1,12 +1,12 @@
 #!/bin/bash
-# Runs INSIDE the keystone-oidc container (as root). Real Keystone + Apache + mod_auth_openidc, sqlite.
+# Runs INSIDE the keystone-oidc container (as root). Real Keystone + Apache + mod_auth_openidc, MariaDB.
 # The Apache block mirrors files/openstack-cr.yaml's wsgi_keystone, minus every client secret, plus PKCE.
 set -ex
 mkdir -p /etc/keystone /var/lib/keystone /var/www/cgi-bin/keystone
 cat > /etc/keystone/keystone.conf <<CONF
 [DEFAULT]
 [database]
-connection = sqlite:////var/lib/keystone/keystone.db
+connection = mysql+pymysql://root:${DB_PASSWORD}@mariadb/keystone
 [auth]
 methods = password,token,openid
 [openid]
