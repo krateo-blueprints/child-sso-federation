@@ -228,6 +228,7 @@ POLICY = """"identity:create_application_credential": "role:admin"
 
 
 def case_g(kcadm, uid, gids, at, proj):
+    kcadm = kc_admin()  # the one from setup has expired
     admin_uid = ks("GET", "/users?name=admin", ks_admin_token()).json()["users"][0]["id"]
     # control: with the DEFAULT policy the three are allowed, and an application credential outlives the group
     s_, t, _, _ = websso(Browser(), "dave")
