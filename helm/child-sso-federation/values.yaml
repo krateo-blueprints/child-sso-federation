@@ -73,11 +73,17 @@ openstack:
   # backchannel_logout.ca_bundle_ref (both from openstack 0.3.48). Empty (default): the system trust store.
   caBundleRef: {}
   profile: identity      # identity = MariaDB+Memcached+Keystone+Glance+Horizon
-  # The tunnel NIC MTU of the nodes the child's OpenStack runs on, set as the Openstack CR's
-  # network.underlayMTU. openstack 0.3.74 refuses to start neutron's OVS agent when the node MTU is
-  # below it, and its own default is 1500. GKE nodes are 1460, so that is the default here; set the
-  # host's real value on any other platform.
-  underlayMTU: 1460
+  # The tunnel NIC MTU of the nodes the child's OpenStack runs on, set as the Openstack CR's network.underlayMTU. REQUIRED
+  # when instantiate is true, NO default: it depends on the host network (some clouds use 1460, most use 1500). openstack
+  # 0.3.74 refuses to start neutron's OVS agent when the node MTU is below it. An integer, 1280 to 9216. Before upgrading
+  # from a version that defaulted it, set underlayMTU: 1460 to keep the old value.
+  # underlayMTU:
+  # The catalog interface the OpenStack operator auth bridges use (their OS_INTERFACE): public, internal or admin.
+  # REQUIRED, NO default, wherever one of them is rendered (preflight.enabled, which installs the keystone one,
+  # openstack.platformNeutron.enabled, openstack.tenantServiceUser.enabled). internal is right only where the OpenStack
+  # internal endpoints are reachable from the child. Before upgrading from a version without this key, set
+  # osInterface: internal to keep the old behaviour. One value for every operator instance this chart installs.
+  # osInterface:
   domain: keycloak       # federation domain (NB: "federated" is reserved by Keystone)
   # The Keystone project federated users are auto-provisioned into. REQUIRED, no default.
   project: ""
@@ -155,6 +161,8 @@ keystone:
     enabled: false
 
 # Published charts registered as CompositionDefinitions / instantiated.
+# Each pinned operator chart declares authBridge.osInterface in its values.schema.json and uses it as OS_INTERFACE: keystone 0.4.4
+# (helm/.../values.schema.json, auth-bridge-deployment.yaml:51), neutron 0.3.0 and cinder 0.1.0. A pin older than those would drop the key.
 charts:
   keycloak:
     url: "oci://ghcr.io/krateo-blueprints/charts/keycloak"

@@ -43,7 +43,8 @@ check(True, f"chart {k['url']} {k['version']} pulled by version and digest {k['d
 
 base = ["--set", "baseHost=tenant.example.com", "--set", "tenantUser.username=u", "--set", "openstack.project=p",
         "--set", "mfa.username=u", "--set", "mfa.adminGroup=g",
-        "--set", "openstack.compositionVersion=0.3.77"]
+        "--set", "openstack.compositionVersion=0.3.77",
+        "--set", "openstack.osInterface=internal", "--set", "openstack.underlayMTU=1460"]
 
 
 def composition(*sets):

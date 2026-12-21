@@ -91,6 +91,24 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- end -}}
 {{- end -}}
 
+{{/* -------- openstack.osInterface and openstack.underlayMTU: infrastructure-dependent, REQUIRED, no default --------
+     Neither value can be guessed: which OpenStack catalog interface a KOG auth bridge can reach depends on where it runs
+     relative to OpenStack, and the tunnel NIC MTU depends on the host network. A default would silently assume one provider.
+     Each fails the render naming the key, only where the feature that needs it is on. */}}
+{{- define "child-sso.openstack.osInterface" -}}
+{{- $v := .Values.openstack.osInterface | default "" | toString -}}
+{{- if not (has $v (list "public" "internal" "admin")) -}}
+{{- fail "openstack.osInterface is required and has no default: set it to public, internal or admin (the catalog interface the OpenStack operator auth bridges use as OS_INTERFACE; internal only where the OpenStack internal endpoints are reachable). To keep the behaviour of earlier versions set openstack.osInterface: internal" -}}
+{{- end -}}
+{{- $v -}}
+{{- end -}}
+{{- define "child-sso.openstack.underlayMTU" -}}
+{{- if not .Values.openstack.underlayMTU -}}
+{{- fail "openstack.underlayMTU is required when openstack.instantiate=true and has no default: set it to the tunnel NIC MTU of the nodes the OpenStack runs on (an integer, 1280 to 9216). To keep the behaviour of earlier versions set openstack.underlayMTU: 1460; or set openstack.instantiate=false" -}}
+{{- end -}}
+{{- int .Values.openstack.underlayMTU -}}
+{{- end -}}
+
 {{- define "child-sso.host.keycloak" -}}
 {{- .Values.hosts.keycloak | default (printf "keycloak.%s" (include "child-sso.baseHost" .)) -}}
 {{- end -}}

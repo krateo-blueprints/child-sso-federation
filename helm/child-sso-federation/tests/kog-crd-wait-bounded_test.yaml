@@ -5,6 +5,8 @@ templates:
 set:
   baseHost: tenant.example.com
   openstack.project: acme
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
   mfa.username: u
   mfa.adminGroup: g
   waitTimeoutSeconds: 1234
