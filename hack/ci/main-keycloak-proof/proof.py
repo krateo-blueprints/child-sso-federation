@@ -21,7 +21,7 @@ DOMAIN = "sso"
 TTL = int(os.environ["SESSION_SECONDS"])
 KS_REDIRECT = "https://keystone.proof.test/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/redirect_uri"
 HZ_BCL = "http://horizon.proof.test:8000/auth/backchannel-logout/"
-PW = {u: os.environ["PW_" + u.upper()] for u in ("alice", "bob", "carol", "dave", "erin")}
+PW = {u: os.environ["PW_" + u.upper()] for u in ("alice", "bob", "carol", "dave", "erin", "frank")}
 RESULTS = []
 
 
@@ -153,7 +153,7 @@ def setup_keycloak():
     for g in (GROUP, OTHER_GROUP):
         kca("POST", f"/{REALM}/groups", tok, json={"name": g})
         ids[g] = next(x["id"] for x in kca("GET", f"/{REALM}/groups?search={up.quote(g)}", tok).json() if x["name"] == g)
-    members = {"alice": GROUP, "bob": OTHER_GROUP, "carol": None, "dave": GROUP, "erin": GROUP}
+    members = {"alice": GROUP, "bob": OTHER_GROUP, "carol": None, "dave": GROUP, "erin": GROUP, "frank": GROUP}
     uid = {}
     for u, g in members.items():
         kca("POST", f"/{REALM}/users", tok, json={"username": u, "enabled": True, "email": f"{u}@proof.test",
@@ -199,6 +199,64 @@ def horizon_alive(br):
 def validate(at, token):
     # the admin token lives only SESSION_SECONDS: ask for a fresh one each time
     return requests.get(f"{KS_ADMIN}/auth/tokens", headers={"X-Auth-Token": ks_admin_token(), "X-Subject-Token": token}, timeout=30)
+
+
+def cred_attempts(tok, uid_, proj_id, other_user):
+    h = {"X-Auth-Token": tok}
+    out = {}
+    out["application_credential"] = requests.post(f"{KS_ADMIN}/users/{uid_}/application_credentials", headers=h,
+        json={"application_credential": {"name": "c" + os.urandom(3).hex()}}, timeout=30)
+    out["trust"] = requests.post(f"{KS_ADMIN}/OS-TRUST/trusts", headers=h, json={"trust": {
+        "trustor_user_id": uid_, "trustee_user_id": other_user, "project_id": proj_id, "impersonation": False,
+        "roles": [{"name": "member"}]}}, timeout=30)
+    out["ec2"] = requests.post(f"{KS_ADMIN}/users/{uid_}/credentials/OS-EC2", headers=h, json={"tenant_id": proj_id}, timeout=30)
+    return out
+
+
+def scoped(unscoped):
+    r = requests.post(f"{KS_ADMIN}/auth/tokens", json={"auth": {"identity": {"methods": ["token"], "token": {"id": unscoped}},
+        "scope": {"project": {"name": PROJECT, "domain": {"name": DOMAIN}}}}}, timeout=30)
+    r.raise_for_status()
+    return r.headers["X-Subject-Token"], r.json()["token"]["user"]["id"]
+
+
+POLICY = """"identity:create_application_credential": "role:admin"
+"identity:create_trust": "role:admin"
+"identity:ec2_create_credential": "role:admin"
+"identity:create_credential": "role:admin"
+"""
+
+
+def case_g(kcadm, uid, gids, at, proj):
+    admin_uid = ks("GET", "/users?name=admin", ks_admin_token()).json()["users"][0]["id"]
+    # control: with the DEFAULT policy the three are allowed, and an application credential outlives the group
+    s_, t, _, _ = websso(Browser(), "dave")
+    st, ks_uid = scoped(t)
+    a = cred_attempts(st, ks_uid, proj, admin_uid)
+    default_allows = {k: v.status_code for k, v in a.items()} == {"application_credential": 201, "trust": 201, "ec2": 201}
+    ac = a["application_credential"].json()["application_credential"]
+    kca("DELETE", f"/{REALM}/users/{uid['dave']}/groups/{gids[GROUP]}", kcadm)
+    kca("POST", f"/{REALM}/users/{uid['dave']}/logout", kcadm)
+    time.sleep(3)
+    s2, t2, _, _ = websso(Browser(), "dave")
+    login_refused = t2 is None
+    r = requests.post(f"{KS_ADMIN}/auth/tokens", json={"auth": {"identity": {"methods": ["application_credential"],
+        "application_credential": {"id": ac["id"], "secret": ac["secret"]}}}}, timeout=30)
+    survives = r.status_code == 201
+    result("g-control", default_allows and login_refused and survives,
+           f"default policy: create results={ {k: v.status_code for k, v in a.items()} }; after group removal and sign-out: sign-in refused={login_refused}, "
+           f"the application credential still authenticates={survives} (this is the gap the policy closes)")
+    # the policy of the tenant: the three are refused for a member
+    p = subprocess.run(["docker", "exec", "-i", "keystone", "sh", "-c", "cat > /etc/keystone/policy.yaml && chmod a+r /etc/keystone/policy.yaml"],
+                       input=POLICY, text=True, capture_output=True)
+    time.sleep(3)
+    s3, t3, _, _ = websso(Browser(), "frank")
+    st3, uid3 = scoped(t3)
+    b = cred_attempts(st3, uid3, proj, admin_uid)
+    codes = {k: v.status_code for k, v in b.items()}
+    still_ok = requests.get(f"{KS_ADMIN}/auth/projects", headers={"X-Auth-Token": st3}, timeout=30).status_code == 200
+    result("g", p.returncode == 0 and all(c == 403 for c in codes.values()) and still_ok,
+           f"tenant policy, member with access: create results={codes}; ordinary use still works={still_ok}")
 
 
 def main():
@@ -274,7 +332,8 @@ def main():
 
     # (b) back-channel logout reaches Horizon through a public client and ends the session
     br_h, _ = None, None
-    s, t, _, _ = websso(Browser(), "alice")
+    bsso = Browser()
+    s, t, _, _ = websso(bsso, "alice")
     br_h, rr = horizon_login(t)
     alive1, code1 = horizon_alive(br_h)
     forged = requests.post(HZ_BCL.replace("horizon.proof.test", "127.0.0.1"), data={"logout_token": "aaa.bbb.ccc"},
@@ -288,9 +347,13 @@ def main():
             gone = True
             break
     tok_dead = validate(at, t).status_code == 404
-    result("b", alive1 and forged.status_code == 400 and alive2 and gone and tok_dead,
+    # the Apache module's own session is gone too: the same browser must be sent to the login page again
+    rr2, _ = bsso.follow("https://keystone.proof.test/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/websso?origin="
+                         + up.quote("https://horizon.proof.test/auth/websso/", safe=""))
+    mod_gone = rr2.status_code == 200 and "kc-form-login" in rr2.text and 'name="token"' not in rr2.text
+    result("b", alive1 and forged.status_code == 400 and alive2 and gone and tok_dead and mod_gone,
            f"horizon session alive after login={alive1}({code1}); forged logout token -> {forged.status_code} and session intact={alive2}; "
-           f"after Keycloak logout session gone={gone}; keystone token revoked={tok_dead}")
+           f"after Keycloak logout: OLD Horizon cookie refused={gone}; OLD keystone token invalid={tok_dead}; mod_auth_openidc session gone (login page again)={mod_gone}")
 
     # (e) group removal and the session lifetime
     s, t, _, _ = websso(Browser(), "erin")
@@ -299,27 +362,25 @@ def main():
     kca("DELETE", f"/{REALM}/users/{uid['erin']}/groups/{gids[GROUP]}", kcadm)
     s2, t2, _, _ = websso(Browser(), "erin")
     refused = t2 is None
-    exp = subprocess.run(["docker", "exec", "horizon", "python3", "-c",
-        "import sqlite3,datetime;c=sqlite3.connect('/var/lib/horizon/horizon.db');"
-        "print(max(datetime.datetime.fromisoformat(r[0].split('+')[0]).timestamp() for r in c.execute('select expire_date from django_session')))"],
-        capture_output=True, text=True)
-    now = time.time()
-    try:
-        # expire_date is stored in UTC without tz
-        import calendar
-        horizon_window = float(exp.stdout.strip()) - now
-    except Exception:
-        horizon_window = None
+    # no other way in: a token rescoped after the group is gone does not outlive the original
+    orig = validate(at, t).json()["token"]["expires_at"]
+    rs = requests.post(f"{KS_ADMIN}/auth/tokens", json={"auth": {"identity": {"methods": ["token"], "token": {"id": t}},
+         "scope": {"project": {"name": PROJECT, "domain": {"name": DOMAIN}}}}}, timeout=30)
+    from datetime import datetime
+    pt = lambda x: datetime.strptime(x[:19], "%Y-%m-%dT%H:%M:%S")
+    rescope_ok = rs.status_code == 201 and (pt(rs.json()["token"]["expires_at"]) - pt(orig)).total_seconds() <= 1
+    horizon_window = None
     still_before = validate(at, t).status_code == 200
     time.sleep(TTL + 10)
     ks_dead = validate(at, t).status_code == 404
     hz_dead = not horizon_alive(br_e)[0]
-    result("e", alive_e and refused and still_before and ks_dead and hz_dead,
+    result("e", alive_e and refused and still_before and ks_dead and hz_dead and rescope_ok,
            f"session worked before={alive_e}; new login after group removal refused={refused}; keystone token valid before expiry={still_before}, "
-           f"expired after {TTL}s={ks_dead}; horizon session ended={hz_dead}; horizon session row expires in about {horizon_window} s at test time")
-    ok_h = horizon_window is not None
-    result("e-horizon-limit", ok_h and hz_dead, "Horizon session ended at the configured lifetime" if hz_dead else "Horizon session outlived the lifetime")
+           f"expired after {TTL}s={ks_dead}; Horizon session (default idle timeout, no setting) ended with the token={hz_dead}; "
+           f"rescoping after group loss does not extend the token={rescope_ok}")
+    result("e-no-other-way", rescope_ok, "token rescoped after the group was removed expires no later than the original")
 
+    case_g(kcadm, uid, gids, at, proj)
     sys.exit(0 if all(RESULTS) else 1)
 
 

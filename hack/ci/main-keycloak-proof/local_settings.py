@@ -4,8 +4,7 @@ SECRET_KEY = os.environ["HORIZON_SECRET_KEY"]
 ALLOWED_HOSTS = ["*"]
 DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": "/var/lib/horizon/horizon.db"}}
 SESSION_ENGINE = "django.contrib.sessions.backends.db"
-SESSION_TIMEOUT = int(os.environ["SESSION_SECONDS"])
-SESSION_COOKIE_AGE = int(os.environ["SESSION_SECONDS"])
+# no SESSION_TIMEOUT: Horizon keeps its own default (3600 s idle); the session ends with the Keystone token
 OPENSTACK_KEYSTONE_URL = "http://keystone:5000/v3"
 OPENSTACK_API_VERSIONS = {"identity": 3}
 OPENSTACK_KEYSTONE_DEFAULT_ROLE = "member"
