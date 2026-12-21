@@ -8,7 +8,7 @@ cat > /etc/keystone/keystone.conf <<CONF
 [database]
 connection = mysql+pymysql://root:${DB_PASSWORD}@mariadb/keystone
 [auth]
-methods = password,token,openid
+methods = password,token,openid,application_credential
 [openid]
 remote_id_attribute = HTTP_OIDC_ISS
 [federation]

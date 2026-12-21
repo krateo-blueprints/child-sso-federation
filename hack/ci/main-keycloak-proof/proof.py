@@ -236,6 +236,7 @@ def case_g(kcadm, uid, gids, at, proj):
     a = cred_attempts(st, ks_uid, proj, admin_uid)
     default_allows = {k: v.status_code for k, v in a.items()} == {"application_credential": 201, "trust": 201, "ec2": 201}
     ac = a["application_credential"].json()["application_credential"]
+    trust_id = a["trust"].json()["trust"]["id"]
     kca("DELETE", f"/{REALM}/users/{uid['dave']}/groups/{gids[GROUP]}", kcadm)
     kca("POST", f"/{REALM}/users/{uid['dave']}/logout", kcadm)
     time.sleep(3)
@@ -244,9 +245,13 @@ def case_g(kcadm, uid, gids, at, proj):
     r = requests.post(f"{KS_ADMIN}/auth/tokens", json={"auth": {"identity": {"methods": ["application_credential"],
         "application_credential": {"id": ac["id"], "secret": ac["secret"]}}}}, timeout=30)
     survives = r.status_code == 201
+    admin_tok = ks_admin_token()
+    tr = requests.post(f"{KS_ADMIN}/auth/tokens", json={"auth": {"identity": {"methods": ["token"], "token": {"id": admin_tok}},
+        "scope": {"OS-TRUST:trust": {"id": trust_id}}}}, timeout=30)
+    trust_survives = tr.status_code == 201
     ra = ks("GET", f"/role_assignments?user.id={ks_uid}&effective", ks_admin_token()).json().get("role_assignments", [])
-    why = f"application credential auth status={r.status_code} {r.text[:160]!r}; role assignments left for the user after group removal={len(ra)}"
-    result("g-control", default_allows and login_refused and survives,
+    why = f"application credential auth status={r.status_code} {r.text[:160]!r}; role assignments left for the user after group removal={len(ra)}; trust token for the former member's project still issued={trust_survives}({tr.status_code})"
+    result("g-control", default_allows and login_refused and survives and trust_survives,
            f"default policy: create results={ {k: v.status_code for k, v in a.items()} }; after group removal and sign-out: sign-in refused={login_refused}, "
            f"the application credential still authenticates={survives}; {why}")
     # the policy of the tenant: the three are refused for a member
