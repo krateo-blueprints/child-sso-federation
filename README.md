@@ -198,22 +198,53 @@ What this chart does with it:
 - **No way in that outlives the group.** The Keystone policy denies creating application credentials, trusts, EC2 credentials
   and credentials (`"!"`): each would otherwise keep working after the group is gone. `sessionSeconds` is capped at 3600
   because Horizon ends its own session after 3600 s of idle time, so a longer token would not be honoured by the session.
-- **Signing out everywhere.** When an administrator ends all sessions of a user who is signed in from several browsers, the issuer
-  may deliver the back-channel logout for only some of the sessions (measured with Keycloak 26: two browsers, one user, one logout
-  token reached the module). Every Horizon session and every Keystone token of the user ended within seconds, but the Apache
-  module's own session of the other browser stayed and could fetch a new Keystone token without a sign-in, because the module does
-  not ask the issuer again. The chart therefore sets `OIDCSessionMaxDuration` to `sessionSeconds`: such a browser is sent to the
-  sign-in page at the latest `sessionSeconds` after its sign-in, and the group check runs again there. So the longest a user stays
-  in after an administrator ends all their sessions is `sessionSeconds`, plus the life of one Keystone token fetched in that window.
+- **Signing out everywhere.** Keycloak's admin call "log out all sessions of a user" (`POST /admin/realms/{realm}/users/{id}/logout`)
+  sends one back-channel logout token per client, not one per session. Measured with Keycloak 26: a user with three sessions at the
+  OpenStack client, one logout call, one token delivered; Keycloak itself had all four sessions of the user (one of them at another
+  client) removed afterwards, and logged a back-channel request to the OpenStack client once. Reading the Keycloak 26.6.3 source
+  explains it: `UserResource.logout()` loops over the user's sessions inside ONE request, `AuthenticationManager.createOrJoinLogoutSession`
+  returns the request's existing logout session for every session after the first (`session.getContext().getAuthenticationSession()`),
+  and `backchannelLogoutClientSession` skips a client that session already marks as logged out. It is not documented behaviour (we
+  found no mention of it in Keycloak's documentation) and we have not reported it. Effect here: every Horizon session and every Keystone
+  token of the user ended within seconds (Horizon matches sessions by user, not by session), but the Apache module's own session of
+  the browsers whose session got no token stayed and could fetch a new Keystone token without a sign-in, because the module does not
+  ask the issuer again. Two things bound it. The chart sets `OIDCSessionMaxDuration` to `sessionSeconds`: such a browser is sent to
+  the sign-in page at the latest `sessionSeconds` after its sign-in, and the group check runs again there; so the longest a user stays
+  in after an administrator ends all their sessions is `sessionSeconds`, plus the life of one Keystone token fetched in that window
+  (enforcer: the module's session bound, set by this chart). And an operator who needs every session ended now deletes the user's
+  sessions one by one (`DELETE /admin/realms/{realm}/sessions/{id}` for each entry of `GET .../users/{id}/sessions`): each deletion
+  sends its own token; the proof shows both browsers back at the sign-in page at once. A sign-out of ONE session (the user's own, or one
+  deletion) always sends its token.
 - **Only Keystone and Horizon** are enabled (with their database and cache): no Glance, Nova, Neutron or RabbitMQ.
 - **No secret.** There is no client secret. The one secret, the passphrase the Apache module encrypts its session with, is the
   generated `keystone-oidc-crypto` Secret.
 - `group` must not contain a comma or a semicolon (Keystone splits the claim on a semicolon); that is refused at render.
 
-The first sign-in of a user of another tenant is refused by the mapping, and a separate CI proof (a real Keycloak, Keystone and
-Horizon on a runner) runs the cases (login with PKCE and no secret, back-channel logout to a public client, outsiders refused with no account,
-code replay across clients, group loss, credentials that outlive the group, forged and foreign logout tokens). It does not prove sign-out started from the portal, the HTTPS route from the
-issuer to Horizon, or Keystone started from this chart instead of a start script.
+The first sign-in of a user of another tenant is refused by the mapping. A separate CI proof (`hack/ci/main-keycloak-proof`: a real Keycloak, Keystone and Horizon on a runner) runs the cases: login with PKCE and no secret,
+back-channel logout to a public client, outsiders refused with no account, code replay across clients, group loss, credentials that
+outlive the group, forged and foreign logout tokens, two browsers with an admin logout of all sessions and of the sessions one by one.
+It runs twice: Keystone and Horizon from a hand-written configuration, and from the configuration the Keystone and Horizon charts
+render for this chart's Openstack object (`render-from-chart.py`).
+
+**Where the proof differs from a real tenant** (each one is a place a green run does not cover):
+
+| difference | why |
+|---|---|
+| Keystone's database is a MariaDB container; cache off; no message queue (`transport_url` removed) | no Galera, Memcached or RabbitMQ on a runner; sign-in does not use them |
+| `application_credential` added to Keystone's auth methods, and an empty policy until the chart's is installed | to create the credential-minting objects the policy case denies and the control case allows |
+| Apache module debug logging on | to show which session the module deleted |
+| Horizon: SQLite, in-memory cache, a fixed `SECRET_KEY`, Keystone's URL, no asset compression, extra logging | no database, Memcached or built assets on a runner |
+| the issuer is a Keycloak with a throwaway CA, reached at a name the containers resolve; the route Keycloak to Horizon is plain HTTP in a container network | no ingress, no cert-manager |
+| the umbrella chart's Compositions are not instantiated: its Keystone and Horizon charts are rendered with the settings this chart puts into the Openstack object | the umbrella needs a cluster (lookups) to render |
+
+**Not covered, to check on the first real OpenStack tenant:**
+
+1. The umbrella chart's mapping from this chart's Openstack object to the Keystone and Horizon charts' values.
+2. The real HTTPS route from the issuer to Horizon's back-channel URL (gateway, certificate, the issuer reaching it from the platform).
+3. Sign-out started from the portal ends the Horizon session through the issuer.
+4. A sign-in through the real ingress hosts (keystone and horizon of the tenant), including the redirect URI registered at the issuer.
+5. The group check with the real group claim format of the platform's issuer.
+6. A live upgrade of an existing install (the operator charts' version change in this release).
 
 ## Back-channel logout (off by default)
 
