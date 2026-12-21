@@ -57,3 +57,35 @@ for k in ("issuer", "audience", "jwks_url", "forward_url", "identity_provider"):
     assert cfg[k] == bcl[k], "%s rendered as %r, set as %r" % (k, cfg[k], bcl[k])
 assert cfg["forward_url"].endswith("?logout=backchannel")
 print("OK  the horizon chart renders the receiver settings:", json.dumps({k: cfg[k] for k in bcl if k != "enabled"}))
+
+# openstack.caBundleRef: passed by name into BOTH keys, each mapped to what that chart's own schema declares.
+keystone_schema = json.load(open(os.path.join(horizon, "..", "..", "keystone", "chart", "values.schema.json")))
+ks_props = keystone_schema["properties"]["oidc"]["properties"]["caBundleRef"]["properties"]
+hz_props = props["ca_bundle_ref"]["properties"]
+assert set(ks_props) == set(hz_props) == {"kind", "name", "key"}, (sorted(ks_props), sorted(hz_props))
+assert ks_props["kind"]["enum"] == hz_props["kind"]["enum"] == ["ConfigMap", "Secret"]
+ca = tpl("--set", "keystone.backchannelLogout.enabled=true", "--set", "openstack.caBundleRef.name=corp-ca",
+         "--set", "openstack.caBundleRef.key=ca.crt")
+ref = {"kind": "ConfigMap", "name": "corp-ca", "key": "ca.crt"}
+assert ca["conf"]["horizon"]["backchannel_logout"]["ca_bundle_ref"] == ref, ca["conf"]["horizon"]["backchannel_logout"]
+errs = list(jsonschema.Draft7Validator(schema).iter_errors(ca))
+assert not errs, "invalid against the horizon schema:\n" + "\n".join(e.message for e in errs)
+print("OK  caBundleRef: horizon backchannel_logout.ca_bundle_ref valid against the horizon schema")
+
+
+def keystone_values(*extra):
+    r = subprocess.run(["helm", "template", "t", chart, *BASE, *extra], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    for d in yaml.safe_load_all(r.stdout):
+        if d and d.get("kind") == "ConfigMap" and "openstack.yaml" in (d.get("data") or {}):
+            return yaml.safe_load(d["data"]["openstack.yaml"])["spec"]["componentValues"]["keystone"]
+
+
+kv = keystone_values("--set", "openstack.caBundleRef.kind=Secret", "--set", "openstack.caBundleRef.name=corp-ca",
+                     "--set", "openstack.caBundleRef.key=ca.crt")
+assert kv["oidc"]["caBundleRef"] == {"kind": "Secret", "name": "corp-ca", "key": "ca.crt"}, kv["oidc"]
+oidc_schema = dict(keystone_schema["properties"]["oidc"], definitions=keystone_schema.get("definitions", {}))
+errs = list(jsonschema.Draft7Validator(oidc_schema).iter_errors(kv["oidc"]))
+assert not errs, "oidc invalid against the keystone schema:\n" + "\n".join(e.message for e in errs)
+assert "caBundleRef" not in keystone_values()["oidc"], "caBundleRef rendered while unset"
+print("OK  caBundleRef: keystone oidc.caBundleRef valid against the keystone schema; absent when unset")

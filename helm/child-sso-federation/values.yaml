@@ -67,6 +67,11 @@ openstack:
   # were not applied). Set true ONLY when an older version of this job created the CR (before the label existed): the job then adds the
   # label and nothing else (no spec change). It is the operator's assertion that the CR came from this chart.
   adoptExisting: false
+  # A private CA for the identity provider (Keycloak), by NAME only: {kind: ConfigMap|Secret (default ConfigMap), name, key}, of a ConfigMap or
+  # Secret in the namespace of the Openstack object that holds the CA certificate (PEM) under `key`. The chart never reads or copies it. It is
+  # passed into the Openstack object at keystone's oidc.caBundleRef and, with keystone.backchannelLogout.enabled, at Horizon's
+  # backchannel_logout.ca_bundle_ref (both from openstack 0.3.48). Empty (default): the system trust store.
+  caBundleRef: {}
   profile: identity      # identity = MariaDB+Memcached+Keystone+Glance+Horizon
   # The tunnel NIC MTU of the nodes the child's OpenStack runs on, set as the Openstack CR's
   # network.underlayMTU. openstack 0.3.74 refuses to start neutron's OVS agent when the node MTU is
