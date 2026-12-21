@@ -28,3 +28,4 @@ LOGGING = {"version": 1, "disable_existing_loggers": False,
            "loggers": {"django.request": {"handlers": ["console"], "level": "ERROR", "propagate": False},
                        "openstack_auth": {"handlers": ["console"], "level": "DEBUG", "propagate": False},
                        "openstack_dashboard.local.krateo_backchannel": {"handlers": ["console"], "level": "DEBUG", "propagate": False}}}
+CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
