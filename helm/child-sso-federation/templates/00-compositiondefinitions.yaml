@@ -1,8 +1,10 @@
+{{- include "child-sso.external.guards" . -}}
 # W1 — register the three CompositionDefinitions. core-provider pulls each chart
 # and generates its Composition CRD. (core.krateo.io CRD pre-exists in the child.)
 # The operator Composition CRs that instantiate these are applied by the
 # preflight-image-freshness Job AFTER the fresh core-provider has generated the
 # CRDs (child-stale-image-cache: never trust generated CRDs from a stale image).
+{{- if not (include "child-sso.external" .) }}
 apiVersion: core.krateo.io/v1alpha1
 kind: CompositionDefinition
 metadata:
@@ -31,6 +33,7 @@ spec:
     url: {{ .Values.charts.keycloakConfigKog.url | quote }}
     version: {{ .Values.charts.keycloakConfigKog.version | quote }}
 ---
+{{- end }}
 apiVersion: core.krateo.io/v1alpha1
 kind: CompositionDefinition
 metadata:
