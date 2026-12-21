@@ -33,6 +33,7 @@ if [ "$RENDERED" = 1 ]; then
 fi
 
 dump() {
+  set +e +o pipefail
   echo "::group::keystone module lines"; docker logs keystone 2>&1 | grep -aE "oidc_(check_user_id|handle_logout|cleanup|cache|session_(get|set|free|remove|save|load))|oidc_handle_existing|OIDC-sid|Set-Cookie|returning" | grep -avE "session_expires|oidc_util_hdr_in_get" | cut -c1-230 | sed -n "1,400p"; echo "::endgroup::"
   echo "::group::horizon back-channel lines"; docker logs horizon 2>&1 | grep -a "back-channel" | cut -c1-200 | sed -n "1,200p"; echo "::endgroup::"
   echo "::group::keycloak logout lines"; docker logs kc 2>&1 | grep -aiE "logout|backchannel" | cut -c1-300 | sed -n "1,100p"; echo "::endgroup::"
