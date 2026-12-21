@@ -27,7 +27,7 @@ trap 'rc=$?; [ $rc -ne 0 ] && dump; docker rm -f kc keystone horizon >/dev/null 
 
 echo "127.0.0.1 kc.proof.test keystone.proof.test horizon.proof.test" | sudo tee -a /etc/hosts >/dev/null
 # throwaway CA + Keycloak certificate
-openssl req -x509 -newkey rsa:2048 -nodes -keyout "$W/certs/ca.key" -out "$W/certs/ca.crt" -days 1 -subj "/CN=proof-ca" 2>/dev/null
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$W/certs/ca.key" -out "$W/certs/ca.crt" -days 1 -subj "/CN=proof-ca" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -keyout "$W/certs/kc.key" -out "$W/certs/kc.csr" -subj "/CN=kc.proof.test" 2>/dev/null
 printf 'subjectAltName=DNS:kc.proof.test\n' > "$W/certs/san.ext"
 openssl x509 -req -in "$W/certs/kc.csr" -CA "$W/certs/ca.crt" -CAkey "$W/certs/ca.key" -CAcreateserial -out "$W/certs/kc.crt" -days 1 -extfile "$W/certs/san.ext" 2>/dev/null
