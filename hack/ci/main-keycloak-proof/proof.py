@@ -244,9 +244,11 @@ def case_g(kcadm, uid, gids, at, proj):
     r = requests.post(f"{KS_ADMIN}/auth/tokens", json={"auth": {"identity": {"methods": ["application_credential"],
         "application_credential": {"id": ac["id"], "secret": ac["secret"]}}}}, timeout=30)
     survives = r.status_code == 201
+    ra = ks("GET", f"/role_assignments?user.id={ks_uid}&effective", ks_admin_token()).json().get("role_assignments", [])
+    why = f"application credential auth status={r.status_code} {r.text[:160]!r}; role assignments left for the user after group removal={len(ra)}"
     result("g-control", default_allows and login_refused and survives,
            f"default policy: create results={ {k: v.status_code for k, v in a.items()} }; after group removal and sign-out: sign-in refused={login_refused}, "
-           f"the application credential still authenticates={survives} (this is the gap the policy closes)")
+           f"the application credential still authenticates={survives}; {why}")
     # the policy of the tenant: the three are refused for a member
     p = subprocess.run(["docker", "exec", "-i", "keystone", "sh", "-c", "cat > /etc/keystone/policy.yaml && chmod a+r /etc/keystone/policy.yaml"],
                        input=POLICY, text=True, capture_output=True)
