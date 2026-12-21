@@ -226,9 +226,13 @@ def main():
         if sc.status_code == 201:
             b = sc.json()["token"]
             roles = sorted(x["name"] for x in b["roles"])
-            ok_f = (b["project"]["name"] == PROJECT and roles == ["member"] and b["user"]["name"] == "alice"
-                    and b["user"]["id"] == uid["alice"])
-            note = f"projects={[p['name'] for p in pr]} roles={roles} user={b['user']['name']} id==sub={b['user']['id'] == uid['alice']}"
+            uq = subprocess.run(["docker", "exec", "keystone", "python3", "-c",
+                "import sqlite3;print(sqlite3.connect('/var/lib/keystone/keystone.db').execute(\"select group_concat(unique_id) from federated_user\").fetchone()[0])"],
+                capture_output=True, text=True).stdout.strip()
+            # "reader" is implied by "member" (Keystone's default role inference)
+            ok_f = (b["project"]["name"] == PROJECT and "member" in roles and set(roles) <= {"member", "reader"}
+                    and b["user"]["name"] == "alice" and uq == uid["alice"])
+            note = f"projects={[p['name'] for p in pr]} roles={roles} user={b['user']['name']} federated unique_id==sub={uq == uid['alice']}"
         else:
             note = f"scoped token status {sc.status_code}"
     result("f", ok_f, note)

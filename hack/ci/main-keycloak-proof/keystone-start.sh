@@ -56,6 +56,8 @@ $1
 OIDCCryptoPassphrase \${OIDC_CRYPTO_PASSPHRASE}
 OIDCCABundlePath /certs/ca.crt
 <VirtualHost *:5000>
+  WSGIDaemonProcess keystone-public processes=1 threads=1 user=www-data group=www-data display-name=%{GROUP}
+  WSGIProcessGroup keystone-public
   WSGIScriptAlias / /var/www/cgi-bin/keystone/wsgi.py
   WSGIApplicationGroup %{GLOBAL}
   WSGIPassAuthorization On

@@ -22,3 +22,9 @@ SESSION_COOKIE_SECURE = True
 SESSION_COOKIE_HTTPONLY = True
 COMPRESS_OFFLINE = False
 COMPRESS_ENABLED = False
+LOGGING = {"version": 1, "disable_existing_loggers": False,
+           "handlers": {"console": {"class": "logging.StreamHandler"}},
+           "root": {"handlers": ["console"], "level": "WARNING"},
+           "loggers": {"django.request": {"handlers": ["console"], "level": "ERROR", "propagate": False},
+                       "openstack_auth": {"handlers": ["console"], "level": "DEBUG", "propagate": False},
+                       "openstack_dashboard.local.krateo_backchannel": {"handlers": ["console"], "level": "DEBUG", "propagate": False}}}
