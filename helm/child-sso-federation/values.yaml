@@ -19,6 +19,31 @@ realm: krateo
 # It MUST be byte-identical across the browser, child authn, and the Keystone RP.
 issuer: ""
 
+# Where the child's users sign in for OpenStack.
+#   own       (default) this chart installs a Keycloak, its database and operators in the child, a realm, the Keystone
+#             OIDC federation, Horizon WebSSO and the step-up MFA. Everything else in this file describes this mode.
+#   external  the platform's OWN OIDC issuer is trusted directly: the child holds no Keycloak, no Keycloak database,
+#             no operators for them and no step-up bootstrap, and mfa.* and tenantUser are not used. Keystone and
+#             Horizon sign users in at that issuer, one sign-in and one sign-out. The issuer must already have a PUBLIC
+#             client (authorization code with PKCE S256, no secret) for this child, whose redirect URI is
+#             https://<hosts.keystone>/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/redirect_uri
+#             and whose back-channel logout URL is https://<hosts.horizon>/auth/backchannel-logout/. Only users whose
+#             groups claim holds `group` are admitted, with the `member` role in openstack.project. See README.
+identityProvider:
+  mode: own
+  external:
+    # The issuer exactly as the tokens carry it (https, no trailing slash). REQUIRED when mode is external, no default.
+    issuer: ""
+    # The OIDC client id of this child's public client. REQUIRED when mode is external, no default.
+    clientId: ""
+    # The value of the groups claim that admits a user, EXACTLY as the token carries it (bare, or the full path with a leading
+    # slash, as the platform configures its groups mapper). REQUIRED when mode is external, no default. No comma or semicolon:
+    # Keystone splits the claim on a semicolon.
+    group: ""
+    # How long an access lasts after it is granted, in seconds: the lifetime of the Keystone token, which also ends the Horizon
+    # session (Horizon's own idle timeout is 3600 s, so a longer value would not be honoured by the session). 60 to 3600.
+    sessionSeconds: 3600
+
 # External hosts. Leave empty to derive from baseHost (recommended).
 hosts:
   keycloak: ""    # keycloak.<baseHost>   — the ISSUER host (full-URL hostname on the Keycloak CR)

@@ -1,3 +1,4 @@
+{{- if not (include "child-sso.external" .) }}
 {{- $ns := include "child-sso.namespace" . }}
 {{- $sa := "csso-authn-oidcconfig" }}
 {{- $discovery := include "child-sso.discoveryURL" . }}
@@ -122,3 +123,4 @@ spec:
             items:
               - key: oidcconfig.yaml
                 path: oidcconfig.yaml
+{{- end }}

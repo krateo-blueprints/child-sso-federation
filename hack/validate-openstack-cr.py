@@ -21,19 +21,27 @@ Asserts, in order:
   8. negative controls: a spec carrying blueprintContract.capabilities, and a deliberately broken
      copy of the schema, must both FAIL validation (so a pass in step 2 means something).
 """
-import copy, json, subprocess, sys
+import copy, json, os, subprocess, sys
 import jsonschema, yaml
+
+# CSSO_MODE=external validates the CR of identityProvider.mode external instead (the platform's own issuer, public client).
+EXTERNAL = os.environ.get("CSSO_MODE") == "external"
 
 chart, schema_path, want_api = sys.argv[1:4]
 umbrella = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] != "-" else None
 horizon_schema_path = sys.argv[5] if len(sys.argv) > 5 else None
 schema = json.load(open(schema_path))
 
+EXT_SET = ["--set", "identityProvider.mode=external",
+           "--set", "identityProvider.external.issuer=https://sso.example.test/realms/main",
+           "--set", "identityProvider.external.clientId=child-acme.one-os",
+           "--set", "identityProvider.external.group=/child:acme.one:member",
+           "--set", "identityProvider.external.sessionSeconds=1800"] if EXTERNAL else []
 r0 = subprocess.run(["helm", "template", "t", chart, "--set", "baseHost=acme-krateo.krateo.dev",
-                     "--set", "tenantUser.username=example-user", "--set", "openstack.project=example-project",
+                     "--set", "tenantUser.username=" + ("" if EXTERNAL else "example-user"), "--set", "openstack.project=example-project",
                      "--set", "mfa.username=example-user", "--set", "mfa.adminGroup=example-admins",
                      "--set", "openstack.compositionVersion=" + want_api.split("/v")[1].replace("-", "."),
-                     "--set", "openstack.osInterface=internal", "--set", "openstack.underlayMTU=1460"],
+                     "--set", "openstack.osInterface=internal", "--set", "openstack.underlayMTU=1460"] + EXT_SET,
                     capture_output=True, text=True)
 assert r0.returncode == 0, "helm template of the chart failed:\n" + r0.stderr
 out = r0.stdout
@@ -55,8 +63,22 @@ ks = spec["componentValues"]["keystone"]
 wsgi = ks["conf"]["wsgi_keystone"]
 for lit in ("OIDCClientSecret", "OIDCCryptoPassphrase"):
     assert lit not in wsgi, "literal %s in conf.wsgi_keystone" % lit
-assert ks["oidc"]["clientSecretRef"]["name"] and ks["oidc"]["cryptoPassphraseRef"]["name"]
-print("OK  secrets only via oidc.clientSecretRef / oidc.cryptoPassphraseRef")
+assert ks["oidc"]["cryptoPassphraseRef"]["name"]
+if EXTERNAL:
+    # a public client: Keystone holds no client secret at all, and sends no token-endpoint authentication
+    assert "clientSecretRef" not in ks["oidc"], "external mode must not reference a client secret"
+    assert "OIDCProviderTokenEndpointAuth" not in wsgi and "OIDCPKCEMethod S256" in wsgi
+    assert "keycloak" not in json.dumps(spec).lower(), "external mode CR names the own Keycloak"
+    assert spec["enabled"] == ["keystone", "horizon"] and "profile" not in spec, "external mode must enable exactly keystone and horizon"
+    pol = ks["conf"]["policy"]
+    want = {"identity:create_application_credential", "identity:create_trust", "identity:ec2_create_credential", "identity:create_credential"}
+    assert set(pol) == want and set(pol.values()) == {"!"}, "policy must deny exactly the four credential-minting rules: %r" % pol
+    assert ks["conf"]["keystone"]["token"]["expiration"] == 1800
+    assert "console" not in json.dumps(spec["componentValues"]["horizon"]) or '"projectId"' not in json.dumps(spec["componentValues"]["horizon"])
+    print("OK  external mode: public client (no secret, PKCE S256), keystone+horizon only, the four credential rules denied, token life set")
+else:
+    assert ks["oidc"]["clientSecretRef"]["name"]
+    print("OK  secrets only via oidc.clientSecretRef / oidc.cryptoPassphraseRef")
 
 assert "blueprintContract" not in spec and "capabilities" not in json.dumps(spec)
 print("OK  CR sets no blueprintContract / capabilities")

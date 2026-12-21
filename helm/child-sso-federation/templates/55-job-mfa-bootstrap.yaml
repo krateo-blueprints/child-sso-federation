@@ -1,3 +1,4 @@
+{{- if not (include "child-sso.external" .) }}
 {{- if .Values.mfa.enabled }}
 {{- $ns := include "child-sso.namespace" . }}
 {{- $sa := "csso-mfa-bootstrap" }}
@@ -106,4 +107,5 @@ spec:
         - name: scripts
           configMap:
             name: {{ $sa }}
+{{- end }}
 {{- end }}

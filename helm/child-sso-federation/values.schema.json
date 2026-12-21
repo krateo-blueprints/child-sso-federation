@@ -33,6 +33,42 @@
     "issuer": {
       "type": "string"
     },
+    "identityProvider": {
+      "type": "object",
+      "description": "Where the child's users sign in for OpenStack: own (this chart's Keycloak in the child, the default) or external (the platform's OIDC issuer, trusted directly).",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["own", "external"],
+          "description": "own (default) installs a Keycloak in the child; external trusts the platform's own OIDC issuer."
+        },
+        "external": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "issuer": {
+              "type": "string",
+              "description": "The issuer exactly as the tokens carry it: https, no trailing slash. Required when mode is external."
+            },
+            "clientId": {
+              "type": "string",
+              "description": "The OIDC client id of this child's public client. Required when mode is external."
+            },
+            "group": {
+              "type": "string",
+              "description": "The value of the groups claim that admits a user, as the token carries it. No comma or semicolon. Required when mode is external."
+            },
+            "sessionSeconds": {
+              "type": "integer",
+              "minimum": 60,
+              "maximum": 3600,
+              "description": "The lifetime of the Keystone token, which also ends the Horizon session. At most 3600: Horizon's own idle timeout is 3600 s, so a longer token would not outlive the session it opens."
+            }
+          }
+        }
+      }
+    },
     "tenantUser": {
       "type": "object",
       "additionalProperties": false,

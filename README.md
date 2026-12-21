@@ -163,6 +163,50 @@ Keep the manual recovery at hand on any version.
   (krateo-blueprints/keycloak-provider-kog#6).
 - RBAC-gap fixes for two wait-loops (deployments/secrets read) — see repo issues.
 
+## Sign in through the platform's own issuer (`identityProvider.mode: external`)
+
+By default (`identityProvider.mode: own`) this chart installs a Keycloak in the child and OpenStack signs in there. With
+`mode: external` the child trusts the platform's OIDC issuer directly: there is no Keycloak, no Keycloak database, no
+operator for either, no basic-auth bridge and no step-up bootstrap in the child, so one sign-in and one sign-out serve the
+portal and OpenStack. `mfa.*` is not used, and a `tenantUser.username` is refused rather than ignored.
+
+```yaml
+identityProvider:
+  mode: external
+  external:
+    issuer: https://sso.example.com/realms/main   # exactly as the tokens carry it; https, no trailing slash
+    clientId: child-acme.one-os                    # this child's PUBLIC client at that issuer
+    group: /child:acme.one:member                  # the groups claim value that admits a user, as the token carries it
+    sessionSeconds: 3600                           # 60..3600, default 3600
+```
+
+What the issuer must provide: a public client (authorization code with PKCE S256, no secret) whose redirect URI is
+`https://<keystone host>/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/redirect_uri`, with back-channel
+logout at `https://<horizon host>/auth/backchannel-logout/`, and a groups claim. The signing keys are read from
+`<issuer>/protocol/openid-connect/certs`, the one source being the issuer.
+
+What this chart does with it:
+
+- **Account.** The Keystone account is created at the first sign-in (its id is the OIDC `sub`) and is visible in Keystone's
+  audit. A user whose groups claim does not hold `group` is refused before any account exists.
+- **Access.** A member gets the `member` role in `openstack.project`. Losing the group ends access when the Keystone token
+  expires (at most `sessionSeconds`) and at once when the user's session at the issuer ends: the issuer's back-channel logout
+  deletes the Horizon session, revokes its tokens and ends the Apache module's session. The enforcer of the group check is the
+  Keystone mapping, at every sign-in.
+- **No way in that outlives the group.** The Keystone policy denies creating application credentials, trusts, EC2 credentials
+  and credentials (`"!"`): each would otherwise keep working after the group is gone. `sessionSeconds` is capped at 3600
+  because Horizon ends its own session after 3600 s of idle time, so a longer token would not be honoured by the session.
+- **Only Keystone and Horizon** are enabled (with their database and cache): no Glance, Nova, Neutron or RabbitMQ.
+- **No secret.** There is no client secret. The one secret, the passphrase the Apache module encrypts its session with, is the
+  generated `keystone-oidc-crypto` Secret.
+- `group` must not contain a comma or a semicolon (Keystone splits the claim on a semicolon); that is refused at render.
+
+The first sign-in of a user of another tenant is refused by the mapping, and the proof under `hack/ci/main-keycloak-proof`
+runs the cases (login with PKCE and no secret, back-channel logout to a public client, outsiders refused with no account,
+code replay across clients, group loss, credentials that outlive the group, forged and foreign logout tokens) against a real
+Keycloak, Keystone and Horizon on a CI runner. It does not prove sign-out started from the portal, the HTTPS route from the
+issuer to Horizon, or Keystone started from this chart instead of a start script.
+
 ## Back-channel logout (off by default)
 
 `keystone.backchannelLogout.enabled: true` makes signing out of the platform end the user's Horizon and Keystone
