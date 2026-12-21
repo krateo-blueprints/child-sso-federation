@@ -43,6 +43,7 @@ Listen 0.0.0.0:5000
 ErrorLogFormat "%{cu}t %M"
 ErrorLog /dev/stdout
 CustomLog /dev/stdout combined
+LogLevel warn auth_openidc:info
 OIDCClaimPrefix "OIDC-"
 OIDCClaimDelimiter ";"
 OIDCXForwardedHeaders "X-Forwarded-Proto"

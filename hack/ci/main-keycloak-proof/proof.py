@@ -166,7 +166,7 @@ def setup_keycloak():
             kca("PUT", f"/{REALM}/users/{uid[u]}/groups/{ids[g]}", tok)
     kca("POST", f"/{REALM}/clients", tok, json=kc_client(CLIENT, KS_REDIRECT, HZ_BCL))
     # Another tenant's client; its redirect URI is planted on THIS Keystone to test replay.
-    kca("POST", f"/{REALM}/clients", tok, json=kc_client(OTHER_CLIENT, KS_REDIRECT, "http://host.docker.internal:9090/"))
+    kca("POST", f"/{REALM}/clients", tok, json=kc_client(OTHER_CLIENT, KS_REDIRECT, "http://capture:9090/"))
     return tok, uid, ids
 
 
@@ -274,26 +274,16 @@ def case_g(kcadm, uid, gids, at, proj):
 
 def case_b2(kcadm, uid):
     """A logout token that is well formed but signed with another key, and a real one meant for another client: both refused."""
-    import threading, jwt
-    from http.server import BaseHTTPRequestHandler, HTTPServer
-    from cryptography.hazmat.primitives.asymmetric import rsa
-    box = []
-
-    class H(BaseHTTPRequestHandler):
-        def do_POST(self):
-            n = int(self.headers.get("Content-Length", 0))
-            box.extend(up.parse_qs(self.rfile.read(n).decode()).get("logout_token", []))
-            self.send_response(200); self.end_headers()
-        def log_message(self, *a):
-            pass
-    srv = HTTPServer(("0.0.0.0", 9090), H)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa  # noqa
     bh = Browser()
     websso(bh, "harry")                      # a session for the user at our client
     q = {"client_id": OTHER_CLIENT, "response_type": "code", "scope": "openid", "redirect_uri": KS_REDIRECT, "state": "x"}
     bh.follow(f"{ISSUER}/protocol/openid-connect/auth?" + up.urlencode(q), stop=lambda u: u.startswith("https://keystone.proof.test/"))
     kca("POST", f"/{REALM}/users/{uid['harry']}/logout", kcadm)      # Keycloak calls both clients' logout URLs
+    box = []
     for _ in range(20):
+        box = requests.get("http://127.0.0.1:9090/", timeout=10).json()
         if box:
             break
         time.sleep(1)
@@ -412,7 +402,8 @@ def main():
         if mod_gone:
             break
         time.sleep(1)
-    mod_note = f"(second request: status {rr2.status_code}, login form={'kc-form-login' in rr2.text}, token page={'name=\"token\"' in rr2.text}, location={rr2.headers.get('Location', '')[:80]!r})"
+    ks_sessions = len(kca("GET", f"/{REALM}/users/{uid['alice']}/sessions", kc_admin()).json())
+    mod_note = f"(second request: status {rr2.status_code}, login form={'kc-form-login' in rr2.text}, token page={'name=\"token\"' in rr2.text}, location={rr2.headers.get('Location', '')[:80]!r}; Keycloak sessions left for the user={ks_sessions}; module cookie={'mod_auth_openidc_session' in bsso.jar.get('keystone.proof.test', {})})"
     result("b", alive1 and forged.status_code == 400 and alive2 and gone and tok_dead and mod_gone,
            f"horizon session alive after login={alive1}({code1}); forged logout token -> {forged.status_code} and session intact={alive2}; "
            f"after Keycloak logout: OLD Horizon cookie refused={gone}; OLD keystone token invalid={tok_dead}; mod_auth_openidc session gone (login page again)={mod_gone} {mod_note}")

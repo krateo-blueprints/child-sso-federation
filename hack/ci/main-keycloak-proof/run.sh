@@ -21,9 +21,9 @@ export DB_PASSWORD=$(secret) ADMIN_PASSWORD=$(secret) KC_ADMIN_PASSWORD=$(secret
 for u in ALICE BOB CAROL DAVE ERIN FRANK HARRY; do export "PW_$u=$(secret)"; done
 
 dump() {
-  for c in kc mariadb keystone horizon; do echo "::group::docker logs $c"; docker logs "$c" 2>&1 | tail -120 | sed -E 's/(password|secret|token)=[^& ]+/\1=<redacted>/Ig'; echo "::endgroup::"; done
+  for c in kc mariadb keystone horizon capture; do echo "::group::docker logs $c"; docker logs "$c" 2>&1 | tail -300 | sed -E 's/(password|secret|token)=[^& ]+/\1=<redacted>/Ig'; echo "::endgroup::"; done
 }
-trap 'rc=$?; [ $rc -ne 0 ] && dump; docker rm -f kc mariadb keystone horizon >/dev/null 2>&1 || true; exit $rc' EXIT
+trap 'rc=$?; [ $rc -ne 0 ] && dump; docker rm -f kc mariadb keystone horizon capture >/dev/null 2>&1 || true; exit $rc' EXIT
 
 echo "127.0.0.1 kc.proof.test keystone.proof.test horizon.proof.test" | sudo tee -a /etc/hosts >/dev/null
 # throwaway CA + Keycloak certificate
@@ -35,7 +35,7 @@ chmod 644 "$W/certs/"*
 export CA="$W/certs/ca.crt"
 
 docker network create proof >/dev/null
-docker run -d --name kc --network proof --network-alias kc.proof.test --add-host host.docker.internal:host-gateway -p 8443:8443 -v "$W/certs:/certs:ro" \
+docker run -d --name kc --network proof --network-alias kc.proof.test -p 8443:8443 -v "$W/certs:/certs:ro" \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$KC_ADMIN_PASSWORD" \
   -e KC_HTTPS_CERTIFICATE_FILE=/certs/kc.crt -e KC_HTTPS_CERTIFICATE_KEY_FILE=/certs/kc.key \
   -e KC_HOSTNAME=https://kc.proof.test:8443 "$KEYCLOAK_IMAGE" start-dev >/dev/null
@@ -72,6 +72,8 @@ docker run -d --name horizon --network proof --network-alias horizon.proof.test 
   -e HORIZON_SECRET_KEY -e SESSION_SECONDS -e KRATEO_BACKCHANNEL_JSON --user root \
   --entrypoint /work/horizon-start.sh "$HORIZON_IMAGE" >/dev/null
 
+cp "$HERE/capture.py" "$W/hz/"
+docker run -d --name capture --network proof --network-alias capture -p 9090:9090 -v "$W/hz:/work:ro" --entrypoint python3 "$HORIZON_IMAGE" /work/capture.py >/dev/null
 wait_for() { local what=$1; shift; for i in $(seq 1 90); do "$@" >/dev/null 2>&1 && { echo "$what ready after $((i*4))s"; return 0; }; sleep 4; done; echo "::error::$what not ready"; return 1; }
 wait_for keycloak curl -fsS --cacert "$W/certs/ca.crt" https://kc.proof.test:8443/realms/master
 wait_for keystone curl -fsS -H 'Host: keystone.proof.test' http://127.0.0.1:5000/v3
