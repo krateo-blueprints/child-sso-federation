@@ -196,6 +196,13 @@ What this chart does with it:
 - **No way in that outlives the group.** The Keystone policy denies creating application credentials, trusts, EC2 credentials
   and credentials (`"!"`): each would otherwise keep working after the group is gone. `sessionSeconds` is capped at 3600
   because Horizon ends its own session after 3600 s of idle time, so a longer token would not be honoured by the session.
+- **Signing out everywhere.** When an administrator ends all sessions of a user who is signed in from several browsers, the issuer
+  may deliver the back-channel logout for only some of the sessions (measured with Keycloak 26: two browsers, one user, one logout
+  token reached the module). Every Horizon session and every Keystone token of the user ended within seconds, but the Apache
+  module's own session of the other browser stayed and could fetch a new Keystone token without a sign-in, because the module does
+  not ask the issuer again. The chart therefore sets `OIDCSessionMaxDuration` to `sessionSeconds`: such a browser is sent to the
+  sign-in page at the latest `sessionSeconds` after its sign-in, and the group check runs again there. So the longest a user stays
+  in after an administrator ends all their sessions is `sessionSeconds`, plus the life of one Keystone token fetched in that window.
 - **Only Keystone and Horizon** are enabled (with their database and cache): no Glance, Nova, Neutron or RabbitMQ.
 - **No secret.** There is no client secret. The one secret, the passphrase the Apache module encrypts its session with, is the
   generated `keystone-oidc-crypto` Secret.

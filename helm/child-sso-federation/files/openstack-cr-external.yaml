@@ -65,6 +65,10 @@ spec:
           OIDCClientID __CLIENT_ID__
           OIDCRedirectURI https://__KEYSTONE_HOST__/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/redirect_uri
           OIDCPKCEMethod S256
+          # The module's own session ends after the token life too. Without this it lives 8 hours (and, with a request every few
+          # minutes, past the inactivity timeout): a browser whose session at the issuer was ended, or whose user left the group, would
+          # fetch a new Keystone token from it without signing in again, because the module does not ask the issuer.
+          OIDCSessionMaxDuration __SESSION_SECONDS__
           <VirtualHost *:{{ $portInt }}>
             WSGIDaemonProcess keystone-public processes=1 threads=1 user=keystone group=keystone display-name=%{GROUP}
             WSGIProcessGroup keystone-public

@@ -108,6 +108,9 @@ tests:
           pattern: 'OIDCPKCEMethod S256\n'
       - matchRegex:
           path: data["openstack.yaml"]
+          pattern: 'OIDCSessionMaxDuration 1800\n'
+      - matchRegex:
+          path: data["openstack.yaml"]
           pattern: 'OIDCProviderMetadataURL https://sso\.example\.test/realms/main/\.well-known/openid-configuration\n'
       - matchRegex:
           path: data["openstack.yaml"]

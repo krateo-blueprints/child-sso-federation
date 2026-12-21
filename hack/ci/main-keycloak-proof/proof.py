@@ -367,6 +367,9 @@ def case_h(kcadm, uid):
     tok_late = [validate(ks_admin_token(), x[1]).status_code == 200 for x in ses]
     mod_late = module_state()
     ok = alive0 == [True, True] and not any(hz_late) and not any(tok_late)
+    if RENDERED:
+        # the chart bounds the module's own session at the token life: no browser can fetch a new token after it
+        ok = ok and mod_late == ["login form", "login form"]
     result("h", ok, f"two browsers, one user, admin logout of all sessions: both signed in before={alive0}; Horizon session ended after (seconds)={gone_at}; "
            f"right after: module session says {mod_now}, keystone token still valid={tok_now}; after {TTL}s+10: Horizon alive={hz_late}, keystone token valid={tok_late}, "
            f"module session says {mod_late} ('token page' = that browser can still fetch a new token without signing in)")
