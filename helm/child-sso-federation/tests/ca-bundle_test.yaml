@@ -1,0 +1,53 @@
+# openstack.caBundleRef is passed by name into the Openstack object at keystone's oidc.caBundleRef and, with back-channel logout on,
+# at Horizon's backchannel_logout.ca_bundle_ref. Unset renders as before.
+suite: openstack caBundleRef
+templates:
+  - templates/61-job-openstack-instantiate.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.compositionVersion: "0.3.77"
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: unset, the Openstack object carries neither key
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'caBundleRef|ca_bundle_ref'}
+  - it: unset with back-channel logout on, only the receiver block, no ca_bundle_ref
+    set:
+      keystone.backchannelLogout.enabled: true
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'backchannel_logout:'}
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'caBundleRef|ca_bundle_ref'}
+  - it: set, keystone gets oidc.caBundleRef beside the two secret refs, kind defaulting to ConfigMap
+    set:
+      openstack.caBundleRef: {name: corp-ca, key: ca.crt}
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'cryptoPassphraseRef:\n\s+name: keystone-oidc-crypto\n\s+key: OIDC_CRYPTO_PASSPHRASE\n\s+caBundleRef:\n\s+kind: "ConfigMap"\n\s+name: "corp-ca"\n\s+key: "ca.crt"\n'}
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'ca_bundle_ref'}
+  - it: set with Secret and back-channel logout on, the receiver gets ca_bundle_ref too
+    set:
+      keystone.backchannelLogout.enabled: true
+      openstack.caBundleRef: {kind: Secret, name: corp-ca, key: ca.crt}
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'caBundleRef:\n\s+kind: "Secret"\n\s+name: "corp-ca"\n\s+key: "ca.crt"\n'}
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'identity_provider: keycloak\n\s+ca_bundle_ref:\n\s+kind: "Secret"\n\s+name: "corp-ca"\n\s+key: "ca.crt"\n'}
+  - it: a name without a key is refused
+    set:
+      openstack.caBundleRef: {name: corp-ca}
+    asserts:
+      - failedTemplate: {errorPattern: 'openstack\.caBundleRef\.key is required'}
+  - it: a key without a name is refused
+    set:
+      openstack.caBundleRef: {key: ca.crt}
+    asserts:
+      - failedTemplate: {errorPattern: 'openstack\.caBundleRef\.name is required'}
+  - it: another kind is refused by the schema
+    set:
+      openstack.caBundleRef: {kind: Pod, name: corp-ca, key: ca.crt}
+    asserts:
+      - failedTemplate: {errorPattern: 'caBundleRef'}

@@ -71,6 +71,26 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- printf "composition.krateo.io/v%s" (replace "." "-" $v) -}}
 {{- end -}}
 
+{{/* -------- openstack.caBundleRef: a private CA for the identity provider, by NAME only --------
+     Empty (the default): nothing is set. Set: {kind, name, key} of a ConfigMap or Secret in the Openstack object's namespace that holds the
+     CA certificate (PEM). The chart never reads or copies the bundle: it passes the reference into the Openstack object, at both places the
+     openstack blueprint reads it, from openstack 0.3.48 on (below this chart's 0.3.74 floor, so no further version check):
+       componentValues.keystone.oidc.caBundleRef                              {kind, name, key}  (keystone chart values.schema.json oidc.caBundleRef)
+       componentValues.horizon.conf.horizon.backchannel_logout.ca_bundle_ref  {kind, name, key}  (horizon chart values.schema.json; only while
+                                                                                                   keystone.backchannelLogout.enabled)
+     Both schemas declare the same three sub-keys, kind in ConfigMap|Secret (default ConfigMap); they are mapped one by one below.
+     Returns the JSON object, or "" when unset. */}}
+{{- define "child-sso.openstack.caBundleRef" -}}
+{{- $r := .Values.openstack.caBundleRef | default dict -}}
+{{- if $r -}}
+{{- $kind := $r.kind | default "ConfigMap" -}}
+{{- if not (has $kind (list "ConfigMap" "Secret")) -}}{{- fail (printf "openstack.caBundleRef.kind %q must be ConfigMap or Secret" $kind) -}}{{- end -}}
+{{- if not $r.name -}}{{- fail "openstack.caBundleRef.name is required when openstack.caBundleRef is set (the ConfigMap or Secret holding the CA certificate); remove openstack.caBundleRef to use the system trust store" -}}{{- end -}}
+{{- if not $r.key -}}{{- fail "openstack.caBundleRef.key is required when openstack.caBundleRef is set (the data key holding the PEM certificate, e.g. ca.crt)" -}}{{- end -}}
+{{- dict "kind" $kind "name" $r.name "key" $r.key | toJson -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "child-sso.host.keycloak" -}}
 {{- .Values.hosts.keycloak | default (printf "keycloak.%s" (include "child-sso.baseHost" .)) -}}
 {{- end -}}
