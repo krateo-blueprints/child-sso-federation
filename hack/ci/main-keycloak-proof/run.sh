@@ -37,7 +37,7 @@ dump() {
   echo "::group::keystone module lines"; docker logs keystone 2>&1 | grep -aE "oidc_(check_user_id|handle_logout|cleanup|cache|session_(get|set|free|remove|save|load))|oidc_handle_existing|OIDC-sid|Set-Cookie|returning" | grep -avE "session_expires|oidc_util_hdr_in_get" | cut -c1-230 | sed -n "1,400p"; echo "::endgroup::"
   echo "::group::horizon back-channel lines"; docker logs horizon 2>&1 | grep -a "back-channel" | cut -c1-200 | sed -n "1,200p"; echo "::endgroup::"
   echo "::group::keycloak logout lines"; docker logs kc 2>&1 | grep -aiE "logout|backchannel" | cut -c1-300 | sed -n "1,100p"; echo "::endgroup::"
-  for c in kc mariadb keystone horizon capture; do echo "::group::docker logs $c"; docker logs "$c" 2>&1 | tail -300 | sed -E 's/(password|secret|token)=[^& ]+/\1=<redacted>/Ig'; echo "::endgroup::"; done
+  for c in kc mariadb keystone horizon capture; do echo "::group::docker logs $c"; docker logs "$c" 2>&1 | tail -300 | sed -E 's/(password|secret|token)=[^& ]+/\1=<redacted>/Ig; s/eyJ[A-Za-z0-9_.-]{20,}/<jwt>/g'; echo "::endgroup::"; done
 }
 trap 'rc=$?; [ $rc -ne 0 ] && dump; docker rm -f kc mariadb keystone horizon capture >/dev/null 2>&1 || true; exit $rc' EXIT
 
@@ -54,7 +54,7 @@ docker network create proof >/dev/null
 docker run -d --name kc --network proof --network-alias kc.proof.test -p 8443:8443 -v "$W/certs:/certs:ro" \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$KC_ADMIN_PASSWORD" \
   -e KC_HTTPS_CERTIFICATE_FILE=/certs/kc.crt -e KC_HTTPS_CERTIFICATE_KEY_FILE=/certs/kc.key \
-  -e KC_HOSTNAME=https://kc.proof.test:8443 "$KEYCLOAK_IMAGE" start-dev >/dev/null
+  -e KC_HOSTNAME=https://kc.proof.test:8443 -e KC_LOG_LEVEL="INFO,org.keycloak.protocol.oidc.utils:DEBUG,org.keycloak.services.managers:DEBUG,org.keycloak.protocol.oidc.endpoints:DEBUG" "$KEYCLOAK_IMAGE" start-dev >/dev/null
 
 # the callback page Keystone returns to the browser, taken from the keystone chart (pinned checkout)
 python3 - "$OSB_DIR/blueprints/keystone/chart/values.yaml" "$W/ks/sso_callback_template.html" <<'PY'

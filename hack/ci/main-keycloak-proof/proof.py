@@ -327,6 +327,21 @@ def case_b2(kcadm, uid):
            f"the user's session intact={alive}")
 
 
+def diag(title, container, since, pattern, limit=40):
+    """Diagnostic lines (never a verdict): the container's log since a time, filtered, with anything JWT-shaped masked."""
+    import re, datetime
+    r = subprocess.run(["docker", "logs", "--since", since, container], capture_output=True, text=True)
+    lines = [re.sub(r"eyJ[A-Za-z0-9_.-]{20,}", "<jwt>", l)[:240] for l in (r.stdout + r.stderr).splitlines() if re.search(pattern, l, re.I)]
+    print(f"PROOF-h-diag {title}: {len(lines)} lines", flush=True)
+    for l in lines[:limit]:
+        print(f"PROOF-h-diag   {l}", flush=True)
+
+
+def kc_sessions(kcadm, user_id):
+    r = kca("GET", f"/{REALM}/users/{user_id}/sessions", kcadm).json()
+    return [(x["id"][:8], sorted((x.get("clients") or {}).values()), round((x["lastAccess"] - x["start"]) / 1000)) for x in r]
+
+
 def case_h(kcadm, uid):
     """The admin ends ALL sessions of a user who is signed in from two separate browsers: what ends, how fast, and what is left.
 
@@ -343,6 +358,10 @@ def case_h(kcadm, uid):
         hb, _ = horizon_login(t)
         ses.append((b, t, hb))
     alive0 = [horizon_alive(x[2])[0] for x in ses]
+    import datetime
+    since = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    sess_before = kc_sessions(kcadm, uid["dave"])
+    print(f"PROOF-h-diag keycloak user sessions before the logout (sid prefix, clients, seconds between start and last access): {sess_before}", flush=True)
     t0 = time.time()
     kca("POST", f"/{REALM}/users/{uid['dave']}/logout", kcadm)
     gone_at = [None, None]
@@ -361,6 +380,10 @@ def case_h(kcadm, uid):
             st.append("token page" if 'name="token"' in rr.text else ("login form" if "kc-form-login" in rr.text else "other %s" % rr.status_code))
         return st
     mod_now = module_state()
+    print(f"PROOF-h-diag keycloak user sessions after the logout: {kc_sessions(kcadm, uid['dave'])}", flush=True)
+    diag("keycloak, logout and back-channel lines", "kc", since, r"logout|back.?channel|sid")
+    diag("horizon, back-channel lines", "horizon", since, r"back.?channel|logout")
+    diag("keystone, module logout lines", "keystone", since, r"oidc_handle_logout|backchannel|oidc_cleanup|logout|sid")
     tok_now = [validate(ks_admin_token(), x[1]).status_code == 200 for x in ses]
     time.sleep(TTL + 10)
     hz_late = [horizon_alive(x[2])[0] for x in ses]
