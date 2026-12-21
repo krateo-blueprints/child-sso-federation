@@ -1,0 +1,24 @@
+import os
+DEBUG = False
+SECRET_KEY = os.environ["HORIZON_SECRET_KEY"]
+ALLOWED_HOSTS = ["*"]
+DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": "/var/lib/horizon/horizon.db"}}
+SESSION_ENGINE = "django.contrib.sessions.backends.db"
+SESSION_TIMEOUT = int(os.environ["SESSION_SECONDS"])
+SESSION_COOKIE_AGE = int(os.environ["SESSION_SECONDS"])
+OPENSTACK_KEYSTONE_URL = "http://keystone:5000/v3"
+OPENSTACK_API_VERSIONS = {"identity": 3}
+OPENSTACK_KEYSTONE_DEFAULT_ROLE = "member"
+OPENSTACK_ENDPOINT_TYPE = "publicURL"
+WEBSSO_ENABLED = True
+WEBSSO_INITIAL_CHOICE = "openid"
+WEBSSO_KEYSTONE_URL = "https://keystone.proof.test/v3"
+WEBSSO_CHOICES = (("credentials", "Keystone Credentials"), ("openid", "Platform"))
+WEBSSO_IDP_MAPPING = {"openid": ("platform", "openid")}
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+CSRF_TRUSTED_ORIGINS = ["https://horizon.proof.test"]
+CSRF_COOKIE_SECURE = True
+SESSION_COOKIE_SECURE = True
+SESSION_COOKIE_HTTPONLY = True
+COMPRESS_OFFLINE = False
+COMPRESS_ENABLED = False
