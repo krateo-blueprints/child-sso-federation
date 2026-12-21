@@ -81,10 +81,10 @@ CONF
 a2enmod wsgi auth_openidc >/dev/null || true
 a2dissite 000-default >/dev/null 2>&1 || true
 source /etc/apache2/envvars
-if [ "${TOKEN_AUTH:-none}" = none ]; then render_vhost "OIDCProviderTokenEndpointAuth none"; else render_vhost ""; fi
+if [ "${TOKEN_AUTH:-omit}" = none ]; then render_vhost "OIDCProviderTokenEndpointAuth none"; else render_vhost ""; fi
 a2ensite keystone >/dev/null
 if apache2ctl -t 2>/tmp/apache-test.log; then
-  echo "PROOF-DIRECTIVE: variant ${TOKEN_AUTH:-none}: Apache config accepted"
+  echo "PROOF-DIRECTIVE: variant ${TOKEN_AUTH:-omit}: Apache config accepted"
 else
   echo "PROOF-DIRECTIVE: OIDCProviderTokenEndpointAuth none REJECTED:"; cat /tmp/apache-test.log
   render_vhost ""

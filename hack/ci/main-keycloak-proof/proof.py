@@ -16,12 +16,14 @@ CLIENT = os.environ["CLIENT_ID"]
 OTHER_CLIENT = os.environ["OTHER_CLIENT_ID"]
 GROUP = os.environ["GROUP"]
 OTHER_GROUP = os.environ["OTHER_GROUP"]
+FULL = os.environ.get("FULL_PATH", "false") == "true"
+CLAIM = ("/" if FULL else "") + GROUP   # the value the groups claim carries
 PROJECT = "tenant-project"
 DOMAIN = "sso"
 TTL = int(os.environ["SESSION_SECONDS"])
 KS_REDIRECT = "https://keystone.proof.test/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/redirect_uri"
 HZ_BCL = "http://horizon.proof.test:8000/auth/backchannel-logout/"
-PW = {u: os.environ["PW_" + u.upper()] for u in ("alice", "bob", "carol", "dave", "erin", "frank")}
+PW = {u: os.environ["PW_" + u.upper()] for u in ("alice", "bob", "carol", "dave", "erin", "frank", "harry")}
 RESULTS = []
 
 
@@ -140,7 +142,7 @@ def kc_client(cid, redirect, bcl=None):
             "standardFlowEnabled": True, "implicitFlowEnabled": False, "directAccessGrantsEnabled": False,
             "frontchannelLogout": False, "redirectUris": [redirect], "attributes": attrs,
             "protocolMappers": [{"name": "groups", "protocol": "openid-connect", "protocolMapper": "oidc-group-membership-mapper",
-                                 "config": {"claim.name": "groups", "full.path": "false", "id.token.claim": "true",
+                                 "config": {"claim.name": "groups", "full.path": "true" if FULL else "false", "id.token.claim": "true",
                                             "access.token.claim": "true", "userinfo.token.claim": "true"}}]}
 
 
@@ -153,7 +155,7 @@ def setup_keycloak():
     for g in (GROUP, OTHER_GROUP):
         kca("POST", f"/{REALM}/groups", tok, json={"name": g})
         ids[g] = next(x["id"] for x in kca("GET", f"/{REALM}/groups?search={up.quote(g)}", tok).json() if x["name"] == g)
-    members = {"alice": GROUP, "bob": OTHER_GROUP, "carol": None, "dave": GROUP, "erin": GROUP, "frank": GROUP}
+    members = {"alice": GROUP, "bob": OTHER_GROUP, "carol": None, "dave": GROUP, "erin": GROUP, "frank": GROUP, "harry": GROUP}
     uid = {}
     for u, g in members.items():
         kca("POST", f"/{REALM}/users", tok, json={"username": u, "enabled": True, "email": f"{u}@proof.test",
@@ -164,7 +166,7 @@ def setup_keycloak():
             kca("PUT", f"/{REALM}/users/{uid[u]}/groups/{ids[g]}", tok)
     kca("POST", f"/{REALM}/clients", tok, json=kc_client(CLIENT, KS_REDIRECT, HZ_BCL))
     # Another tenant's client; its redirect URI is planted on THIS Keystone to test replay.
-    kca("POST", f"/{REALM}/clients", tok, json=kc_client(OTHER_CLIENT, KS_REDIRECT))
+    kca("POST", f"/{REALM}/clients", tok, json=kc_client(OTHER_CLIENT, KS_REDIRECT, "http://host.docker.internal:9090/"))
     return tok, uid, ids
 
 
@@ -178,7 +180,7 @@ def setup_keystone():
     rules = [{"local": [{"user": {"name": "{0}", "id": "{1}", "domain": {"name": DOMAIN}}},
                         {"projects": [{"name": PROJECT, "roles": [{"name": "member"}]}]}],
               "remote": [{"type": "OIDC-preferred_username"}, {"type": "OIDC-sub"},
-                         {"type": "OIDC-groups", "any_one_of": [GROUP]}]}]
+                         {"type": "OIDC-groups", "any_one_of": [CLAIM]}]}]
     assert ks("PUT", "/OS-FEDERATION/mappings/platform_mapping", t, json={"mapping": {"rules": rules}}).status_code == 201
     assert ks("PUT", "/OS-FEDERATION/identity_providers/platform/protocols/openid", t,
               json={"protocol": {"mapping_id": "platform_mapping"}}).status_code == 201
@@ -210,6 +212,9 @@ def cred_attempts(tok, uid_, proj_id, other_user):
         "trustor_user_id": uid_, "trustee_user_id": other_user, "project_id": proj_id, "impersonation": False,
         "roles": [{"name": "member"}]}}, timeout=30)
     out["ec2"] = requests.post(f"{KS_ADMIN}/users/{uid_}/credentials/OS-EC2", headers=h, json={"tenant_id": proj_id}, timeout=30)
+    out["credential_ec2"] = requests.post(f"{KS_ADMIN}/credentials", headers=h, json={"credential": {
+        "user_id": uid_, "type": "ec2", "project_id": proj_id,
+        "blob": json.dumps({"access": os.urandom(8).hex(), "secret": os.urandom(8).hex()})}}, timeout=30)
     return out
 
 
@@ -220,10 +225,10 @@ def scoped(unscoped):
     return r.headers["X-Subject-Token"], r.json()["token"]["user"]["id"]
 
 
-POLICY = """"identity:create_application_credential": "role:admin"
-"identity:create_trust": "role:admin"
-"identity:ec2_create_credential": "role:admin"
-"identity:create_credential": "role:admin"
+POLICY = """"identity:create_application_credential": "!"
+"identity:create_trust": "!"
+"identity:ec2_create_credential": "!"
+"identity:create_credential": "!"
 """
 
 
@@ -234,7 +239,7 @@ def case_g(kcadm, uid, gids, at, proj):
     s_, t, _, _ = websso(Browser(), "dave")
     st, ks_uid = scoped(t)
     a = cred_attempts(st, ks_uid, proj, admin_uid)
-    default_allows = {k: v.status_code for k, v in a.items()} == {"application_credential": 201, "trust": 201, "ec2": 201}
+    default_allows = {k: v.status_code for k, v in a.items()} == {"application_credential": 201, "trust": 201, "ec2": 201, "credential_ec2": 201}
     ac = a["application_credential"].json()["application_credential"]
     trust_id = a["trust"].json()["trust"]["id"]
     kca("DELETE", f"/{REALM}/users/{uid['dave']}/groups/{gids[GROUP]}", kcadm)
@@ -265,6 +270,50 @@ def case_g(kcadm, uid, gids, at, proj):
     still_ok = requests.get(f"{KS_ADMIN}/auth/projects", headers={"X-Auth-Token": st3}, timeout=30).status_code == 200
     result("g", p.returncode == 0 and all(c == 403 for c in codes.values()) and still_ok,
            f"tenant policy, member with access: create results={codes}; ordinary use still works={still_ok}")
+
+
+def case_b2(kcadm, uid):
+    """A logout token that is well formed but signed with another key, and a real one meant for another client: both refused."""
+    import threading, jwt
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    box = []
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length", 0))
+            box.extend(up.parse_qs(self.rfile.read(n).decode()).get("logout_token", []))
+            self.send_response(200); self.end_headers()
+        def log_message(self, *a):
+            pass
+    srv = HTTPServer(("0.0.0.0", 9090), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    bh = Browser()
+    websso(bh, "harry")                      # a session for the user at our client
+    q = {"client_id": OTHER_CLIENT, "response_type": "code", "scope": "openid", "redirect_uri": KS_REDIRECT, "state": "x"}
+    bh.follow(f"{ISSUER}/protocol/openid-connect/auth?" + up.urlencode(q), stop=lambda u: u.startswith("https://keystone.proof.test/"))
+    kca("POST", f"/{REALM}/users/{uid['harry']}/logout", kcadm)      # Keycloak calls both clients' logout URLs
+    for _ in range(20):
+        if box:
+            break
+        time.sleep(1)
+    other_token = box[0] if box else None
+    s, t, _, _ = websso(Browser(), "harry")  # a fresh session of the same user (same sub)
+    br_h, _ = horizon_login(t)
+    post = lambda tok: requests.post("http://127.0.0.1:8000/auth/backchannel-logout/", data={"logout_token": tok},
+                                     headers={"Host": "horizon.proof.test"}, timeout=30).status_code
+    r_other = post(other_token) if other_token else None
+    forged = None
+    if other_token:
+        hdr = jwt.get_unverified_header(other_token)
+        claims = jwt.decode(other_token, options={"verify_signature": False, "verify_aud": False})
+        claims["aud"] = CLIENT
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        forged = post(jwt.encode(claims, key, algorithm="RS256", headers={k: v for k, v in hdr.items() if k in ("kid", "typ")}))
+    alive, _ = horizon_alive(br_h)
+    result("b2", other_token is not None and r_other == 400 and forged == 400 and alive,
+           f"real logout token for another client: {r_other}; well-formed token for this client signed with another key (same kid): {forged}; "
+           f"the user's session intact={alive}")
 
 
 def main():
@@ -317,26 +366,24 @@ def main():
     result("c", all(t is None for _, t in outs.values()) and before == after,
            f"statuses={ {u: s for u, (s, _) in outs.items()} } tokens={ {u: bool(t) for u, (_, t) in outs.items()} } user/federated rows {before}->{after}")
 
-    # (d) a login through another tenant's client, delivered to this Keystone, enters nothing
+    # (d) a code issued to ANOTHER tenant's client, delivered to this Keystone inside a login it really started
+    def attempt(client_id, user):
+        br = Browser()
+        r0 = br.req("GET", "https://keystone.proof.test/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/websso?origin="
+                    + up.quote("https://horizon.proof.test/auth/websso/", safe=""))
+        q = dict(up.parse_qsl(up.urlsplit(r0.headers["Location"]).query))   # Keystone's own state, nonce and PKCE challenge
+        q["client_id"] = client_id
+        r, _ = br.follow(f"{ISSUER}/protocol/openid-connect/auth?" + up.urlencode(q))
+        if r.status_code == 200 and "kc-form-login" in r.text:
+            r, _ = kc_login(br, r, user)
+        return r.status_code, bool(re.search(r'name="token"', r.text))
     before = counts()
-    br = Browser()
-    verifier = base64.urlsafe_b64encode(os.urandom(32)).rstrip(b"=").decode()
-    import hashlib
-    chal = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-    au = (f"{ISSUER}/protocol/openid-connect/auth?" + up.urlencode({"client_id": OTHER_CLIENT, "response_type": "code",
-          "scope": "openid", "redirect_uri": KS_REDIRECT, "state": "replay", "code_challenge": chal, "code_challenge_method": "S256"}))
-    r, last = br.follow(au, stop=lambda u: u.startswith("https://keystone.proof.test/"))
-    if r.status_code == 200 and "kc-form-login" in r.text:
-        r, last = kc_login(br, r, "dave")
-        if r.status_code in (301, 302, 303):
-            pass
-    final = r
-    if "Location" in r.headers and r.headers["Location"].startswith("https://keystone.proof.test/"):
-        final = br.req("GET", r.headers["Location"])
-    has_token = bool(re.search(r'name="token"', final.text))
+    atk = attempt(OTHER_CLIENT, "dave")
     after = counts()
-    result("d", (not has_token) and before == after,
-           f"replay of a code issued to another client: status={final.status_code} token={has_token} user/federated rows {before}->{after}")
+    ctrl = attempt(CLIENT, "dave")
+    result("d", (not atk[1]) and before == after and ctrl[1],
+           f"code issued to another client, delivered with Keystone's own state and cookie: status={atk[0]} token={atk[1]} user/federated rows {before}->{after}; "
+           f"control, the same steps with this tenant's client: token={ctrl[1]}")
 
     # (b) back-channel logout reaches Horizon through a public client and ends the session
     br_h, _ = None, None
@@ -356,9 +403,15 @@ def main():
             break
     tok_dead = validate(at, t).status_code == 404
     # the Apache module's own session is gone too: the same browser must be sent to the login page again
-    rr2, _ = bsso.follow("https://keystone.proof.test/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/websso?origin="
-                         + up.quote("https://horizon.proof.test/auth/websso/", safe=""))
-    mod_gone = rr2.status_code == 200 and "kc-form-login" in rr2.text and 'name="token"' not in rr2.text
+    # (Horizon deletes its session first and forwards to Keystone afterwards, so give the forward a moment)
+    mod_gone = False
+    for _ in range(15):
+        rr2, _ = bsso.follow("https://keystone.proof.test/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/websso?origin="
+                             + up.quote("https://horizon.proof.test/auth/websso/", safe=""))
+        mod_gone = rr2.status_code == 200 and "kc-form-login" in rr2.text and 'name="token"' not in rr2.text
+        if mod_gone:
+            break
+        time.sleep(1)
     mod_note = f"(second request: status {rr2.status_code}, login form={'kc-form-login' in rr2.text}, token page={'name=\"token\"' in rr2.text}, location={rr2.headers.get('Location', '')[:80]!r})"
     result("b", alive1 and forged.status_code == 400 and alive2 and gone and tok_dead and mod_gone,
            f"horizon session alive after login={alive1}({code1}); forged logout token -> {forged.status_code} and session intact={alive2}; "
@@ -389,6 +442,7 @@ def main():
            f"rescoping after group loss does not extend the token={rescope_ok}")
     result("e-no-other-way", rescope_ok, "token rescoped after the group was removed expires no later than the original")
 
+    case_b2(kc_admin(), uid)
     case_g(kcadm, uid, gids, at, proj)
     sys.exit(0 if all(RESULTS) else 1)
 

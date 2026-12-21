@@ -9,7 +9,7 @@ OSB_DIR=${OSB_DIR:?path of the krateo-openstack-blueprint checkout}
 KEYCLOAK_IMAGE='quay.io/keycloak/keycloak:26.6.3@sha256:9b0330756022422149aa6502eb2def8cd47c6e1b000c7c65cdb13e7c0133e992'
 KEYSTONE_IMAGE='ghcr.io/krateo-blueprints/keystone-oidc:2026.1-ubuntu_noble-0.2.0@sha256:9518ae8bdab7c8c80db59b310285c48df03b90feb232627c5854c05dc7a7e2af'
 HORIZON_IMAGE='quay.io/airshipit/horizon:2026.1-ubuntu_noble-20261117@sha256:ca02701fb78a1130ba6ad85f1577a1dbba4087c2a8bc7e54ad31a27e30cf9235'
-export SESSION_SECONDS=${SESSION_SECONDS:-60} TOKEN_AUTH=${TOKEN_AUTH:-none}   # none | omit
+export SESSION_SECONDS=${SESSION_SECONDS:-60} TOKEN_AUTH=${TOKEN_AUTH:-omit} FULL_PATH=${FULL_PATH:-false}   # TOKEN_AUTH: none | omit; FULL_PATH: groups claim as /name
 export CLIENT_ID='child-acme.one-os' OTHER_CLIENT_ID='child-other.two-os'
 export GROUP='child:acme.one:member' OTHER_GROUP='child:other.two:member'
 export ISSUER='https://kc.proof.test:8443/realms/main'
@@ -18,7 +18,7 @@ rm -rf "$W"; mkdir -p "$W/certs" "$W/ks" "$W/hz" "$W/creds"
 rand() { head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24; }
 secret() { local v; v=$(rand); echo "::add-mask::$v" >&2; printf '%s' "$v"; }
 export DB_PASSWORD=$(secret) ADMIN_PASSWORD=$(secret) KC_ADMIN_PASSWORD=$(secret) OIDC_CRYPTO_PASSPHRASE=$(secret) HORIZON_SECRET_KEY=$(secret)
-for u in ALICE BOB CAROL DAVE ERIN FRANK; do export "PW_$u=$(secret)"; done
+for u in ALICE BOB CAROL DAVE ERIN FRANK HARRY; do export "PW_$u=$(secret)"; done
 
 dump() {
   for c in kc mariadb keystone horizon; do echo "::group::docker logs $c"; docker logs "$c" 2>&1 | tail -120 | sed -E 's/(password|secret|token)=[^& ]+/\1=<redacted>/Ig'; echo "::endgroup::"; done
@@ -35,7 +35,7 @@ chmod 644 "$W/certs/"*
 export CA="$W/certs/ca.crt"
 
 docker network create proof >/dev/null
-docker run -d --name kc --network proof --network-alias kc.proof.test -p 8443:8443 -v "$W/certs:/certs:ro" \
+docker run -d --name kc --network proof --network-alias kc.proof.test --add-host host.docker.internal:host-gateway -p 8443:8443 -v "$W/certs:/certs:ro" \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$KC_ADMIN_PASSWORD" \
   -e KC_HTTPS_CERTIFICATE_FILE=/certs/kc.crt -e KC_HTTPS_CERTIFICATE_KEY_FILE=/certs/kc.key \
   -e KC_HOSTNAME=https://kc.proof.test:8443 "$KEYCLOAK_IMAGE" start-dev >/dev/null
@@ -78,5 +78,5 @@ wait_for keystone curl -fsS -H 'Host: keystone.proof.test' http://127.0.0.1:5000
 wait_for horizon curl -sS -o /dev/null -H 'Host: horizon.proof.test' http://127.0.0.1:8000/auth/login/
 docker logs keystone 2>&1 | grep -a '^PROOF-DIRECTIVE' || true
 
-python3 -m pip install -q requests pyyaml
+python3 -m pip install -q requests pyyaml pyjwt cryptography
 python3 "$HERE/proof.py"
