@@ -34,7 +34,8 @@ keystone-manage bootstrap --bootstrap-password "$ADMIN_PASSWORD" --bootstrap-use
   --bootstrap-project-name admin --bootstrap-role-name admin --bootstrap-service-name keystone \
   --bootstrap-region-id RegionOne --bootstrap-admin-url http://keystone:5000/v3 \
   --bootstrap-internal-url http://keystone:5000/v3 --bootstrap-public-url http://keystone:5000/v3
-chmod -R a+rwX /var/lib/keystone /etc/keystone
+# the CA bundle is a read-only mount: leave it alone
+chmod -R a+rwX /var/lib/keystone /etc/keystone/fernet-keys /etc/keystone/credential-keys /etc/keystone/domains
 a2enmod wsgi auth_openidc >/dev/null || true
 a2dissite 000-default >/dev/null 2>&1 || true
 source /etc/apache2/envvars
