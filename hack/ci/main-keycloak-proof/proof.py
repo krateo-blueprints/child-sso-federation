@@ -197,7 +197,8 @@ def horizon_alive(br):
 
 
 def validate(at, token):
-    return requests.get(f"{KS_ADMIN}/auth/tokens", headers={"X-Auth-Token": at, "X-Subject-Token": token}, timeout=30)
+    # the admin token lives only SESSION_SECONDS: ask for a fresh one each time
+    return requests.get(f"{KS_ADMIN}/auth/tokens", headers={"X-Auth-Token": ks_admin_token(), "X-Subject-Token": token}, timeout=30)
 
 
 def main():
