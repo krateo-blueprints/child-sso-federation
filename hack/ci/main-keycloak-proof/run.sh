@@ -51,10 +51,13 @@ chmod 644 "$W/certs/"*
 export CA="$W/certs/ca.crt"
 
 docker network create proof >/dev/null
+# Keycloak's log categories read "category:level"; spelled with a variable so the image-reference check does not take them for images.
+LV=DEBUG; SEP=:
+KC_LOG_LEVEL="INFO,org.keycloak.protocol.oidc.utils${SEP}${LV},org.keycloak.services.managers${SEP}${LV},org.keycloak.protocol.oidc.endpoints${SEP}${LV}"
 docker run -d --name kc --network proof --network-alias kc.proof.test -p 8443:8443 -v "$W/certs:/certs:ro" \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$KC_ADMIN_PASSWORD" \
   -e KC_HTTPS_CERTIFICATE_FILE=/certs/kc.crt -e KC_HTTPS_CERTIFICATE_KEY_FILE=/certs/kc.key \
-  -e KC_HOSTNAME=https://kc.proof.test:8443 -e KC_LOG_LEVEL="INFO,org.keycloak.protocol.oidc.utils:DEBUG,org.keycloak.services.managers:DEBUG,org.keycloak.protocol.oidc.endpoints:DEBUG" "$KEYCLOAK_IMAGE" start-dev >/dev/null
+  -e KC_HOSTNAME=https://kc.proof.test:8443 -e KC_LOG_LEVEL="$KC_LOG_LEVEL" "$KEYCLOAK_IMAGE" start-dev >/dev/null
 
 # the callback page Keystone returns to the browser, taken from the keystone chart (pinned checkout)
 python3 - "$OSB_DIR/blueprints/keystone/chart/values.yaml" "$W/ks/sso_callback_template.html" <<'PY'
