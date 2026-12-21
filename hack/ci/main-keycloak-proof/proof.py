@@ -359,9 +359,10 @@ def main():
     rr2, _ = bsso.follow("https://keystone.proof.test/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/websso?origin="
                          + up.quote("https://horizon.proof.test/auth/websso/", safe=""))
     mod_gone = rr2.status_code == 200 and "kc-form-login" in rr2.text and 'name="token"' not in rr2.text
+    mod_note = f"(second request: status {rr2.status_code}, login form={'kc-form-login' in rr2.text}, token page={'name=\"token\"' in rr2.text}, location={rr2.headers.get('Location', '')[:80]!r})"
     result("b", alive1 and forged.status_code == 400 and alive2 and gone and tok_dead and mod_gone,
            f"horizon session alive after login={alive1}({code1}); forged logout token -> {forged.status_code} and session intact={alive2}; "
-           f"after Keycloak logout: OLD Horizon cookie refused={gone}; OLD keystone token invalid={tok_dead}; mod_auth_openidc session gone (login page again)={mod_gone}")
+           f"after Keycloak logout: OLD Horizon cookie refused={gone}; OLD keystone token invalid={tok_dead}; mod_auth_openidc session gone (login page again)={mod_gone} {mod_note}")
 
     # (e) group removal and the session lifetime
     s, t, _, _ = websso(Browser(), "erin")
