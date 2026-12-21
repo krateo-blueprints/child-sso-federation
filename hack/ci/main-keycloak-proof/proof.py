@@ -278,7 +278,8 @@ def case_b2(kcadm, uid):
     from cryptography.hazmat.primitives.asymmetric import rsa  # noqa
     bh = Browser()
     websso(bh, "harry")                      # a session for the user at our client
-    q = {"client_id": OTHER_CLIENT, "response_type": "code", "scope": "openid", "redirect_uri": KS_REDIRECT, "state": "x"}
+    q = {"client_id": OTHER_CLIENT, "response_type": "code", "scope": "openid", "redirect_uri": KS_REDIRECT, "state": "x",
+         "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "code_challenge_method": "S256"}
     bh.follow(f"{ISSUER}/protocol/openid-connect/auth?" + up.urlencode(q), stop=lambda u: u.startswith("https://keystone.proof.test/"))
     kca("POST", f"/{REALM}/users/{uid['harry']}/logout", kcadm)      # Keycloak calls both clients' logout URLs
     box = []
