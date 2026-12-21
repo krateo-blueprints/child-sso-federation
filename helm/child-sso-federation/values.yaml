@@ -161,6 +161,8 @@ keystone:
     enabled: false
 
 # Published charts registered as CompositionDefinitions / instantiated.
+# Each pinned operator chart declares authBridge.osInterface in its values.schema.json and uses it as OS_INTERFACE: keystone 0.4.4
+# (helm/.../values.schema.json, auth-bridge-deployment.yaml:51), neutron 0.3.0 and cinder 0.1.0. A pin older than those would drop the key.
 charts:
   keycloak:
     url: "oci://ghcr.io/krateo-blueprints/charts/keycloak"
