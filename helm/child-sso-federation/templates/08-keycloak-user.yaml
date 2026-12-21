@@ -1,4 +1,3 @@
-{{- if not (include "child-sso.external" .) }}
 {{/* 08 — the tenant's login identity.
 
      Both the identity AND its credentials are owned by the KeycloakUser CR that
@@ -10,4 +9,3 @@
      It is gone: csso-mfa-bootstrap reset the password from mfa-demo-cred/KC_PASS
      afterwards, so that Secret never matched what Keycloak actually held — it failed
      every login while looking authoritative. One credential, one source, one owner. */}}
-{{- end }}

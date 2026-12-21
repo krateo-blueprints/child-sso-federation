@@ -1,4 +1,3 @@
-{{- if not (include "child-sso.external" .) }}
 {{- if .Values.tenantUser.username }}
 {{- $ns := include "child-sso.namespace" . }}
 {{- $user := .Values.tenantUser.username }}
@@ -64,5 +63,4 @@ spec:
     key: {{ $pwKey }}
     name: {{ $pwName }}
     namespace: {{ $ns }}
-{{- end }}
 {{- end }}

@@ -316,157 +316,6 @@ spec:
   protocol:
     mapping_id: keycloak_mapping
 ` $ns .Values.compositionApiVersions.keystoneIdentity $domain $project $issuer .Values.compositionApiVersions.keystoneIdentityConfiguration $mapUserId $mapRemoteSub }}
-{{- $external := include "child-sso.external" . }}
-{{- /* identityProvider.mode external: the same Keystone federation objects for the platform's own issuer. The identity provider is
-       `platform`; a user is admitted by the groups claim (any_one_of the one configured group, matched as one value) and gets the
-       `member` role in the project. The user's id is the OIDC `sub`, which the back-channel logout token carries. Nothing here is
-       a credential. */ -}}
-{{- if $external }}
-{{- $ext := include "child-sso.external.config" . | fromJson }}
-{{- $identityCR = printf `apiVersion: v1
-kind: Secret
-metadata:
-  name: keystone-token
-  namespace: %[1]s
-type: Opaque
-stringData:
-  # A placeholder, not a credential: the auth bridge injects the real token on every call, the
-  # generated controllers only need a non-empty bearer value to send to it.
-  token: proxy-injects-real-token
----
-apiVersion: %[6]s
-kind: IdentityDomainConfiguration
-metadata:
-  name: keystone-config
-  namespace: %[1]s
-spec:
-  authentication:
-    bearer:
-      tokenRef: {name: keystone-token, namespace: %[1]s, key: token}
----
-apiVersion: %[6]s
-kind: IdentityProjectConfiguration
-metadata:
-  name: keystone-config
-  namespace: %[1]s
-spec:
-  authentication:
-    bearer:
-      tokenRef: {name: keystone-token, namespace: %[1]s, key: token}
----
-apiVersion: %[6]s
-kind: IdentityFederationProviderConfiguration
-metadata:
-  name: keystone-config
-  namespace: %[1]s
-spec:
-  authentication:
-    bearer:
-      tokenRef: {name: keystone-token, namespace: %[1]s, key: token}
----
-apiVersion: %[6]s
-kind: IdentityMappingConfiguration
-metadata:
-  name: keystone-config
-  namespace: %[1]s
-spec:
-  authentication:
-    bearer:
-      tokenRef: {name: keystone-token, namespace: %[1]s, key: token}
----
-apiVersion: %[6]s
-kind: IdentityFederationProtocolConfiguration
-metadata:
-  name: keystone-config
-  namespace: %[1]s
-spec:
-  authentication:
-    bearer:
-      tokenRef: {name: keystone-token, namespace: %[1]s, key: token}
----
-apiVersion: %[2]s
-kind: IdentityDomain
-metadata:
-  name: federation-domain
-  namespace: %[1]s
-spec:
-  configurationRef: {name: keystone-config, namespace: %[1]s}
-  domain:
-    name: "%[3]s"
-    description: Federation domain
-    enabled: true
----
-apiVersion: %[2]s
-kind: IdentityProject
-metadata:
-  name: federation-project
-  namespace: %[1]s
-spec:
-  configurationRef: {name: keystone-config, namespace: %[1]s}
-  project:
-    name: "%[4]s"
-    domain: "%[3]s"
-    enabled: true
----
-apiVersion: %[2]s
-kind: IdentityFederationProvider
-metadata:
-  name: platform
-  namespace: %[1]s
-spec:
-  configurationRef: {name: keystone-config, namespace: %[1]s}
-  id: platform
-  identity_provider:
-    enabled: true
-    description: The platform's OIDC issuer
-    domain: "%[3]s"
-    remote_ids:
-      - "%[5]s"
----
-apiVersion: %[2]s
-kind: IdentityMapping
-metadata:
-  name: platform-mapping
-  namespace: %[1]s
-spec:
-  configurationRef: {name: keystone-config, namespace: %[1]s}
-  id: platform_mapping
-  mapping:
-    rules:
-      - local:
-          - user:
-              id: "{1}"
-              name: "{0}"
-              domain:
-                name: "%[3]s"
-          - projects:
-              - name: "%[4]s"
-                roles:
-                  - name: member
-        remote:
-          - type: OIDC-preferred_username
-          - type: OIDC-sub
-          - type: OIDC-groups
-            any_one_of:
-              - %[7]s
----
-apiVersion: %[2]s
-kind: IdentityFederationProtocol
-metadata:
-  name: platform-openid
-  namespace: %[1]s
-spec:
-  configurationRef: {name: keystone-config, namespace: %[1]s}
-  idp_id: platform
-  id: openid
-  protocol:
-    mapping_id: platform_mapping
-` $ns .Values.compositionApiVersions.keystoneIdentity $domain $project $issuer .Values.compositionApiVersions.keystoneIdentityConfiguration ($ext.group | toJson) }}
-{{- end }}
-{{- /* external: the child holds no Keycloak and no Keycloak config KOG, so nothing waits for or applies them */ -}}
-{{- $kcWait := printf "wait_version keycloaks.composition.krateo.io \"%s\"\nwait_version keycloakconfigkogs.composition.krateo.io \"%s\"\n" (.Values.compositionApiVersions.keycloak | trimPrefix "composition.krateo.io/") (.Values.compositionApiVersions.keycloakConfigKog | trimPrefix "composition.krateo.io/") }}
-{{- $kcApply := "kubectl apply --server-side --force-conflicts -f /manifests/keycloak.yaml\nkubectl apply --server-side --force-conflicts -f /manifests/config-kog.yaml\n" }}
-{{- if $external }}{{ $kcWait = "" }}{{ $kcApply = "" }}{{ end }}
 {{- $script := printf `set -eu
 NS="%[1]s"
 CORE_DEPLOY="%[2]s"
@@ -509,9 +358,13 @@ wait_version() {
   done
 }
 echo "[preflight] waiting for Composition CRDs generated by the fresh controllers"
-%[9]swait_version openstackkeystoneoperatorkogs.composition.krateo.io "%[8]s"
+wait_version keycloaks.composition.krateo.io "%[6]s"
+wait_version keycloakconfigkogs.composition.krateo.io "%[7]s"
+wait_version openstackkeystoneoperatorkogs.composition.krateo.io "%[8]s"
 echo "[preflight] instantiating operator Composition CRs (server-side apply, idempotent)"
-%[10]skubectl apply --server-side --force-conflicts -f /manifests/keystone-kog.yaml
+kubectl apply --server-side --force-conflicts -f /manifests/keycloak.yaml
+kubectl apply --server-side --force-conflicts -f /manifests/config-kog.yaml
+kubectl apply --server-side --force-conflicts -f /manifests/keystone-kog.yaml
 echo "[preflight] waiting for the Keystone KOG's resource CRDs (generated once its Composition is reconciled)"
 for crd in identitydomains identityprojects identityfederationproviders identitymappings identityfederationprotocols \
            identitydomainconfigurations identityprojectconfigurations identityfederationproviderconfigurations \
@@ -527,9 +380,8 @@ done
 echo "[preflight] declaring the Keystone federation objects"
 kubectl apply --server-side --force-conflicts -f /manifests/keystone-identity.yaml
 echo "[preflight] done"
-` $ns (index .Values.preflight.deployments 0) .Values.preflight.coreProviderImage (join " " .Values.preflight.clearPendingCompositionDefinitions) (int .Values.waitTimeoutSeconds) (.Values.compositionApiVersions.keycloak | trimPrefix "composition.krateo.io/") (.Values.compositionApiVersions.keycloakConfigKog | trimPrefix "composition.krateo.io/") (.Values.compositionApiVersions.keystoneKog | trimPrefix "composition.krateo.io/") $kcWait $kcApply }}
+` $ns (index .Values.preflight.deployments 0) .Values.preflight.coreProviderImage (join " " .Values.preflight.clearPendingCompositionDefinitions) (int .Values.waitTimeoutSeconds) (.Values.compositionApiVersions.keycloak | trimPrefix "composition.krateo.io/") (.Values.compositionApiVersions.keycloakConfigKog | trimPrefix "composition.krateo.io/") (.Values.compositionApiVersions.keystoneKog | trimPrefix "composition.krateo.io/") }}
 {{- $cmData := dict "keycloak.yaml" $keycloakCR "config-kog.yaml" $configKogCR "keystone-kog.yaml" $keystoneKogCR "keystone-identity.yaml" $identityCR "run.sh" $script }}
-{{- if $external }}{{ $cmData = dict "keystone-kog.yaml" $keystoneKogCR "keystone-identity.yaml" $identityCR "run.sh" $script }}{{ end }}
 {{- $suffix := ($cmData | toYaml | sha256sum | trunc 8) }}
 apiVersion: v1
 kind: ConfigMap

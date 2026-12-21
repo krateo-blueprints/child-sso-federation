@@ -37,33 +37,6 @@
 {{- if not (contains $anchor $cr) }}{{ fail "keystone.backchannelLogout: anchor not found in files/openstack-cr.yaml" }}{{ end }}
 {{- $cr = $cr | replace $anchor (printf "%s          local_settings:\n" $block) }}
 {{- end }}
-{{- /* identityProvider.mode external: the CR of files/openstack-cr-external.yaml replaces the one above entirely. The issuer, client id,
-       key set and token lifetime are the platform's (identityProvider.external); the back-channel receiver is always on (signing out of the
-       platform ends the access) and keystone.backchannelLogout.enabled has no effect. The receiver forwards to Keystone's in-cluster address. */ -}}
-{{- if include "child-sso.external" . }}
-{{- $ext := include "child-sso.external.config" . | fromJson }}
-{{- $caE := dict }}{{ if $caJSON }}{{ $caE = $caJSON | fromJson }}{{ end }}
-{{- $cr = .Files.Get "files/openstack-cr-external.yaml" }}
-{{- $cr = $cr | replace "__APIVERSION__" (include "child-sso.openstack.compositionVersion" .) }}
-{{- $cr = $cr | replace "__NAMESPACE__" $ns }}
-{{- $cr = $cr | replace "__UNDERLAY_MTU__" (include "child-sso.openstack.underlayMTU" .) }}
-{{- $cr = $cr | replace "__KEYSTONE_IMAGE__" .Values.keystoneImage }}
-{{- $cr = $cr | replace "__ISSUER__" ($ext.issuer | toString) }}
-{{- $cr = $cr | replace "__CLIENT_ID__" $ext.clientId }}
-{{- $cr = $cr | replace "__JWKS_URL__" ($ext.jwksUri | quote) }}
-{{- $cr = $cr | replace "__SESSION_SECONDS__" (toString $ext.sessionSeconds) }}
-{{- $cr = $cr | replace "__KEYSTONE_HOST__" $keystone }}
-{{- $cr = $cr | replace "__HORIZON_HOST__" $horizon }}
-{{- $cr = $cr | replace "__FORWARD_URL__" (printf "%s/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/redirect_uri?logout=backchannel" (trimSuffix "/" .Values.inCluster.keystoneAuthUrl) | quote) }}
-{{- $horizonCA := "" }}
-{{- if $caE }}
-{{- $kanchor := "          name: keystone-oidc-crypto\n          key: OIDC_CRYPTO_PASSPHRASE\n" }}
-{{- if not (contains $kanchor $cr) }}{{ fail "openstack.caBundleRef: anchor not found in files/openstack-cr-external.yaml" }}{{ end }}
-{{- $cr = $cr | replace $kanchor (printf "%s        caBundleRef:\n          kind: %s\n          name: %s\n          key: %s\n" $kanchor ($caE.kind | quote) ($caE.name | quote) ($caE.key | quote)) }}
-{{- $horizonCA = printf "            ca_bundle_ref:\n              kind: %s\n              name: %s\n              key: %s\n" ($caE.kind | quote) ($caE.name | quote) ($caE.key | quote) }}
-{{- end }}
-{{- $cr = $cr | replace "__HORIZON_CA__" $horizonCA }}
-{{- end }}
 # W5 — openstack-instantiate: apply the Openstack CR with the FINAL federation
 # componentValues. GET-before-create -> applied ONCE, NEVER re-patched (this is
 # what dodges the fernet churn + umbrella Horizon-prune deadlock). The CR carries

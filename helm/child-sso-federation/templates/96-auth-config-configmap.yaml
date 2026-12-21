@@ -1,4 +1,3 @@
-{{- if not (include "child-sso.external" .) }}
 {{- if .Values.mfa.enabled }}
 {{- $ns := include "child-sso.namespace" . }}
 {{- $issuer := include "child-sso.issuer" . }}
@@ -40,5 +39,4 @@ data:
               valueExpression: "has(claims.acr) ? claims.acr : 'none'"
             - key: "cmp.krateo.io/auth_time"
               valueExpression: "has(claims.auth_time) ? string(int(claims.auth_time)) : '0'"
-{{- end }}
 {{- end }}
