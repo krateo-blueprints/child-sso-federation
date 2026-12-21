@@ -21,7 +21,7 @@ export DB_PASSWORD=$(secret) ADMIN_PASSWORD=$(secret) KC_ADMIN_PASSWORD=$(secret
 for u in ALICE BOB CAROL DAVE ERIN FRANK HARRY; do export "PW_$u=$(secret)"; done
 
 dump() {
-  echo "::group::keystone module lines"; docker logs keystone 2>&1 | grep -aiE "logout|backchannel|sid|session" | cut -c1-260 | tail -120; echo "::endgroup::"
+  echo "::group::keystone module lines"; docker logs keystone 2>&1 | grep -aE "oidc_(check_user_id|handle_logout|cleanup|cache|session_(get|set|free|remove|save|load))|oidc_handle_existing|OIDC-sid|Set-Cookie|returning" | grep -avE "session_expires|oidc_util_hdr_in_get" | cut -c1-230 | head -400; echo "::endgroup::"
   for c in kc mariadb keystone horizon capture; do echo "::group::docker logs $c"; docker logs "$c" 2>&1 | tail -300 | sed -E 's/(password|secret|token)=[^& ]+/\1=<redacted>/Ig'; echo "::endgroup::"; done
 }
 trap 'rc=$?; [ $rc -ne 0 ] && dump; docker rm -f kc mariadb keystone horizon capture >/dev/null 2>&1 || true; exit $rc' EXIT
