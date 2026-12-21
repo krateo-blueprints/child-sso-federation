@@ -385,7 +385,11 @@ def main():
     forged = requests.post(HZ_BCL.replace("horizon.proof.test", "127.0.0.1"), data={"logout_token": "aaa.bbb.ccc"},
                            headers={"Host": "horizon.proof.test"}, timeout=30)
     alive2, _ = horizon_alive(br_h)
-    kca("POST", f"/{REALM}/users/{uid['alice']}/logout", kcadm)
+    # Sign out THIS browser's session only (what a user's sign-out does). alice has older sessions from the sign-in cases
+    # above; an admin "log the user out everywhere" delivered one logout token for one session only in repeated runs, so the
+    # others kept their module sessions: that is a property of that admin call, not of the sign-out of one session.
+    mine = sorted(kca("GET", f"/{REALM}/users/{uid['alice']}/sessions", kc_admin()).json(), key=lambda x: x["start"])[-1]
+    kca("DELETE", f"/{REALM}/sessions/{mine['id']}", kc_admin())
     gone = False
     for _ in range(20):
         time.sleep(1)
