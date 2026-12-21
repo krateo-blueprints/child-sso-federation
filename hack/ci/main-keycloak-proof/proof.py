@@ -398,6 +398,43 @@ def case_h(kcadm, uid):
            f"module session says {mod_late} ('token page' = that browser can still fetch a new token without signing in)")
 
 
+def case_h2(kcadm, uid):
+    """The same two browsers, but the admin ends the user's sessions one by one (DELETE /sessions/{id}).
+
+    Keycloak's "log out all sessions of a user" (POST /users/{id}/logout) sends one back-channel logout token per CLIENT, not one
+    per session (see case h and the README); a delete of each session sends one token per session. This measures what that gives:
+    both browsers' module sessions end at once, with no wait for the session bound.
+    """
+    ses = []
+    for _ in range(2):
+        b = Browser()
+        s, t, _, _ = websso(b, "frank")
+        hb, _ = horizon_login(t)
+        ses.append((b, t, hb))
+    alive0 = [horizon_alive(x[2])[0] for x in ses]
+    listed = kca("GET", f"/{REALM}/users/{uid['frank']}/sessions", kcadm).json()
+    for x in listed:
+        kca("DELETE", f"/{REALM}/sessions/{x['id']}", kcadm)
+    gone_at = [None, None]
+    t0 = time.time()
+    for _ in range(20):
+        for i, x in enumerate(ses):
+            if gone_at[i] is None and not horizon_alive(x[2])[0]:
+                gone_at[i] = round(time.time() - t0, 1)
+        if all(g is not None for g in gone_at):
+            break
+        time.sleep(1)
+    st = []
+    for x in ses:
+        rr, _ = x[0].follow("https://keystone.proof.test/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/websso?origin="
+                            + up.quote("https://horizon.proof.test/auth/websso/", safe=""))
+        st.append("token page" if 'name="token"' in rr.text else ("login form" if "kc-form-login" in rr.text else "other %s" % rr.status_code))
+    tok = [validate(ks_admin_token(), x[1]).status_code == 200 for x in ses]
+    result("h2", alive0 == [True, True] and all(g is not None for g in gone_at) and st == ["login form", "login form"] and not any(tok),
+           f"two browsers, one user, the admin deletes its {len(listed)} sessions one by one: both signed in before={alive0}; Horizon session ended after (seconds)={gone_at}; "
+           f"right after: module session says {st}, keystone token still valid={tok}")
+
+
 def main():
     kcadm, uid, gids = setup_keycloak()
     at, dom, proj = setup_keystone()
@@ -531,6 +568,7 @@ def main():
 
     case_b2(kc_admin(), uid)
     case_h(kc_admin(), uid)
+    case_h2(kc_admin(), uid)
     case_g(kcadm, uid, gids, at, proj)
     sys.exit(0 if all(RESULTS) else 1)
 
