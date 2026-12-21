@@ -20,6 +20,18 @@ secret() { local v; v=$(rand); echo "::add-mask::$v" >&2; printf '%s' "$v"; }
 export DB_PASSWORD=$(secret) ADMIN_PASSWORD=$(secret) KC_ADMIN_PASSWORD=$(secret) OIDC_CRYPTO_PASSPHRASE=$(secret) HORIZON_SECRET_KEY=$(secret)
 for u in ALICE BOB CAROL DAVE ERIN FRANK HARRY; do export "PW_$u=$(secret)"; done
 
+# RENDERED=1: Keystone and Horizon run with the configuration the child-sso-federation chart and the blueprint's keystone and horizon
+# charts render (identityProvider.mode external), not with the hand-written files of this directory. See render-from-chart.py.
+RENDERED=${RENDERED:-0}
+if [ "$RENDERED" = 1 ]; then
+  command -v helm >/dev/null || { echo "::error::helm is required with RENDERED=1"; exit 1; }
+  mkdir -p "$W/rendered"
+  CLAIM=$([ "$FULL_PATH" = true ] && echo "/$GROUP" || echo "$GROUP") export CLAIM
+  python3 -m pip install -q pyyaml
+  python3 "$HERE/render-from-chart.py" "$HERE/../../../helm/child-sso-federation" "$OSB_DIR" "$W/rendered"
+  export RENDERED_DIR="$W/rendered"
+fi
+
 dump() {
   echo "::group::keystone module lines"; docker logs keystone 2>&1 | grep -aE "oidc_(check_user_id|handle_logout|cleanup|cache|session_(get|set|free|remove|save|load))|oidc_handle_existing|OIDC-sid|Set-Cookie|returning" | grep -avE "session_expires|oidc_util_hdr_in_get" | cut -c1-230 | sed -n "1,400p"; echo "::endgroup::"
   echo "::group::horizon back-channel lines"; docker logs horizon 2>&1 | grep -a "back-channel" | cut -c1-200 | sed -n "1,200p"; echo "::endgroup::"
@@ -53,9 +65,17 @@ cp "$HERE/keystone-start.sh" "$W/ks/"
 docker run -d --name mariadb --network proof --network-alias mariadb -e MARIADB_ROOT_PASSWORD="$DB_PASSWORD" -e MARIADB_DATABASE=keystone \
   'mirror.gcr.io/library/mariadb:11@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8' >/dev/null
 for i in $(seq 1 60); do docker exec -e MYSQL_PWD="$DB_PASSWORD" mariadb mariadb -uroot -e 'select 1' >/dev/null 2>&1 && break; sleep 2; done
+if [ "$RENDERED" = 1 ]; then
+  cp "$HERE/keystone-start-rendered.sh" "$W/ks/"
+  docker run -d --name keystone --network proof --network-alias keystone -p 5000:5000 \
+    -v "$W/ks:/work:ro" -v "$W/rendered/ks:/rendered:ro" -v "$W/certs/ca.crt:/etc/keystone/oidc-ca/ca.crt:ro" \
+    -e DB_PASSWORD -e ADMIN_PASSWORD -e OIDC_CRYPTO_PASSPHRASE \
+    --entrypoint /work/keystone-start-rendered.sh "$KEYSTONE_IMAGE" >/dev/null
+else
 docker run -d --name keystone --network proof --network-alias keystone -p 5000:5000 \
   -v "$W/ks:/work:ro" -v "$W/certs:/certs:ro" -e TOKEN_AUTH -e DB_PASSWORD -e ADMIN_PASSWORD -e OIDC_CRYPTO_PASSPHRASE -e SESSION_SECONDS -e ISSUER -e CLIENT_ID \
   --entrypoint /work/keystone-start.sh "$KEYSTONE_IMAGE" >/dev/null
+fi
 
 for f in horizon-start.sh local_settings.py _90_krateo_backchannel.py; do cp "$HERE/$f" "$W/hz/"; done
 printf '%s' admin > "$W/creds/OS_USERNAME"; printf '%s' "$ADMIN_PASSWORD" > "$W/creds/OS_PASSWORD"
@@ -70,10 +90,18 @@ print(json.dumps({"issuer": os.environ["ISSUER"], "audience": os.environ["CLIENT
 PY
 )
 export KRATEO_BACKCHANNEL_JSON
+if [ "$RENDERED" = 1 ]; then
+  cp "$HERE/horizon-start-rendered.sh" "$W/hz/"
+  docker run -d --name horizon --network proof --network-alias horizon.proof.test -p 8000:8000 \
+    -v "$W/hz:/work:ro" -v "$W/rendered/hz:/rendered:ro" -v "$W/certs/ca.crt:/etc/openstack-dashboard/backchannel-ca/ca.crt:ro" \
+    -v "$W/creds:/etc/openstack-dashboard/backchannel-service-auth:ro" -e HORIZON_SECRET_KEY --user root \
+    --entrypoint /work/horizon-start-rendered.sh "$HORIZON_IMAGE" >/dev/null
+else
 docker run -d --name horizon --network proof --network-alias horizon.proof.test -p 8000:8000 \
   -v "$W/hz:/work:ro" -v "$W/certs:/certs:ro" -v "$W/creds:/creds:ro" -v "$OSB_DIR/blueprints/horizon/chart/files/krateo_backchannel:/bc:ro" \
   -e HORIZON_SECRET_KEY -e SESSION_SECONDS -e KRATEO_BACKCHANNEL_JSON --user root \
   --entrypoint /work/horizon-start.sh "$HORIZON_IMAGE" >/dev/null
+fi
 
 cp "$HERE/capture.py" "$W/hz/"
 docker run -d --name capture --network proof --network-alias capture -p 9090:9090 -v "$W/hz:/work:ro" --entrypoint python3 "$HORIZON_IMAGE" /work/capture.py >/dev/null

@@ -20,6 +20,10 @@ FULL = os.environ.get("FULL_PATH", "false") == "true"
 CLAIM = ("/" if FULL else "") + GROUP   # the value the groups claim carries
 PROJECT = "tenant-project"
 DOMAIN = "sso"
+# RENDERED_DIR: Keystone and Horizon run with what the charts rendered; the federation objects the chart declares are then applied
+# as they are (domain, project, provider, mapping, protocol), and the policy installed later is the chart's policy.yaml.
+RENDERED = os.environ.get("RENDERED_DIR")
+CHART_IDENTITY = json.load(open(os.path.join(RENDERED, "identity.json"))) if RENDERED else None
 TTL = int(os.environ["SESSION_SECONDS"])
 KS_REDIRECT = "https://keystone.proof.test/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/redirect_uri"
 HZ_BCL = "http://horizon.proof.test:8000/auth/backchannel-logout/"
@@ -172,6 +176,20 @@ def setup_keycloak():
 
 def setup_keystone():
     t = ks_admin_token()
+    if CHART_IDENTITY:
+        ci = CHART_IDENTITY
+        assert ci["domain"] == DOMAIN and ci["project"] == PROJECT, ci
+        d = ks("POST", "/domains", t, json={"domain": {"name": ci["domain"]}}).json()["domain"]["id"]
+        p = ks("POST", "/projects", t, json={"project": {"name": ci["project"], "domain_id": d}}).json()["project"]["id"]
+        ks("POST", "/roles", t, json={"role": {"name": "member"}})
+        assert ks("PUT", f"/OS-FEDERATION/identity_providers/{ci['idp_id']}", t, json={"identity_provider": {
+            "remote_ids": ci["remote_ids"], "enabled": True, "domain_id": d}}).status_code == 201
+        # the rules exactly as the chart declares them (a user, a project and a role by name)
+        assert ks("PUT", f"/OS-FEDERATION/mappings/{ci['mapping_id']}", t, json={"mapping": {"rules": ci["rules"]}}).status_code == 201
+        assert ks("PUT", f"/OS-FEDERATION/identity_providers/{ci['idp_id']}/protocols/{ci['protocol_id']}", t,
+                  json={"protocol": {"mapping_id": ci["protocol_mapping_id"]}}).status_code == 201
+        assert ci["rules"][0]["remote"][2]["any_one_of"] == [CLAIM], "the chart's group differs from the proof's groups claim"
+        return t, d, p
     d = ks("POST", "/domains", t, json={"domain": {"name": DOMAIN}}).json()["domain"]["id"]
     p = ks("POST", "/projects", t, json={"project": {"name": PROJECT, "domain_id": d}}).json()["project"]["id"]
     ks("POST", "/roles", t, json={"role": {"name": "member"}})
@@ -230,6 +248,8 @@ POLICY = """"identity:create_application_credential": "!"
 "identity:ec2_create_credential": "!"
 "identity:create_credential": "!"
 """
+if RENDERED:
+    POLICY = open(os.path.join(RENDERED, "ks", "policy.yaml")).read()   # the chart's own policy.yaml
 
 
 def case_g(kcadm, uid, gids, at, proj):
