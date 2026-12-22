@@ -69,9 +69,9 @@ def parse_dicts(text):
 
 
 def mapped_roles(stdout):
-    """(roles, projects) of the mapped result the tool prints on stdout, or None when stdout holds none."""
+    """(roles, projects) of the mapped result (the one dict with both user and projects) the tool prints on stdout, or None when stdout holds none."""
     for d in reversed(parse_dicts(stdout)):
-        if "projects" in d:
+        if "projects" in d and "user" in d:   # the result; the echoed rules hold {"user": ...} and {"projects": ...} as separate items
             projs = d["projects"]
             return sorted({r["name"] for pr in projs for r in pr.get("roles", [])}), projs
     return None
@@ -104,7 +104,7 @@ def run_cases(own, container="keystone"):
         subprocess.run(["docker", "exec", "-i", container, "sh", "-c", "cat > /tmp/own-input.txt"], input="\n".join(lines) + "\n", text=True, check=True)
         p = subprocess.run(["docker", "exec", container, "keystone-manage", "mapping_engine", "--rules", "/tmp/" + rules_file, "--input", "/tmp/own-input.txt",
                             "--mapping-schema-version", sv], capture_output=True, text=True)
-        return p.returncode, mapped_roles(p.stdout), p.stdout, p.stderr
+        return p.returncode, mapped_roles(p.stdout), p.stdout, p.stdout + "\n" + p.stderr
 
     def refused(rc, mr, err):
         return rc != 0 and mr is None and "Could not map any federated user properties" in err
