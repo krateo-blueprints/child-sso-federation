@@ -39,57 +39,90 @@ def render_own_mapping(chart):
                     return {"id": o["spec"]["id"], "schema_version": o["spec"]["mapping"].get("schema_version"), "rules": o["spec"]["mapping"]["rules"]}
     raise SystemExit("the chart rendered no own-mode IdentityMapping")
 
+def parse_dicts(text):
+    """Every dict literal in the tool's STDOUT, as JSON or as a Python literal (the tool's output form differs between releases)."""
+    import ast
+    dec = json.JSONDecoder()
+    found = []
+    pos = text.find("{")
+    while pos != -1:
+        obj = None
+        try:
+            obj, end = dec.raw_decode(text[pos:])
+        except ValueError:
+            depth = 0
+            for k in range(pos, len(text)):
+                depth += (text[k] == "{") - (text[k] == "}")
+                if depth == 0:
+                    try:
+                        obj = ast.literal_eval(text[pos:k + 1])
+                        end = k + 1 - pos
+                    except (ValueError, SyntaxError):
+                        pass
+                    break
+        if isinstance(obj, dict):
+            found.append(obj)
+            pos = text.find("{", pos + end)
+        else:
+            pos = text.find("{", pos + 1)
+    return found
+
+
+def mapped_roles(stdout):
+    """(roles, projects) of the mapped result the tool prints on stdout, or None when stdout holds none."""
+    for d in reversed(parse_dicts(stdout)):
+        if "projects" in d:
+            projs = d["projects"]
+            return sorted({r["name"] for pr in projs for r in pr.get("roles", [])}), projs
+    return None
+
+
 def run_cases(own, container="keystone"):
     """identityProvider.mode own (README, "Roles"): the chart's own-mode mapping, run through Keystone's own mapping engine
-    (keystone-manage mapping_engine) for the five accounts that matter: only the member group gives member, the reader group (and
-    not the member group) gives reader, both groups = member only, an account in neither group (or in no group) is REFUSED."""
+    (keystone-manage mapping_engine, with --mapping-schema-version, no fallback): only the member group gives member, the reader group
+    (and not the member group) gives reader, both groups = member only, an account in neither group (or in no group) is REFUSED.
+    A control: the same rules WITHOUT the reader rule's not_any_of must give somebody in both groups member AND reader, otherwise
+    'both = member' would prove nothing."""
     result("own-schema-3", own["schema_version"] == "3.0", "schema_version=%r" % own["schema_version"])
-    # what the tool reads as a rules file differs between releases: print its source once, and use the first form it takes as a 3.0 mapping
-    src = subprocess.run(["docker", "exec", container, "python3", "-c",
-                          "import inspect, keystone.cmd.cli as c; print(inspect.getsource(c.MappingEngineTester))"], capture_output=True, text=True)
-    print("PROOF-own-engine-source", (src.stdout + src.stderr)[:1800].replace("\n", " | "), flush=True)
-    forms = [{"schema_version": own["schema_version"], "rules": own["rules"]}, [{"schema_version": own["schema_version"], "rules": own["rules"]}], own["rules"]]
-    chosen = {"i": 0}
+    sv = own["schema_version"]
 
-    def load_form(i):
-        subprocess.run(["docker", "exec", "-i", container, "sh", "-c", "cat > /tmp/own-rules.json"], input=json.dumps(forms[i]), text=True, check=True)
-    load_form(0)
+    def load(name, rules):
+        subprocess.run(["docker", "exec", "-i", container, "sh", "-c", "cat > /tmp/%s" % name], input=json.dumps({"schema_version": sv, "rules": rules}), text=True, check=True)
 
-    def engine(groups):
+    load("own-rules.json", own["rules"])
+    # the same rules with the exclusion removed: the control
+    loose = json.loads(json.dumps(own["rules"]))
+    for rule in loose:
+        rule["remote"] = [r for r in rule["remote"] if "not_any_of" not in r]
+    load("own-rules-loose.json", loose)
+
+    def engine(groups, rules_file="own-rules.json"):
         lines = ["OIDC-preferred_username: ownuser", "OIDC-email: ownuser@example.test", "OIDC-sub: 00000000-0000-0000-0000-0000000000aa"]
         if groups is not None:
-            # mod_auth_openidc joins several values with the claim delimiter, which the proof's Keystone sets to ";"
+            # mod_auth_openidc joins several values with the claim delimiter, which Keystone's Apache config sets to ";"
             lines.append("OIDC-groups: " + ";".join(groups))
         subprocess.run(["docker", "exec", "-i", container, "sh", "-c", "cat > /tmp/own-input.txt"], input="\n".join(lines) + "\n", text=True, check=True)
-        for i in range(chosen["i"], len(forms)):
-            load_form(i)
-            p = subprocess.run(["docker", "exec", container, "keystone-manage", "mapping_engine", "--rules", "/tmp/own-rules.json", "--input", "/tmp/own-input.txt",
-                                "--mapping-schema-version", own["schema_version"]], capture_output=True, text=True)
-            if "unrecognized arguments" in (p.stdout + p.stderr):
-                p = subprocess.run(["docker", "exec", container, "keystone-manage", "mapping_engine", "--rules", "/tmp/own-rules.json", "--input", "/tmp/own-input.txt"],
-                                   capture_output=True, text=True)
-            out = p.stdout + p.stderr
-            if "Additional properties" not in out and "No schema version" not in out:
-                chosen["i"] = i
-                break
-        # the tool prints the rules it was given and then the mapped result: read the roles only from what follows the mapped user's name
-        # (the assertion's preferred_username, which the rules copy into the user; the rules themselves only hold "{0}")
-        tail = p.stdout.rsplit("ownuser", 1)[1] if "ownuser" in p.stdout else ""
-        roles = sorted({a or b for a, b in re.findall(r"name': '(member|reader|admin)'|\"name\": \"(member|reader|admin)\"", tail)})
-        return p.returncode, roles, p.stdout + "\n--stderr--\n" + p.stderr
+        p = subprocess.run(["docker", "exec", container, "keystone-manage", "mapping_engine", "--rules", "/tmp/" + rules_file, "--input", "/tmp/own-input.txt",
+                            "--mapping-schema-version", sv], capture_output=True, text=True)
+        return p.returncode, mapped_roles(p.stdout), p.stdout, p.stderr
+
+    def refused(rc, mr, err):
+        return rc != 0 and mr is None and "Could not map any federated user properties" in err
 
     cases = [("own-member-only", ["own-member"], ["member"]), ("own-reader-only", ["own-reader"], ["reader"]),
              ("own-both-is-member", ["own-member", "own-reader"], ["member"]), ("own-other-group-refused", ["something-else"], None),
              ("own-no-group-refused", [], None), ("own-no-claim-refused", None, None)]
     for name, groups, want in cases:
-        rc, roles, out = engine(groups)
+        rc, mr, out, err = engine(groups)
         if want is None:
-            result(name, rc != 0 and not roles, "rc=%s roles=%s %s" % (rc, roles, out.strip()[-160:].replace("\n", " | ")))
+            result(name, refused(rc, mr, err), "rc=%s mapped=%s %s" % (rc, mr, err.strip()[-120:].replace("\n", " | ")))
         else:
-            result(name, rc == 0 and roles == want, "rc=%s roles=%s want=%s %s" % (rc, roles, want, "" if rc == 0 else out.strip()[-160:].replace("\n", " | ")))
-    print("PROOF-own-engine-sample", engine(["own-member", "own-reader"])[2].strip()[-1500:].replace("\n", " | "))
-
-
+            ok = rc == 0 and mr is not None and mr[0] == want and all(p.get("name") == "tenant-project" for p in mr[1])
+            result(name, ok, "rc=%s mapped=%s want=%s" % (rc, mr, want))
+    rc, mr, out, err = engine(["own-member", "own-reader"], "own-rules-loose.json")
+    result("own-control-both-without-exclusion", rc == 0 and mr is not None and mr[0] == ["member", "reader"],
+           "without not_any_of somebody in both groups gets %s" % (mr,))
+    print("PROOF-own-engine-stdout", engine(["own-member", "own-reader"])[2].strip()[-900:].replace("\n", " | "), flush=True)
 
 
 if __name__ == "__main__":

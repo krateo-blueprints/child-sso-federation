@@ -282,8 +282,15 @@ the next sign-in; the grants recorded for them stay in Keystone until the user i
 
 An upgrade from a chart without the reader group and 3.0 changes no one's access: members stay members at their next sign-in.
 
-**Own Keycloak (`identityProvider.mode: own`).** The same map applies to the Keycloak this chart installs in the child.
-Before this change every account of that realm got `member`, with no group involved. Now:
+**Before you upgrade, own Keycloak mode (`identityProvider.mode: own`): from this version on ONLY members of the named group are let in to
+OpenStack.** Until now every account of the child's realm got `member`. If nobody is in the named group when the new version rolls out, every
+user is refused at the next sign-in. So, before the upgrade: (1) name the group in `keystone.groups.member` (required when `mfa.enabled` is
+false, the render stops otherwise; with mfa on and no value it is the first `mfa.adminGroup`, the group the step-up user is in), (2) put every
+account that must keep access into that group in the child's Keycloak, (3) optionally name `keystone.groups.reader` for read-only access.
+Accounts already signed in keep their token until it ends (see above). The mapping now has `schema_version: "3.0"`; the keystone operator that
+applies it must accept that field (0.5.0 does) and update a mapping with `PATCH` (it does).
+
+How own mode maps groups:
 
 | groups claim holds | Keystone role in the project |
 |---|---|
@@ -292,16 +299,10 @@ Before this change every account of that realm got `member`, with no group invol
 | both | `member` only |
 | neither, or no groups claim | no sign-in |
 
-`keystone.groups.member` is empty by default and then means the first `mfa.adminGroup` (the group the step-up user is put in, so
-the tenant's own user keeps access); with `mfa.enabled: false` and no group named, the render is refused, because nobody
-would get in. Names are top-level group names (`x` and `/x` are the same group; the claim carries the path when
-`groupsFullPath` is true). The realm job creates a missing group and puts the groups claim on the `keystone` client (before,
-that client carried none).
-
-**Before you upgrade (own mode).** If anyone relied on "every account of the realm may use OpenStack", that stops at the
-next sign-in: put the accounts into the member group (or name another group in `keystone.groups.member`) first. Accounts
-already signed in keep their token until it ends (see above). The mapping now has `schema_version: "3.0"`; the keystone
-operator that applies it must accept that field (0.5.0 does), and roles are only withdrawn from the next sign-in on.
+Names are top-level group names (`x` and `/x` are the same group; the claim carries the path when `groupsFullPath` is true); any name Keycloak
+allows works except one with `/`, comma, semicolon, quote, backslash or a control character. The realm job (`files/realm-keystone-groups.sh`)
+creates a missing group, receives the names as JSON (never through the shell), and puts the groups claim on the `keystone` client (before, that client
+carried none); an existing mapper `groups` on that client with another `full.path` is updated and the change is printed with both values.
 The Keystone operator must accept `schema_version` in `IdentityMapping` (keystone operator 0.5.0 does).
 
 **Where the proof differs from a real tenant** (each one is a place a green run does not cover):

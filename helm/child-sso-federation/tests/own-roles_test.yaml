@@ -75,7 +75,7 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: 'top-level group name'
-  - it: the realm job puts the groups claim on the keystone client and creates both groups
+  - it: the realm job gets the group names as JSON in a file, not through the shell, and the script that puts the claim on the keystone client
     template: templates/50-job-realm-apply.yaml
     set:
       keystone.groups.member: own-member
@@ -84,9 +84,39 @@ tests:
       path: kind
       value: ConfigMap
     asserts:
+      - equal:
+          path: data["groups.json"]
+          value: '["own-member","own-reader"]'
       - matchRegex:
           path: data["run.sh"]
+          pattern: 'FULL_PATH="false" GROUPS_FILE=/scripts/groups.json sh /scripts/keystone-groups.sh'
+      - notMatchRegex:
+          path: data["run.sh"]
+          pattern: 'for G in'
+      - matchRegex:
+          path: data["keystone-groups.sh"]
           pattern: 'oidc-group-membership-mapper'
+  - it: a name with a space, a dollar sign and an umlaut stays ONE name each in the JSON
+    template: templates/50-job-realm-apply.yaml
+    set:
+      keystone.groups.member: "OpenStack users"
+      keystone.groups.reader: "r$(id)ü"
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data["groups.json"]
+          value: '["OpenStack users","r$(id)ü"]'
+  - it: with the groups claim carrying paths the script is told so
+    template: templates/50-job-realm-apply.yaml
+    set:
+      groupsFullPath: true
+      keystone.groups.member: own-member
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
       - matchRegex:
           path: data["run.sh"]
-          pattern: 'for G in own-member own-reader; do'
+          pattern: 'FULL_PATH="true" GROUPS_FILE'
