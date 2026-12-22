@@ -653,8 +653,11 @@ def case_own_roles():
         subprocess.run(["docker", "exec", "-i", "keystone", "sh", "-c", "cat > /tmp/own-input.txt"], input="\n".join(lines) + "\n", text=True, check=True)
         for i in range(chosen["i"], len(forms)):
             load_form(i)
-            p = subprocess.run(["docker", "exec", "keystone", "keystone-manage", "mapping_engine", "--rules", "/tmp/own-rules.json", "--input", "/tmp/own-input.txt"],
-                               capture_output=True, text=True)
+            p = subprocess.run(["docker", "exec", "keystone", "keystone-manage", "mapping_engine", "--rules", "/tmp/own-rules.json", "--input", "/tmp/own-input.txt",
+                                "--mapping-schema-version", own["schema_version"]], capture_output=True, text=True)
+            if "unrecognized arguments" in (p.stdout + p.stderr):
+                p = subprocess.run(["docker", "exec", "keystone", "keystone-manage", "mapping_engine", "--rules", "/tmp/own-rules.json", "--input", "/tmp/own-input.txt"],
+                                   capture_output=True, text=True)
             out = p.stdout + p.stderr
             if "Additional properties" not in out and "No schema version" not in out:
                 chosen["i"] = i
