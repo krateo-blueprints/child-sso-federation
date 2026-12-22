@@ -634,8 +634,16 @@ def case_own_roles():
     not the member group) gives reader, both groups = member only, an account in neither group (or in no group) is REFUSED."""
     own = json.load(open(os.path.join(RENDERED, "own-mapping.json")))
     result("own-schema-3", own["schema_version"] == "3.0", "schema_version=%r" % own["schema_version"])
-    rules = json.dumps({"rules": own["rules"]})
-    subprocess.run(["docker", "exec", "-i", "keystone", "sh", "-c", "cat > /tmp/own-rules.json"], input=rules, text=True, check=True)
+    # what the tool reads as a rules file differs between releases: print its source once, and use the first form it takes as a 3.0 mapping
+    src = subprocess.run(["docker", "exec", "keystone", "python3", "-c",
+                          "import inspect, keystone.cmd.cli as c; print(inspect.getsource(c.MappingEngineTester))"], capture_output=True, text=True)
+    print("PROOF-own-engine-source", (src.stdout + src.stderr)[:1800].replace("\n", " | "), flush=True)
+    forms = [{"schema_version": own["schema_version"], "rules": own["rules"]}, [{"schema_version": own["schema_version"], "rules": own["rules"]}], own["rules"]]
+    chosen = {"i": 0}
+
+    def load_form(i):
+        subprocess.run(["docker", "exec", "-i", "keystone", "sh", "-c", "cat > /tmp/own-rules.json"], input=json.dumps(forms[i]), text=True, check=True)
+    load_form(0)
 
     def engine(groups):
         lines = ["OIDC-preferred_username: ownuser", "OIDC-email: ownuser@example.test", "OIDC-sub: 00000000-0000-0000-0000-0000000000aa"]
@@ -643,9 +651,14 @@ def case_own_roles():
             # mod_auth_openidc joins several values with the claim delimiter, which the proof's Keystone sets to ";"
             lines.append("OIDC-groups: " + ";".join(groups))
         subprocess.run(["docker", "exec", "-i", "keystone", "sh", "-c", "cat > /tmp/own-input.txt"], input="\n".join(lines) + "\n", text=True, check=True)
-        p = subprocess.run(["docker", "exec", "keystone", "keystone-manage", "mapping_engine", "--rules", "/tmp/own-rules.json", "--input", "/tmp/own-input.txt"],
-                           capture_output=True, text=True)
-        out = p.stdout + p.stderr
+        for i in range(chosen["i"], len(forms)):
+            load_form(i)
+            p = subprocess.run(["docker", "exec", "keystone", "keystone-manage", "mapping_engine", "--rules", "/tmp/own-rules.json", "--input", "/tmp/own-input.txt"],
+                               capture_output=True, text=True)
+            out = p.stdout + p.stderr
+            if "Additional properties" not in out and "No schema version" not in out:
+                chosen["i"] = i
+                break
         roles = sorted(set(re.findall(r"name': '(member|reader|admin)'|\"name\": \"(member|reader|admin)\"", out)))
         roles = sorted({a or b for a, b in roles})
         return p.returncode, roles, out
