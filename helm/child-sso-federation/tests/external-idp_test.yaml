@@ -188,6 +188,41 @@ tests:
       - failedTemplate:
           errorPattern: 'sessionSeconds'
         template: templates/61-job-openstack-instantiate.yaml
+  - it: an issuer or a key-set address with a quote, an apostrophe, a backslash, an angle bracket or a space is refused
+    set:
+      identityProvider.external.issuer: "https://sso.example.test/realms/a'b"
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'identityProvider.external.issuer'
+  - it: a key-set address with an angle bracket is refused
+    set:
+      identityProvider.external.jwksUri: "https://sso.example.test/keys<x>"
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'identityProvider.external.jwksUri'
+  - it: a key-set address that is not https is refused
+    set:
+      identityProvider.external.jwksUri: "http://sso.example.test/keys"
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'identityProvider.external.jwksUri'
+  - it: a set key-set address replaces the derived one
+    set:
+      identityProvider.external.jwksUri: "https://sso.example.test/.well-known/jwks.json"
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'jwks_url: "https://sso\.example\.test/\.well-known/jwks\.json"'
+      - notMatchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'protocol/openid-connect/certs'
   - it: a missing client id is refused, naming the key
     set:
       identityProvider.external.clientId: ""

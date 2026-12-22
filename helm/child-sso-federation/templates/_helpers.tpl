@@ -266,7 +266,7 @@ before the timeout exit; use it to print a named cause (for example a CRD that i
 {{- if eq $m "external" -}}true{{- end -}}
 {{- end -}}
 
-{{/* The signing keys are at the issuer's Keycloak certs endpoint, the same path own mode uses: the one source is the issuer.
+{{/* The signing keys: identityProvider.external.jwksUri when set, else the issuer's Keycloak certs endpoint (the path own mode uses; it fits Keycloak only).
      The validated identityProvider.external block as JSON: {issuer, jwksUri, clientId, group, sessionSeconds, moduleSessionSeconds}. Fails naming the key.
      The group is matched against the groups claim by Keystone, which splits that claim on a semicolon, and by this chart as one
      list entry, so a comma or a semicolon in it would let one name stand for two: refused here, whatever the platform sends. */}}
@@ -274,7 +274,11 @@ before the timeout exit; use it to print a named cause (for example a CRD that i
 {{- $e := ((.Values.identityProvider | default dict).external | default dict) -}}
 {{- $issuer := $e.issuer | default "" | toString -}}
 {{- if not $issuer -}}{{- fail "identityProvider.external.issuer is required when identityProvider.mode=external (the platform's OIDC issuer, exactly as its tokens carry it); set it, or set identityProvider.mode=own" -}}{{- end -}}
-{{- if not (regexMatch "^https://[^\\s/?#]+(/[^\\s?#]*[^\\s?#/])?$" $issuer) -}}{{- fail (printf "identityProvider.external.issuer %q must be an https URL without a query, a fragment or a trailing slash: it is compared byte for byte with the issuer of the tokens" $issuer) -}}{{- end -}}
+{{- /* Characters a URL may carry without quoting: the issuer goes unquoted into YAML and into an Apache directive, and the jwksUri into YAML. */ -}}
+{{- if not (regexMatch "^https://[A-Za-z0-9._~:@%+-]+(/[A-Za-z0-9._~:@%+/-]*[A-Za-z0-9._~:@%+-])?$" $issuer) -}}{{- fail (printf "identityProvider.external.issuer %q must be an https URL without a query, a fragment or a trailing slash, made only of letters, digits and . _ ~ : @ %% + - / (it is compared byte for byte with the issuer of the tokens, and written into YAML and an Apache directive)" $issuer) -}}{{- end -}}
+{{- $jwks := $e.jwksUri | default "" | toString -}}
+{{- if not $jwks -}}{{- $jwks = printf "%s/protocol/openid-connect/certs" $issuer -}}{{- end -}}
+{{- if not (regexMatch "^https://[A-Za-z0-9._~:@%+-]+(/[A-Za-z0-9._~:@%+/-]*)?$" $jwks) -}}{{- fail (printf "identityProvider.external.jwksUri %q must be an https URL without a query or a fragment, made only of letters, digits and . _ ~ : @ %% + - /" $jwks) -}}{{- end -}}
 {{- $client := $e.clientId | default "" | toString -}}
 {{- if not $client -}}{{- fail "identityProvider.external.clientId is required when identityProvider.mode=external (the OIDC client id of this child's public client)" -}}{{- end -}}
 {{- if not (regexMatch "^[A-Za-z0-9._:@-]+$" $client) -}}{{- fail (printf "identityProvider.external.clientId %q may hold only letters, digits and . _ : @ -" $client) -}}{{- end -}}
@@ -286,7 +290,7 @@ before the timeout exit; use it to print a named cause (for example a CRD that i
 {{- if or (lt $ttl 60) (gt $ttl 3600) -}}{{- fail (printf "identityProvider.external.sessionSeconds %d must be between 60 and 3600: it is the lifetime of the Keystone token, which ends the Horizon session, and Horizon's own idle timeout is 3600 s" $ttl) -}}{{- end -}}
 {{- $mod := int ($e.moduleSessionSeconds | default 60) -}}
 {{- if or (lt $mod 15) (gt $mod 300) -}}{{- fail (printf "identityProvider.external.moduleSessionSeconds %d must be between 15 and 300: it is the life of the Apache module's own session, which bounds how long a user removed from the group can still fetch a Keystone token in the same browser" $mod) -}}{{- end -}}
-{{- dict "issuer" $issuer "jwksUri" (printf "%s/protocol/openid-connect/certs" $issuer) "clientId" $client "group" $group "sessionSeconds" $ttl "moduleSessionSeconds" $mod | toJson -}}
+{{- dict "issuer" $issuer "jwksUri" $jwks "clientId" $client "group" $group "sessionSeconds" $ttl "moduleSessionSeconds" $mod | toJson -}}
 {{- end -}}
 
 {{/* Refusals that apply only in identityProvider.mode external: settings of the own-Keycloak mode that would be silently ignored. */}}

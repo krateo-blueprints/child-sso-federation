@@ -51,6 +51,10 @@
               "type": "string",
               "description": "The issuer exactly as the tokens carry it: https, no trailing slash. Required when mode is external."
             },
+            "jwksUri": {
+              "type": "string",
+              "description": "Where the issuer publishes its signing keys. Empty derives <issuer>/protocol/openid-connect/certs, which fits Keycloak only. When set: https, no query or fragment."
+            },
             "clientId": {
               "type": "string",
               "description": "The OIDC client id of this child's public client. Required when mode is external."

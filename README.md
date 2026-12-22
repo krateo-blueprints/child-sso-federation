@@ -186,7 +186,7 @@ identityProvider:
 What the issuer must provide: a public client (authorization code with PKCE S256, no secret) whose redirect URI is
 `https://<keystone host>/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/redirect_uri`, with back-channel
 logout at `https://<horizon host>/auth/backchannel-logout/`, and a groups claim. The signing keys are read from
-`<issuer>/protocol/openid-connect/certs`, the one source being the issuer.
+`identityProvider.external.jwksUri` when it is set (https, no query), else `<issuer>/protocol/openid-connect/certs`, which fits Keycloak only: set `jwksUri` for another OIDC issuer (Keystone itself uses discovery). The issuer and `jwksUri` may hold only letters, digits and `. _ ~ : @ % + - /`, because they are written into YAML and an Apache directive.
 
 What this chart does with it:
 

@@ -34,6 +34,10 @@ identityProvider:
   external:
     # The issuer exactly as the tokens carry it (https, no trailing slash). REQUIRED when mode is external, no default.
     issuer: ""
+    # Where the issuer publishes its signing keys (the Horizon back-channel receiver checks logout tokens against them). Empty: derived as
+    # <issuer>/protocol/openid-connect/certs, which fits Keycloak ONLY; for another OIDC issuer set it (https, no query). Keystone itself
+    # uses discovery and needs nothing else from the issuer's layout.
+    jwksUri: ""
     # The OIDC client id of this child's public client. REQUIRED when mode is external, no default.
     clientId: ""
     # The value of the groups claim that admits a user, EXACTLY as the token carries it (bare, or the full path with a leading
