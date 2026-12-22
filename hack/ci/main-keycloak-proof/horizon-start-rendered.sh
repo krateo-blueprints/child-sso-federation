@@ -26,6 +26,8 @@ LOGGING = {"version": 1, "disable_existing_loggers": False,
                        "openstack_auth": {"handlers": ["console"], "level": "DEBUG", "propagate": False},
                        "openstack_dashboard.local.krateo_backchannel": {"handlers": ["console"], "level": "DEBUG", "propagate": False}}}
 PY
+# The control of the Referer cases: the same Horizon with the setting turned back on (Horizon's default)
+if [ "${REFERER_CONTROL:-0}" = 1 ]; then echo "WEBSSO_USE_HTTP_REFERER = True" > $L/local_settings.d/_98_referer_control.py; fi
 cd $SP
 export DJANGO_SETTINGS_MODULE=openstack_dashboard.settings
 django-admin migrate --noinput

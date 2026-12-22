@@ -41,7 +41,7 @@ dump() {
   echo "::group::keycloak logout lines"; docker logs kc 2>&1 | grep -aiE "logout|backchannel" | cut -c1-300 | sed -n "1,100p"; echo "::endgroup::"
   for c in kc mariadb keystone horizon capture; do echo "::group::docker logs $c"; docker logs "$c" 2>&1 | tail -300 | sed -E 's/(password|secret|token)=[^& ]+/\1=<redacted>/Ig; s/eyJ[A-Za-z0-9_.-]{20,}/<jwt>/g'; echo "::endgroup::"; done
 }
-trap 'rc=$?; [ $rc -ne 0 ] && dump; docker rm -f kc mariadb keystone horizon capture >/dev/null 2>&1 || true; exit $rc' EXIT
+trap 'rc=$?; [ $rc -ne 0 ] && dump; docker rm -f kc mariadb keystone horizon horizon-ctl capture >/dev/null 2>&1 || true; exit $rc' EXIT
 
 echo "127.0.0.1 kc.proof.test keystone.proof.test horizon.proof.test" | sudo tee -a /etc/hosts >/dev/null
 # throwaway CA + Keycloak certificate
@@ -96,18 +96,22 @@ print(json.dumps({"issuer": os.environ["ISSUER"], "audience": os.environ["CLIENT
 PY
 )
 export KRATEO_BACKCHANNEL_JSON
+start_horizon() {   # NAME ALIAS HOST_PORT REFERER_CONTROL (1: the same Horizon with WEBSSO_USE_HTTP_REFERER back on, the control of the Referer cases)
 if [ "$RENDERED" = 1 ]; then
   cp "$HERE/horizon-start-rendered.sh" "$W/hz/"
-  docker run -d --name horizon --network proof --network-alias horizon.proof.test -p 8000:8000 \
+  docker run -d --name "$1" --network proof --network-alias "$2" -p "$3:8000" -e REFERER_CONTROL="$4" \
     -v "$W/hz:/work:ro" -v "$W/rendered/hz:/rendered:ro" -v "$W/certs/ca.crt:/etc/openstack-dashboard/backchannel-ca/ca.crt:ro" \
     -v "$W/creds:/etc/openstack-dashboard/backchannel-service-auth:ro" -e HORIZON_SECRET_KEY --user root \
     --entrypoint /work/horizon-start-rendered.sh "$HORIZON_IMAGE" >/dev/null
 else
-docker run -d --name horizon --network proof --network-alias horizon.proof.test -p 8000:8000 \
+docker run -d --name "$1" --network proof --network-alias "$2" -p "$3:8000" -e REFERER_CONTROL="$4" \
   -v "$W/hz:/work:ro" -v "$W/certs:/certs:ro" -v "$W/creds:/creds:ro" -v "$OSB_DIR/blueprints/horizon/chart/files/krateo_backchannel:/bc:ro" \
   -e HORIZON_SECRET_KEY -e SESSION_SECONDS -e KRATEO_BACKCHANNEL_JSON --user root \
   --entrypoint /work/horizon-start.sh "$HORIZON_IMAGE" >/dev/null
 fi
+}
+start_horizon horizon horizon.proof.test 8000 0
+start_horizon horizon-ctl horizon-ctl.proof.test 8001 1
 
 cp "$HERE/capture.py" "$W/hz/"
 docker run -d --name capture --network proof --network-alias capture -p 9090:9090 -v "$W/hz:/work:ro" --entrypoint python3 "$HORIZON_IMAGE" /work/capture.py >/dev/null
@@ -115,6 +119,7 @@ wait_for() { local what=$1; shift; for i in $(seq 1 90); do "$@" >/dev/null 2>&1
 wait_for keycloak curl -fsS --cacert "$W/certs/ca.crt" https://kc.proof.test:8443/realms/master
 wait_for keystone curl -fsS -H 'Host: keystone.proof.test' http://127.0.0.1:5000/v3
 wait_for horizon curl -sS -o /dev/null -H 'Host: horizon.proof.test' http://127.0.0.1:8000/auth/login/
+wait_for horizon-ctl curl -fsS -o /dev/null -H 'Host: horizon-ctl.proof.test' http://127.0.0.1:8001/auth/login/
 docker logs keystone 2>&1 | grep -a '^PROOF-DIRECTIVE' || true
 
 python3 -m pip install -q requests pyyaml pyjwt cryptography
