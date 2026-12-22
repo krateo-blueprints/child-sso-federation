@@ -1,0 +1,106 @@
+suite: the role map of identityProvider.mode external (schema 3.0, one rule per role)
+templates:
+  - templates/10-job-preflight-image-freshness.yaml
+  - templates/61-job-openstack-instantiate.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  mfa.username: u
+  mfa.adminGroup: g
+  identityProvider.mode: external
+  identityProvider.external.issuer: https://sso.example.test/realms/main
+  identityProvider.external.clientId: child-acme.one-os
+  identityProvider.external.group: /child:acme.one:member
+tests:
+  - it: the mapping carries schema_version 3.0, so a role the mapping no longer gives is withdrawn at sign-in
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: '  mapping:\n    schema_version: "3.0"\n    rules:\n'
+  - it: without a reader group there is one rule, for member, and no reader role anywhere
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: '- name: member\n'
+      - notMatchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'reader|not_any_of'
+      - notMatchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'name: admin'
+  - it: with a reader group there is a second rule, for reader, for a user who is not in the member group
+    set:
+      identityProvider.external.readerGroup: /child:acme.one:reader
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: '- name: member\n(.*\n)*? *- local:\n(.*\n)*? *- name: reader\n *remote:\n *- type: OIDC-preferred_username\n *- type: OIDC-sub\n *- type: OIDC-groups\n *any_one_of:\n *- "/child:acme\.one:reader"\n *- type: OIDC-groups\n *not_any_of:\n *- "/child:acme\.one:member"\n'
+      - notMatchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'name: admin'
+  - it: the reader rule gives its role to nobody else, so the two rules are the whole map (two rules, no third)
+    set:
+      identityProvider.external.readerGroup: /child:acme.one:reader
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'rules:\n      - local:(.*\n)*? {6}- local:(.*\n)*?---\n'
+      - notMatchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: ' {6}- local:(.*\n)*? {6}- local:(.*\n)*? {6}- local:'
+  - it: a reader group equal to the member group is refused
+    set:
+      identityProvider.external.readerGroup: /child:acme.one:member
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'readerGroup .* must differ from identityProvider.external.group'
+  - it: a reader group with a comma or a semicolon is refused
+    set:
+      identityProvider.external.readerGroup: "a;b"
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'readerGroup .* must not contain a comma or a semicolon'
+  - it: a reader group with a double quote is refused
+    set:
+      identityProvider.external.readerGroup: 'a"b'
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'readerGroup must not contain a control character'
+  - it: the Openstack object publishes the console button, Keystone's own sign-in entry for the platform's issuer, back to Horizon's callback
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: '  console:\n    url: "https://keystone\.tenant\.example\.com/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/websso\?origin=https%3A%2F%2Fhorizon\.tenant\.example\.com%2Fauth%2Fwebsso%2F"\n    label: Open the OpenStack console\n'
+  - it: an OpenStack version below 0.3.77 is refused in external mode, because it does not publish status.url
+    set:
+      openstack.compositionVersion: "0.3.76"
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'is below 0.3.77'

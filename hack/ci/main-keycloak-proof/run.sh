@@ -13,14 +13,14 @@ HORIZON_IMAGE='quay.io/airshipit/horizon:2026.1-ubuntu_noble-20261117@sha256:ca0
 # here so that the cases wait little, and so that the Horizon case runs with a Horizon session older than it.
 export MODULE_SESSION_SECONDS=${MODULE_SESSION_SECONDS:-15} SESSION_SECONDS=${SESSION_SECONDS:-60} TOKEN_AUTH=${TOKEN_AUTH:-omit} FULL_PATH=${FULL_PATH:-false}   # TOKEN_AUTH: none | omit; FULL_PATH: groups claim as /name
 export CLIENT_ID='child-acme.one-os' OTHER_CLIENT_ID='child-other.two-os'
-export GROUP='child:acme.one:member' OTHER_GROUP='child:other.two:member'
+export GROUP='child:acme.one:member' OTHER_GROUP='child:other.two:member' READER_GROUP='child:acme.one:reader'
 export ISSUER='https://kc.proof.test:8443/realms/main'
 rm -rf "$W"; mkdir -p "$W/certs" "$W/ks" "$W/hz" "$W/creds"
 
 rand() { head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24; }
 secret() { local v; v=$(rand); echo "::add-mask::$v" >&2; printf '%s' "$v"; }
 export DB_PASSWORD=$(secret) ADMIN_PASSWORD=$(secret) KC_ADMIN_PASSWORD=$(secret) OIDC_CRYPTO_PASSPHRASE=$(secret) HORIZON_SECRET_KEY=$(secret)
-for u in ALICE BOB CAROL DAVE ERIN FRANK HARRY; do export "PW_$u=$(secret)"; done
+for u in ALICE BOB CAROL DAVE ERIN FRANK HARRY IVAN JUDY KATE LEO MIA; do export "PW_$u=$(secret)"; done
 
 # RENDERED=1: Keystone and Horizon run with the configuration the child-sso-federation chart and the blueprint's keystone and horizon
 # charts render (identityProvider.mode external), not with the hand-written files of this directory. See render-from-chart.py.
@@ -29,6 +29,7 @@ if [ "$RENDERED" = 1 ]; then
   command -v helm >/dev/null || { echo "::error::helm is required with RENDERED=1"; exit 1; }
   mkdir -p "$W/rendered"
   CLAIM=$([ "$FULL_PATH" = true ] && echo "/$GROUP" || echo "$GROUP") export CLAIM
+  READER_CLAIM=$([ "$FULL_PATH" = true ] && echo "/$READER_GROUP" || echo "$READER_GROUP") export READER_CLAIM
   python3 -m pip install -q pyyaml
   python3 "$HERE/render-from-chart.py" "$HERE/../../../helm/child-sso-federation" "$OSB_DIR" "$W/rendered"
   export RENDERED_DIR="$W/rendered"

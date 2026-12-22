@@ -8,6 +8,7 @@
 {{- $ksSecret := include "child-sso.keystoneClientSecret" . }}
 {{- /* OIDC Back-Channel Logout to the Horizon receiver (off by default; the render is unchanged when off).
        Keycloak calls the in-cluster URL; frontchannelLogout must be false or Keycloak never uses it. */ -}}
+{{- $og := include "child-sso.own.groups" . | fromJson }}
 {{- $bcl := "" }}
 {{- if .Values.keystone.backchannelLogout.enabled }}
 {{- $bcl = printf "  frontchannelLogout: false\n  attributes:\n    backchannel.logout.url: \"http://horizon-int.%s.svc:80/auth/backchannel-logout/\"\n    backchannel.logout.session.required: \"true\"\n" $ns }}
@@ -167,8 +168,23 @@ CS=$(curl -fsS -H "Authorization: Bearer $TOKEN" "$KC/admin/realms/$REALM/client
 echo "[realm-apply] krateo-authn client secret length=${#CS}"
 kubectl -n "$NS" create secret generic krateo-authn-client \
   --from-literal=clientSecret="$CS" --dry-run=client -o yaml | kubectl apply -f -
+# Who may sign in to OpenStack is decided by the groups claim (README, "Roles"): the keystone client carries it, and the groups named in
+# keystone.groups exist in the realm (a missing one is created, 409 = already there). Both idempotent.
+echo "[realm-apply] keystone client: groups claim + role groups"
+KUUID=$(curl -fsS -H "Authorization: Bearer $TOKEN" "$KC/admin/realms/$REALM/clients?clientId=keystone" | jq -r '.[0].id // empty')
+[ -n "$KUUID" ] || { echo "keystone client not found" >&2; exit 1; }
+HAS=$(curl -fsS -H "Authorization: Bearer $TOKEN" "$KC/admin/realms/$REALM/clients/$KUUID/protocol-mappers/models" | jq -r '[.[] | select(.name=="groups")] | length')
+if [ "$HAS" = "0" ]; then
+  curl -fsS -o /dev/null -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -X POST "$KC/admin/realms/$REALM/clients/$KUUID/protocol-mappers/models" \
+    -d '{"name":"groups","protocol":"openid-connect","protocolMapper":"oidc-group-membership-mapper","config":{"claim.name":"groups","full.path":"%s","id.token.claim":"true","access.token.claim":"true","userinfo.token.claim":"true"}}'
+  echo "[realm-apply] groups mapper added to keystone"
+fi
+for G in %s; do
+  CODE=$(curl -sS -o /dev/null -w '%%{http_code}' -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -X POST "$KC/admin/realms/$REALM/groups" -d "{\"name\":\"$G\"}")
+  case "$CODE" in 201|409) echo "[realm-apply] group $G -> $CODE";; *) echo "group $G: $CODE" >&2; exit 1;; esac
+done
 echo "[realm-apply] done"
-` $kc $ns $realm }}
+` $kc $ns $realm (.Values.groupsFullPath | default false | toString) (join " " (without (list $og.member $og.reader) "")) }}
 {{- $suffix := (printf "%s%s" $manifests $script | sha256sum | trunc 8) }}
 apiVersion: v1
 kind: ConfigMap

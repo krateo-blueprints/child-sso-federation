@@ -37,6 +37,22 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- define "child-sso.mfa.adminGroup" -}}
 {{- first (include "child-sso.mfa.adminGroups" . | fromJsonArray | default (list "")) -}}
 {{- end -}}
+{{/* identityProvider.mode own: the realm groups that give a Keystone role. {member, reader, memberClaim, readerClaim}: the bare names (what the
+     realm job creates) and the values the groups claim carries (the path "/x" when groupsFullPath is true, else "x"). Empty member = the first mfa
+     admin group. A nested path is refused: the job creates top-level groups only. */}}
+{{- define "child-sso.own.groups" -}}
+{{- $g := (.Values.keystone.groups | default dict) -}}
+{{- $m := ($g.member | default "" | toString | trim | trimPrefix "/") -}}
+{{- if not $m -}}{{- if .Values.mfa.enabled -}}{{- $m = (include "child-sso.mfa.adminGroup" . | trim | trimPrefix "/") -}}{{- end -}}{{- end -}}
+{{- if not $m -}}{{- fail "keystone.groups.member is empty and mfa.enabled is false: nobody would be let in to OpenStack. Name the realm group whose members get the member role (keystone.groups.member)" -}}{{- end -}}
+{{- $r := ($g.reader | default "" | toString | trim | trimPrefix "/") -}}
+{{- range $n := list $m $r -}}
+{{- if and $n (or (contains "/" $n) (contains "," $n) (contains ";" $n) (regexMatch "[\\x00-\\x1f\\x7f\"\\\\]" $n)) -}}{{- fail (printf "keystone.groups: %q must be a top-level group name: no /, comma, semicolon, quote or backslash inside it" $n) -}}{{- end -}}
+{{- end -}}
+{{- if and $r (eq $r $m) -}}{{- fail "keystone.groups.reader must differ from the member group: one group gets one role" -}}{{- end -}}
+{{- $pre := ternary "/" "" (eq (toString (.Values.groupsFullPath | default false)) "true") -}}
+{{- dict "member" $m "reader" $r "memberClaim" (printf "%s%s" $pre $m) "readerClaim" (ternary (printf "%s%s" $pre $r) "" (ne $r "")) | toJson -}}
+{{- end -}}
 {{- define "child-sso.openstack.project" -}}
 {{- required "openstack.project is required (the Keystone project federated users are provisioned into)" .Values.openstack.project -}}
 {{- end -}}
@@ -61,6 +77,9 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- $floors := list (dict "need" "the Openstack CR (network.underlayMTU)" "min" "0.3.74") -}}
 {{- if or .Values.keystone.backchannelLogout.enabled (include "child-sso.external" .) -}}
 {{- $floors = append $floors (dict "need" "the Horizon back-channel receiver (keystone.backchannelLogout.enabled, or identityProvider.mode=external, which always sets it)" "min" "0.3.50") -}}
+{{- end -}}
+{{- if include "child-sso.external" . -}}
+{{- $floors = append $floors (dict "need" "the console button (identityProvider.mode=external publishes it as status.url)" "min" "0.3.77") -}}
 {{- end -}}
 {{- range $f := $floors -}}
 {{- if semverCompare (printf "<%s" $f.min) $v -}}
@@ -267,7 +286,7 @@ before the timeout exit; use it to print a named cause (for example a CRD that i
 {{- end -}}
 
 {{/* The signing keys: identityProvider.external.jwksUri when set, else the issuer's Keycloak certs endpoint (the path own mode uses; it fits Keycloak only).
-     The validated identityProvider.external block as JSON: {issuer, jwksUri, clientId, group, sessionSeconds, moduleSessionSeconds}. Fails naming the key.
+     The validated identityProvider.external block as JSON: {issuer, jwksUri, clientId, group, readerGroup, sessionSeconds, moduleSessionSeconds}. Fails naming the key.
      The group is matched against the groups claim by Keystone, which splits that claim on a semicolon, and by this chart as one
      list entry, so a comma or a semicolon in it would let one name stand for two: refused here, whatever the platform sends. */}}
 {{- define "child-sso.external.config" -}}
@@ -286,11 +305,18 @@ before the timeout exit; use it to print a named cause (for example a CRD that i
 {{- if not (trim $group) -}}{{- fail "identityProvider.external.group is required when identityProvider.mode=external (the groups claim value that admits a user, exactly as the token carries it)" -}}{{- end -}}
 {{- if or (contains "," $group) (contains ";" $group) -}}{{- fail (printf "identityProvider.external.group %q must not contain a comma or a semicolon: Keystone splits the groups claim on a semicolon, so such a name could stand for two groups" $group) -}}{{- end -}}
 {{- if regexMatch "[\\x00-\\x1f\\x7f\"\\\\]" $group -}}{{- fail "identityProvider.external.group must not contain a control character, a double quote or a backslash" -}}{{- end -}}
+{{- /* The reader group (optional): the group whose members get the role `reader`. Same shape as the member group; it may not be the same value. */ -}}
+{{- $reader := $e.readerGroup | default "" | toString -}}
+{{- if $reader -}}
+{{- if eq (trim $reader) (trim $group) -}}{{- fail (printf "identityProvider.external.readerGroup %q must differ from identityProvider.external.group: one group gets one role" $reader) -}}{{- end -}}
+{{- if or (contains "," $reader) (contains ";" $reader) -}}{{- fail (printf "identityProvider.external.readerGroup %q must not contain a comma or a semicolon: Keystone splits the groups claim on a semicolon, so such a name could stand for two groups" $reader) -}}{{- end -}}
+{{- if regexMatch "[\\x00-\\x1f\\x7f\"\\\\]" $reader -}}{{- fail "identityProvider.external.readerGroup must not contain a control character, a double quote or a backslash" -}}{{- end -}}
+{{- end -}}
 {{- $ttl := int ($e.sessionSeconds | default 3600) -}}
 {{- if or (lt $ttl 60) (gt $ttl 3600) -}}{{- fail (printf "identityProvider.external.sessionSeconds %d must be between 60 and 3600: it is the lifetime of the Keystone token, which ends the Horizon session, and Horizon's own idle timeout is 3600 s" $ttl) -}}{{- end -}}
 {{- $mod := int ($e.moduleSessionSeconds | default 60) -}}
 {{- if or (lt $mod 15) (gt $mod 300) -}}{{- fail (printf "identityProvider.external.moduleSessionSeconds %d must be between 15 and 300: it is the life of the Apache module's own session, which bounds how long a user removed from the group can still fetch a Keystone token in the same browser" $mod) -}}{{- end -}}
-{{- dict "issuer" $issuer "jwksUri" $jwks "clientId" $client "group" $group "sessionSeconds" $ttl "moduleSessionSeconds" $mod | toJson -}}
+{{- dict "issuer" $issuer "jwksUri" $jwks "clientId" $client "group" $group "readerGroup" $reader "sessionSeconds" $ttl "moduleSessionSeconds" $mod | toJson -}}
 {{- end -}}
 
 {{/* Refusals that apply only in identityProvider.mode external: settings of the own-Keycloak mode that would be silently ignored. */}}

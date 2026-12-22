@@ -16,8 +16,10 @@ CLIENT = os.environ["CLIENT_ID"]
 OTHER_CLIENT = os.environ["OTHER_CLIENT_ID"]
 GROUP = os.environ["GROUP"]
 OTHER_GROUP = os.environ["OTHER_GROUP"]
+READER_GROUP = os.environ["READER_GROUP"]
 FULL = os.environ.get("FULL_PATH", "false") == "true"
 CLAIM = ("/" if FULL else "") + GROUP   # the value the groups claim carries
+READER_CLAIM = ("/" if FULL else "") + READER_GROUP
 PROJECT = "tenant-project"
 DOMAIN = "sso"
 # RENDERED_DIR: Keystone and Horizon run with what the charts rendered; the federation objects the chart declares are then applied
@@ -28,7 +30,7 @@ TTL = int(os.environ["SESSION_SECONDS"])
 MOD = int(os.environ["MODULE_SESSION_SECONDS"])   # the Apache module's own session life (identityProvider.external.moduleSessionSeconds)
 KS_REDIRECT = "https://keystone.proof.test/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/redirect_uri"
 HZ_BCL = "http://horizon.proof.test:8000/auth/backchannel-logout/"
-PW = {u: os.environ["PW_" + u.upper()] for u in ("alice", "bob", "carol", "dave", "erin", "frank", "harry")}
+PW = {u: os.environ["PW_" + u.upper()] for u in ("alice", "bob", "carol", "dave", "erin", "frank", "harry", "ivan", "judy", "kate", "leo", "mia")}
 RESULTS = []
 
 
@@ -157,10 +159,11 @@ def setup_keycloak():
                       json={"realm": REALM, "enabled": True})
     assert r.status_code == 201, r.text
     ids = {}
-    for g in (GROUP, OTHER_GROUP):
+    for g in (GROUP, OTHER_GROUP, READER_GROUP):
         kca("POST", f"/{REALM}/groups", tok, json={"name": g})
         ids[g] = next(x["id"] for x in kca("GET", f"/{REALM}/groups?search={up.quote(g)}", tok).json() if x["name"] == g)
-    members = {"alice": GROUP, "bob": OTHER_GROUP, "carol": None, "dave": GROUP, "erin": GROUP, "frank": GROUP, "harry": GROUP}
+    members = {"alice": GROUP, "bob": OTHER_GROUP, "carol": None, "dave": GROUP, "erin": GROUP, "frank": GROUP, "harry": GROUP,
+               "ivan": GROUP, "judy": None, "kate": GROUP, "leo": READER_GROUP, "mia": GROUP}
     uid = {}
     for u, g in members.items():
         kca("POST", f"/{REALM}/users", tok, json={"username": u, "enabled": True, "email": f"{u}@proof.test",
@@ -183,10 +186,12 @@ def setup_keystone():
         d = ks("POST", "/domains", t, json={"domain": {"name": ci["domain"]}}).json()["domain"]["id"]
         p = ks("POST", "/projects", t, json={"project": {"name": ci["project"], "domain_id": d}}).json()["project"]["id"]
         ks("POST", "/roles", t, json={"role": {"name": "member"}})
+        ks("POST", "/roles", t, json={"role": {"name": "reader"}})
         assert ks("PUT", f"/OS-FEDERATION/identity_providers/{ci['idp_id']}", t, json={"identity_provider": {
             "remote_ids": ci["remote_ids"], "enabled": True, "domain_id": d}}).status_code == 201
         # the rules exactly as the chart declares them (a user, a project and a role by name)
-        assert ks("PUT", f"/OS-FEDERATION/mappings/{ci['mapping_id']}", t, json={"mapping": {"rules": ci["rules"]}}).status_code == 201
+        assert ci["schema_version"] == "3.0", "the chart's mapping has no schema_version 3.0"
+        assert ks("PUT", f"/OS-FEDERATION/mappings/{ci['mapping_id']}", t, json={"mapping": {"schema_version": ci["schema_version"], "rules": ci["rules"]}}).status_code == 201
         assert ks("PUT", f"/OS-FEDERATION/identity_providers/{ci['idp_id']}/protocols/{ci['protocol_id']}", t,
                   json={"protocol": {"mapping_id": ci["protocol_mapping_id"]}}).status_code == 201
         assert ci["rules"][0]["remote"][2]["any_one_of"] == [CLAIM], "the chart's group differs from the proof's groups claim"
@@ -461,6 +466,194 @@ def case_h2(kcadm, uid):
            f"right after: module session says {st}, keystone token still valid={tok}")
 
 
+def case_roles(uid, gids):
+    """The role map (README, "Roles"): schema_version 3.0, one rule per role, with the chart's own rules. Roles are read as the
+    role ASSIGNMENTS Keystone holds for the user in the project (what a withdrawn role must leave), not from a token."""
+    ci = CHART_IDENTITY
+    admin = ks_admin_token()
+    names = {x["id"]: x["name"] for x in ks("GET", "/roles", admin).json()["roles"]}
+
+    def sign_in(user):
+        s, t, _, _ = websso(Browser(), user)
+        if not t:
+            return None, None, None
+        st, kuid = scoped(t)
+        roles = sorted(x["name"] for x in validate(None, st).json()["token"]["roles"])
+        sign_in.last_unscoped = t
+        return st, kuid, roles
+
+    def home_status(unscoped):
+        """Horizon's start page after sign-in (no Nova and no Neutron here): the end of the redirects must be a 200."""
+        br, _ = horizon_login(unscoped)
+        r, _ = br.follow("https://horizon.proof.test/auth/home/")
+        return r.status_code
+
+    def assigned(kuid, proj_id):
+        r = ks("GET", f"/role_assignments?user.id={kuid}&scope.project.id={proj_id}", ks_admin_token()).json()
+        return sorted({names[a["role"]["id"]] for a in r["role_assignments"]})
+
+    def project_id():
+        return ks("GET", f"/projects?name={PROJECT}", ks_admin_token()).json()["projects"][0]["id"]
+
+    def groups(user, *want):
+        tok = kc_admin()
+        have = {g["name"]: g["id"] for g in kca("GET", f"/{REALM}/users/{uid[user]}/groups", tok).json()}
+        for g in have:
+            if g not in want:
+                kca("DELETE", f"/{REALM}/users/{uid[user]}/groups/{have[g]}", tok)
+        for g in want:
+            if g not in have:
+                kca("PUT", f"/{REALM}/users/{uid[user]}/groups/{gids[g]}", tok)
+
+    def put_mapping(with_version):
+        body = {"rules": ci["rules"]}
+        if with_version:
+            body["schema_version"] = ci["schema_version"]
+        r = ks("PUT", f"/OS-FEDERATION/mappings/{ci['mapping_id']}", ks_admin_token(), json={"mapping": body})
+        assert r.status_code in (200, 201), r.text
+
+    def rule_count():
+        return len(ci["rules"])
+
+    pid = project_id()
+    # the rendered map has the member rule and the reader rule, and no rule that gives anything else
+    given = sorted({ro["name"] for r in ci["rules"] for loc in r["local"] if "projects" in loc for pr in loc["projects"] for ro in pr["roles"]})
+    result("roles-map", ci["schema_version"] == "3.0" and rule_count() == 2 and given == ["member", "reader"],
+           f"the chart's mapping: schema_version={ci['schema_version']} rules={rule_count()} roles given={given}")
+
+    # 1. member -> reader -> nobody -> member
+    st, kuid, tok_roles = sign_in("ivan")
+    a1 = assigned(kuid, pid) if kuid else None
+    groups("ivan", READER_GROUP)
+    st2, kuid2, tok_roles2 = sign_in("ivan")
+    a2 = assigned(kuid2, pid) if kuid2 else None
+    result("roles-withdrawn", a1 == ["member"] and kuid == kuid2 and a2 == ["reader"] and "member" not in (tok_roles2 or []),
+           f"ivan in the member group: assignments={a1}; moved to the reader group, signed in again: assignments={a2} token roles={tok_roles2} (same user={kuid == kuid2})")
+    groups("ivan")
+    s3, t3, _, _ = websso(Browser(), "ivan")
+    result("roles-none-refused", t3 is None, f"ivan in neither group: sign-in refused={t3 is None}")
+    groups("ivan", GROUP)
+    st4, kuid4, _ = sign_in("ivan")
+    a4 = assigned(kuid4, pid) if kuid4 else None
+    result("roles-back", a4 == ["member"], f"ivan back in the member group: assignments={a4}")
+    h_member = home_status(sign_in.last_unscoped)
+
+    # 2. the stronger role counts; a reader holds reader only and nothing stronger
+    groups("judy", GROUP, READER_GROUP)
+    sj, kj, rj = sign_in("judy")
+    aj = assigned(kj, pid) if kj else None
+    sl, kl, rl = sign_in("leo")
+    al = assigned(kl, pid) if kl else None
+    result("roles-stronger", aj == ["member"], f"judy in both groups: assignments={aj}")
+    h_reader = home_status(sign_in.last_unscoped) if sl else None
+    result("roles-reader", al == ["reader"] and rl == ["reader"], f"leo in the reader group only: assignments={al} token roles={rl}")
+    result("roles-horizon-home", h_member == 200 and h_reader == 200, f"Horizon /auth/home/ after sign-in, end of the redirects: member {h_member}, reader {h_reader}")
+    logs = subprocess.run(["docker", "logs", "keystone"], capture_output=True, text=True).stdout + subprocess.run(["docker", "logs", "keystone"], capture_output=True, text=True).stderr
+    ev = sorted({m for m in re.findall(r"oslo\.messaging\.notification\.([A-Za-z0-9_.]+)", logs)})
+    print(f"PROOF-roles-audit: INFO Keystone notifications seen in its log (driver log, CADF) during the proof: {ev}", flush=True)
+    rb = ks("GET", f"/OS-FEDERATION/mappings/{ci['mapping_id']}", ks_admin_token()).json().get("mapping", {})
+    print(f"PROOF-roles-readback: INFO keys={sorted(rb)} schema_version={rb.get('schema_version')!r} rules={len(rb.get('rules', []))}", flush=True)
+
+    # 3. nobody who should keep a role loses it
+    ak = []
+    for _ in range(2):
+        sk, kk, _ = sign_in("kate")
+        ak.append(assigned(kk, pid) if kk else None)
+    result("roles-kept", ak == [["member"], ["member"]], f"kate stays in the member group, signed in twice: assignments={ak}")
+
+    # 4. planted control: the same mapping WITHOUT schema_version keeps the old role (the proof can tell the difference)
+    put_mapping(False)
+    sm, km, _ = sign_in("mia")
+    am1 = assigned(km, pid) if km else None
+    groups("mia", READER_GROUP)
+    sm2, km2, _ = sign_in("mia")
+    am2 = assigned(km2, pid) if km2 else None
+    skc, kkc, _ = sign_in("kate")
+    akc = assigned(kkc, pid) if kkc else None
+    result("roles-planted-control", am1 == ["member"] and am2 == ["member", "reader"],
+           f"mapping without schema_version, mia member -> reader: assignments {am1} -> {am2} (the old role stays: the control that the proof detects it)")
+    # and the schema version repairs it at the next sign-in, without taking a role from who should keep it
+    put_mapping(True)
+    sm3, km3, _ = sign_in("mia")
+    am3 = assigned(km3, pid) if km3 else None
+    skk, kkk, _ = sign_in("kate")
+    akk = assigned(kkk, pid) if kkk else None
+    result("roles-schema-change", akc == ["member"] and am3 == ["reader"] and akk == ["member"],
+           f"changing the mapping to schema 3.0: mia's stale member is withdrawn ({am2} -> {am3}); kate keeps member ({akc} -> {akk})")
+
+
+
+def case_console(user):
+    """The console button (README, "Open the console"): EXACTLY the address the chart puts in the Openstack object's console.url, opened in a
+    browser. (1) With a Keycloak session already there: no sign-in form, a token is handed to Horizon, which shows its start page (200) for the
+    user's one project. (2) Without a session: the issuer's sign-in page first, then the same place."""
+    ci = CHART_IDENTITY
+    url = ci["console_url"]
+    result("console-label", ci["console_label"] == "Open the OpenStack console", ci["console_label"])
+    result("console-https", url.startswith("https://"), url)
+
+    def land(br, resp):
+        m = re.search(r'name="token"[^>]*value="([^"]+)"', resp.text) or re.search(r'value="([^"]+)"[^>]*name="token"', resp.text)
+        if not m:
+            return None, None, None
+        tok = html.unescape(m.group(1))
+        hb, _ = horizon_login(tok)
+        r, _ = hb.follow("https://horizon.proof.test/auth/home/")
+        # the projects the token can be scoped to: exactly one, the customer's (the assumption the button rests on)
+        ps = [x["name"] for x in requests.get(f"{KS_ADMIN}/auth/projects", headers={"X-Auth-Token": tok}, timeout=30).json().get("projects", [])]
+        return r.status_code, (ps[0] if len(ps) == 1 else ps), len(ps)
+
+    # a session at the issuer: sign in once through the normal entry, then use the button's address in the same browser
+    br = Browser()
+    websso(br, user)
+    r, _ = br.follow(url)
+    form = "kc-form-login" in r.text
+    code, proj, nproj = land(br, r)
+    result("console-with-session", (not form) and code == 200 and proj == PROJECT,
+           f"sign-in form shown={form} horizon start page={code} project={proj} projects the user can scope to={nproj}")
+    # no session: the issuer's page first, then the same landing
+    br2 = Browser()
+    r, _ = br2.follow(url)
+    form2 = r.status_code == 200 and "kc-form-login" in r.text
+    r2, _ = kc_login(br2, r, user) if form2 else (r, None)
+    code2, proj2, _ = land(br2, r2)
+    result("console-without-session", form2 and code2 == 200 and proj2 == PROJECT, f"issuer sign-in page first={form2} horizon start page={code2} project={proj2}")
+
+
+def case_own_roles():
+    """identityProvider.mode own (README, "Roles"): the chart's own-mode mapping, run through Keystone's own mapping engine
+    (keystone-manage mapping_engine) for the five accounts that matter: only the member group gives member, the reader group (and
+    not the member group) gives reader, both groups = member only, an account in neither group (or in no group) is REFUSED."""
+    own = json.load(open(os.path.join(RENDERED, "own-mapping.json")))
+    result("own-schema-3", own["schema_version"] == "3.0", "schema_version=%r" % own["schema_version"])
+    rules = json.dumps({"rules": own["rules"]})
+    subprocess.run(["docker", "exec", "-i", "keystone", "sh", "-c", "cat > /tmp/own-rules.json"], input=rules, text=True, check=True)
+
+    def engine(groups):
+        lines = ["OIDC-preferred_username: ownuser", "OIDC-email: ownuser@example.test", "OIDC-sub: 00000000-0000-0000-0000-0000000000aa"]
+        if groups is not None:
+            # mod_auth_openidc joins several values with the claim delimiter, which the proof's Keystone sets to ";"
+            lines.append("OIDC-groups: " + ";".join(groups))
+        subprocess.run(["docker", "exec", "-i", "keystone", "sh", "-c", "cat > /tmp/own-input.txt"], input="\n".join(lines) + "\n", text=True, check=True)
+        p = subprocess.run(["docker", "exec", "keystone", "keystone-manage", "mapping_engine", "--rules", "/tmp/own-rules.json", "--input", "/tmp/own-input.txt"],
+                           capture_output=True, text=True)
+        out = p.stdout + p.stderr
+        roles = sorted(set(re.findall(r"name': '(member|reader|admin)'|\"name\": \"(member|reader|admin)\"", out)))
+        roles = sorted({a or b for a, b in roles})
+        return p.returncode, roles, out
+
+    cases = [("own-member-only", ["own-member"], ["member"]), ("own-reader-only", ["own-reader"], ["reader"]),
+             ("own-both-is-member", ["own-member", "own-reader"], ["member"]), ("own-other-group-refused", ["something-else"], None),
+             ("own-no-group-refused", [], None), ("own-no-claim-refused", None, None)]
+    for name, groups, want in cases:
+        rc, roles, out = engine(groups)
+        if want is None:
+            result(name, rc != 0 and not roles, "rc=%s roles=%s %s" % (rc, roles, out.strip()[-160:].replace("\n", " | ")))
+        else:
+            result(name, rc == 0 and roles == want, "rc=%s roles=%s want=%s %s" % (rc, roles, want, "" if rc == 0 else out.strip()[-160:].replace("\n", " | ")))
+    print("PROOF-own-engine-sample", engine(["own-member", "own-reader"])[2].strip()[:600].replace("\n", " | "))
+
+
 def main():
     kcadm, uid, gids = setup_keycloak()
     at, dom, proj = setup_keystone()
@@ -597,6 +790,10 @@ def main():
     case_h(kc_admin(), uid)
     case_h2(kc_admin(), uid)
     case_g(kcadm, uid, gids, at, proj)
+    if CHART_IDENTITY:
+        case_roles(uid, gids)
+        case_own_roles()
+        case_console("kate")
     sys.exit(0 if all(RESULTS) else 1)
 
 

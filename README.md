@@ -179,6 +179,7 @@ identityProvider:
     issuer: https://sso.example.com/realms/main   # exactly as the tokens carry it; https, no trailing slash
     clientId: child-acme.one-os                    # this child's PUBLIC client at that issuer
     group: /child:acme.one:member                  # the groups claim value that admits a user, as the token carries it
+    readerGroup: /child:acme.one:reader            # optional: the groups claim value whose members get `reader`; see "Roles"
     sessionSeconds: 3600                           # 60..3600, default 3600
     moduleSessionSeconds: 60                       # 15..300, default 60: see "Signing out everywhere"
 ```
@@ -192,7 +193,7 @@ What this chart does with it:
 
 - **Account.** The Keystone account is created at the first sign-in (its id is the OIDC `sub`) and is visible in Keystone's
   audit. A user whose groups claim does not hold `group` is refused before any account exists.
-- **Access.** A member gets the `member` role in `openstack.project`. Losing the group ends access when the Keystone token
+- **Access.** A member gets the `member` role in `openstack.project` (see "Roles" for the whole map). Losing the group ends access when the Keystone token
   expires, and the user can still fetch one more token in the same browser until the Apache module's own session ends
   (`moduleSessionSeconds`, 60 by default): so access ends at most `sessionSeconds` + `moduleSessionSeconds` after the group is
   removed. It ends at once when the user's session at the issuer ends and the issuer's back-channel logout reaches us: it deletes
@@ -239,7 +240,69 @@ The first sign-in of a user of another tenant is refused by the mapping. A separ
 back-channel logout to a public client, outsiders refused with no account, code replay across clients, group loss, credentials that
 outlive the group, forged and foreign logout tokens, two browsers with an admin logout of all sessions and of the sessions one by one.
 It runs twice: Keystone and Horizon from a hand-written configuration, and from the configuration the Keystone and Horizon charts
-render for this chart's Openstack object (`render-from-chart.py`).
+render for this chart's Openstack object (`render-from-chart.py`). The second run also proves the role map (case `roles`): a member moved to the
+reader group holds `reader` only at the next sign-in, a user removed from both is refused, a user who stays keeps their role, and with the mapping
+without `schema_version` (the planted control) the old role stays.
+
+### Open the console (the button)
+
+The Openstack object carries `console.url` and `console.label` (`Open the OpenStack console`); the OpenStack blueprint (0.3.77 and later)
+publishes them as `status.url` and `status.urlLabel`, and the portal's composition page shows an "Open" button with that label once the
+instance is up (the page must be 1.8.312 or later; it shows the button only for an `https://` address). The address is Keystone's own
+sign-in entry for the platform's issuer (`.../identity_providers/platform/protocols/openid/websso?origin=<Horizon>/auth/websso/`): a user
+who already has a session at the issuer passes without a question, one without goes through the issuer's sign-in page first, and both land
+in Horizon, signed in. **Assumption: the user has exactly one project** (the customer's `openstack.project`); with several, Horizon
+would pick one itself. The proof opens exactly the address the chart renders, with and without a session at the issuer.
+This is the button on the customer's own composition; a list of consoles on the parent is not built.
+
+### Roles
+
+**Maturity: alpha.** This version (role map with `schema_version 3.0`, reader group, own-mode groups, console button) has not yet run once (create, use, delete) on the real platform, so it is `alpha` (it was `beta`); it becomes `beta` with the record of that run.
+
+The platform's groups are mapped to OpenStack roles in `openstack.project`, and nothing else is: nobody gets `admin`
+(or any domain or system role) through sign-in.
+
+| groups claim holds | Keystone role in the project | note |
+|---|---|---|
+| `identityProvider.external.group` (the member group) | `member` | `member` implies `reader` in Keystone's default role inference |
+| `identityProvider.external.readerGroup`, and not the member group | `reader` | optional; empty means no reader role |
+| both | `member` only | the stronger role counts: the reader rule excludes members |
+| neither | no sign-in | refused before any account exists, as before |
+
+The mapping is declared with `schema_version: "3.0"`, one rule per role. Below 3.0, Keystone's sign-in only adds the roles
+a mapping gives and never removes one, so a user moved from the member group to the reader group would keep `member`
+for ever. With 3.0 the roles the mapping no longer gives are withdrawn at the next sign-in.
+
+**When a change takes effect, and when it does not.** The roles are recomputed **only at sign-in**. A user who is already
+signed in keeps the roles of the token they hold until it ends: at most `sessionSeconds` (3600, the cap) plus
+`moduleSessionSeconds` (60, the default; at most 300) after the group changed, unless they sign out first. A role that is
+withdrawn is withdrawn from the user's next token, not from the one in use. A user who has left every group is refused at
+the next sign-in; the grants recorded for them stay in Keystone until the user is removed, but there is no way to use them
+(the account has no password, and credentials that outlive a sign-in are denied by the policy).
+
+An upgrade from a chart without the reader group and 3.0 changes no one's access: members stay members at their next sign-in.
+
+**Own Keycloak (`identityProvider.mode: own`).** The same map applies to the Keycloak this chart installs in the child.
+Before this change every account of that realm got `member`, with no group involved. Now:
+
+| groups claim holds | Keystone role in the project |
+|---|---|
+| `keystone.groups.member` | `member` |
+| `keystone.groups.reader`, and not the member group | `reader` (optional; empty means no reader role) |
+| both | `member` only |
+| neither, or no groups claim | no sign-in |
+
+`keystone.groups.member` is empty by default and then means the first `mfa.adminGroup` (the group the step-up user is put in, so
+the tenant's own user keeps access); with `mfa.enabled: false` and no group named, the render is refused, because nobody
+would get in. Names are top-level group names (`x` and `/x` are the same group; the claim carries the path when
+`groupsFullPath` is true). The realm job creates a missing group and puts the groups claim on the `keystone` client (before,
+that client carried none).
+
+**Before you upgrade (own mode).** If anyone relied on "every account of the realm may use OpenStack", that stops at the
+next sign-in: put the accounts into the member group (or name another group in `keystone.groups.member`) first. Accounts
+already signed in keep their token until it ends (see above). The mapping now has `schema_version: "3.0"`; the keystone
+operator that applies it must accept that field (0.5.0 does), and roles are only withdrawn from the next sign-in on.
+The Keystone operator must accept `schema_version` in `IdentityMapping` (keystone operator 0.5.0 does).
 
 **Where the proof differs from a real tenant** (each one is a place a green run does not cover):
 

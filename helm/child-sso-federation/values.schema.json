@@ -63,6 +63,10 @@
               "type": "string",
               "description": "The value of the groups claim that admits a user, as the token carries it. No comma or semicolon. Required when mode is external."
             },
+            "readerGroup": {
+              "type": "string",
+              "description": "Optional. The value of the groups claim whose members get the role reader, for a user who is not in group. No comma or semicolon. Different from group."
+            },
             "sessionSeconds": {
               "type": "integer",
               "minimum": 60,
@@ -207,6 +211,15 @@
     "keystone": {
       "type": "object",
       "properties": {
+        "groups": {
+          "type": "object",
+          "description": "identityProvider.mode own: the groups of the child's realm that give a Keystone role. member: empty means the first mfa admin group. reader: empty means no reader role.",
+          "properties": {
+            "member": { "type": "string" },
+            "reader": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
         "backchannelLogout": {
           "type": "object",
           "properties": {

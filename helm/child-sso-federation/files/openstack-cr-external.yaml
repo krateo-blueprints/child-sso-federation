@@ -18,6 +18,13 @@ spec:
     - horizon
   network:
     underlayMTU: __UNDERLAY_MTU__
+  # The button that opens the console, in the portal: the instance publishes it as status.url and status.urlLabel (openstack >= 0.3.77), and
+  # the portal's composition page shows "Open" with that address once the instance is up. The address is Keystone's own sign-in entry for the
+  # platform's issuer, which sends the browser to the issuer (a user who is signed in there passes without typing anything) and then to Horizon,
+  # signed in, in the one project the user holds: the user does not type a Keystone or Horizon address.
+  console:
+    url: "https://__KEYSTONE_HOST__/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/websso?origin=https%3A%2F%2F__HORIZON_HOST__%2Fauth%2Fwebsso%2F"
+    label: Open the OpenStack console
   componentValues:
     keystone:
       # ONE Keystone API pod (the chart's default is two): the Apache module keeps its sessions in the memory of its pod, so a back-channel

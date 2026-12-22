@@ -26,5 +26,5 @@ icon: https://raw.githubusercontent.com/krateoplatformops/krateo/main/docs/media
 annotations:
   krateo.io/category: security
   krateo.io/display-name: Child SSO Federation
-  krateo.io/maturity: beta
+  krateo.io/maturity: alpha
   krateoSupportedVersion: ">= 2.5.1"

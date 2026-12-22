@@ -2,7 +2,7 @@
 """Render, with the charts themselves, the configuration Keystone and Horizon run with in the child.
 
 usage: render-from-chart.py <child-sso-federation chart dir> <openstack blueprint checkout> <output dir>
-env:   ISSUER CLIENT_ID CLAIM SESSION_SECONDS (the proof's values for identityProvider.external)
+env:   ISSUER CLIENT_ID CLAIM READER_CLAIM SESSION_SECONDS (the proof's values for identityProvider.external)
 
 1. helm template of the child-sso-federation chart (identityProvider.mode external) -> the Openstack CR and the declared
    Keystone federation objects;
@@ -72,7 +72,7 @@ vals = {
     "mfa": {"username": "unused", "adminGroup": "unused"},
     "inCluster": {"keystoneAuthUrl": "http://keystone:5000/v3"},
     "identityProvider": {"mode": "external", "external": {
-        "issuer": E["ISSUER"], "clientId": E["CLIENT_ID"], "group": E["CLAIM"], "sessionSeconds": int(E["SESSION_SECONDS"]),
+        "issuer": E["ISSUER"], "clientId": E["CLIENT_ID"], "group": E["CLAIM"], "readerGroup": E["READER_CLAIM"], "sessionSeconds": int(E["SESSION_SECONDS"]),
                                                         "moduleSessionSeconds": int(E["MODULE_SESSION_SECONDS"])}},
 }
 vf = os.path.join(tmp, "child-values.yaml")
@@ -96,9 +96,35 @@ provider = by["IdentityFederationProvider"][0]["spec"]
 proto = by["IdentityFederationProtocol"][0]["spec"]
 identity = {"domain": by["IdentityDomain"][0]["spec"]["domain"]["name"], "project": by["IdentityProject"][0]["spec"]["project"]["name"],
             "idp_id": provider["id"], "remote_ids": provider["identity_provider"]["remote_ids"],
-            "mapping_id": mapping["id"], "rules": mapping["mapping"]["rules"],
+            "mapping_id": mapping["id"], "rules": mapping["mapping"]["rules"], "schema_version": mapping["mapping"].get("schema_version"),
             "protocol_id": proto["id"], "protocol_mapping_id": proto["protocol"]["mapping_id"]}
 assert proto["idp_id"] == provider["id"]
+# The console button's address, as the chart declares it; the instantiate job substitutes the two hosts, here they are the proof's.
+identity["console_url"] = spec["console"]["url"].replace("__KEYSTONE_HOST__", "keystone.proof.test").replace("__HORIZON_HOST__", "horizon.proof.test")
+identity["console_label"] = spec["console"]["label"]
+
+# 1b. the same chart in identityProvider.mode own: the mapping Keystone gets for the child's own Keycloak (README, "Roles"). Only its rules and
+# schema_version are kept: the proof runs them through Keystone's own mapping engine.
+ovals = {
+    "baseHost": "proof.test",
+    "tenantUser": {"username": ""},
+    "openstack": {"compositionVersion": "0.3.77", "underlayMTU": 1460, "osInterface": "internal",
+                  "project": "tenant-project", "domain": "keycloak"},
+    "mfa": {"username": "unused", "adminGroup": "unused"},
+    "inCluster": {"keystoneAuthUrl": "http://keystone:5000/v3"},
+    "keystone": {"groups": {"member": "own-member", "reader": "own-reader"}},
+}
+ovf = os.path.join(tmp, "own-values.yaml")
+yaml.safe_dump(ovals, open(ovf, "w"))
+own = None
+for d in docs(run("helm", "template", "t", child, "-f", ovf)):
+    if d["kind"] == "ConfigMap" and "keystone-identity.yaml" in (d.get("data") or {}):
+        for o in docs(d["data"]["keystone-identity.yaml"]):
+            if o["kind"] == "IdentityMapping":
+                own = o["spec"]
+assert own, "the chart rendered no own-mode IdentityMapping"
+json.dump({"id": own["id"], "schema_version": own["mapping"].get("schema_version"), "rules": own["mapping"]["rules"]},
+          open(os.path.join(out, "own-mapping.json"), "w"), indent=1)
 
 # 2. the component charts
 os.makedirs(os.path.join(out, "ks"), exist_ok=True)

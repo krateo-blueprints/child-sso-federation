@@ -180,6 +180,39 @@ spec:
 {{- $mapUserId = "              id: \"{2}\"\n" }}
 {{- $mapRemoteSub = "          - type: OIDC-sub\n" }}
 {{- end }}
+{{- /* identityProvider.mode own: who is let in is decided by the realm's groups (README, "Roles"), as in external mode: member group -> member,
+       reader group (not in the member group) -> reader, nobody else. Before, every account of the realm got member. schema_version 3.0 withdraws a role the
+       mapping no longer gives. Not evaluated in external mode (its own groups are identityProvider.external.*). */ -}}
+{{- $ownMemberRemote := "" }}
+{{- $ownReaderRule := "" }}
+{{- if not (include "child-sso.external" .) }}
+{{- $og := include "child-sso.own.groups" . | fromJson }}
+{{- $ownMemberRemote = printf "          - type: OIDC-groups\n            any_one_of:\n              - %s\n" ($og.memberClaim | toJson) }}
+{{- if $og.reader }}
+{{- $ownReaderRule = printf `      - local:
+          - user:
+%s              name: "{0}"
+              email: "{1}"
+              domain:
+                name: "%s"
+          - projects:
+              - name: "%s"
+                domain:
+                  name: "%s"
+                roles:
+                  - name: reader
+        remote:
+          - type: OIDC-preferred_username
+          - type: OIDC-email
+%s          - type: OIDC-groups
+            any_one_of:
+              - %s
+          - type: OIDC-groups
+            not_any_of:
+              - %s
+` $mapUserId $domain $project $domain $mapRemoteSub ($og.readerClaim | toJson) ($og.memberClaim | toJson) }}
+{{- end }}
+{{- end }}
 {{- $identityCR := printf `apiVersion: v1
 kind: Secret
 metadata:
@@ -289,6 +322,7 @@ spec:
   configurationRef: {name: keystone-config, namespace: %[1]s}
   id: keycloak_mapping
   mapping:
+    schema_version: "3.0"
     rules:
       - local:
           - user:
@@ -298,12 +332,14 @@ spec:
                 name: "%[3]s"
           - projects:
               - name: "%[4]s"
+                domain:
+                  name: "%[3]s"
                 roles:
                   - name: member
         remote:
           - type: OIDC-preferred_username
           - type: OIDC-email
-%[8]s---
+%[8]s%[9]s%[10]s---
 apiVersion: %[2]s
 kind: IdentityFederationProtocol
 metadata:
@@ -315,7 +351,7 @@ spec:
   id: openid
   protocol:
     mapping_id: keycloak_mapping
-` $ns .Values.compositionApiVersions.keystoneIdentity $domain $project $issuer .Values.compositionApiVersions.keystoneIdentityConfiguration $mapUserId $mapRemoteSub }}
+` $ns .Values.compositionApiVersions.keystoneIdentity $domain $project $issuer .Values.compositionApiVersions.keystoneIdentityConfiguration $mapUserId $mapRemoteSub $ownMemberRemote $ownReaderRule }}
 {{- $external := include "child-sso.external" . }}
 {{- /* identityProvider.mode external: the same Keystone federation objects for the platform's own issuer. The identity provider is
        `platform`; a user is admitted by the groups claim (any_one_of the one configured group, matched as one value) and gets the
@@ -323,6 +359,34 @@ spec:
        a credential. */ -}}
 {{- if $external }}
 {{- $ext := include "child-sso.external.config" . | fromJson }}
+{{- /* The role map (README, "Roles"): schema_version 3.0 makes Keystone WITHDRAW at sign-in a role the mapping no longer gives, one rule per role.
+       member group -> `member`; reader group (optional) -> `reader`, for a user who is NOT in the member group, so the stronger role is the only
+       one the user holds. Nobody gets `admin` through sign-in. Below 3.0 sign-in only adds roles and never removes one. */ -}}
+{{- $readerRule := "" -}}
+{{- if $ext.readerGroup -}}
+{{- $readerRule = printf `      - local:
+          - user:
+              id: "{1}"
+              name: "{0}"
+              domain:
+                name: "%s"
+          - projects:
+              - name: "%s"
+                domain:
+                  name: "%s"
+                roles:
+                  - name: reader
+        remote:
+          - type: OIDC-preferred_username
+          - type: OIDC-sub
+          - type: OIDC-groups
+            any_one_of:
+              - %s
+          - type: OIDC-groups
+            not_any_of:
+              - %s
+` $domain $project $domain ($ext.readerGroup | toJson) ($ext.group | toJson) -}}
+{{- end -}}
 {{- $identityCR = printf `apiVersion: v1
 kind: Secret
 metadata:
@@ -432,6 +496,7 @@ spec:
   configurationRef: {name: keystone-config, namespace: %[1]s}
   id: platform_mapping
   mapping:
+    schema_version: "3.0"
     rules:
       - local:
           - user:
@@ -441,6 +506,8 @@ spec:
                 name: "%[3]s"
           - projects:
               - name: "%[4]s"
+                domain:
+                  name: "%[3]s"
                 roles:
                   - name: member
         remote:
@@ -449,7 +516,7 @@ spec:
           - type: OIDC-groups
             any_one_of:
               - %[7]s
----
+%[8]s---
 apiVersion: %[2]s
 kind: IdentityFederationProtocol
 metadata:
@@ -461,7 +528,7 @@ spec:
   id: openid
   protocol:
     mapping_id: platform_mapping
-` $ns .Values.compositionApiVersions.keystoneIdentity $domain $project $issuer .Values.compositionApiVersions.keystoneIdentityConfiguration ($ext.group | toJson) }}
+` $ns .Values.compositionApiVersions.keystoneIdentity $domain $project $issuer .Values.compositionApiVersions.keystoneIdentityConfiguration ($ext.group | toJson) $readerRule }}
 {{- end }}
 {{- /* external: the child holds no Keycloak and no Keycloak config KOG, so nothing waits for or applies them */ -}}
 {{- $kcWait := printf "wait_version keycloaks.composition.krateo.io \"%s\"\nwait_version keycloakconfigkogs.composition.krateo.io \"%s\"\n" (.Values.compositionApiVersions.keycloak | trimPrefix "composition.krateo.io/") (.Values.compositionApiVersions.keycloakConfigKog | trimPrefix "composition.krateo.io/") }}
