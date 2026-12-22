@@ -36,18 +36,30 @@ def check(run_text, values_text):
     return None
 
 
+def self_test(run, val):
+    """Plants are derived from the image that is really in the files, so a correct bump of the image does not break the test."""
+    first = check(run, val)
+    if first is not None:
+        sys.exit("self-test: the repository files must pass first: " + first)
+    img = proof_image(run)
+    ref, digest = img.split("@sha256:", 1)
+    last = digest[-1]
+    other = "0" if last != "0" else "1"
+    plants = {
+        "a different tag": ref + "x" + "@sha256:" + digest,
+        "a different digest": ref + "@sha256:" + digest[:-1] + other,
+        "no digest": ref,
+    }
+    for name, planted_image in plants.items():
+        planted = run.replace("KEYSTONE_IMAGE='" + img + "'", "KEYSTONE_IMAGE='" + planted_image + "'", 1)
+        if planted == run or check(planted, val) is None:
+            sys.exit("self-test FAILED: " + name + " was not caught")
+    print("self-test ok: " + ", ".join(plants) + " are all caught")
+
+
 def main():
     if "--self-test" in sys.argv:
-        run, val = RUN.read_text(), VALUES.read_text()
-        if check(run, val) is not None:
-            sys.exit("self-test: the repository files must pass first: " + str(check(run, val)))
-        planted = run.replace("noble-0.2.0@sha256:", "noble-0.2.1@sha256:", 1)
-        if planted == run or check(planted, val) is None:
-            sys.exit("self-test FAILED: a planted tag difference was not caught")
-        planted = run.replace("@sha256:9518", "@sha256:9519", 1)
-        if planted == run or check(planted, val) is None:
-            sys.exit("self-test FAILED: a planted digest difference was not caught")
-        print("self-test ok: a different tag and a different digest are both caught")
+        self_test(RUN.read_text(), VALUES.read_text())
         return
     err = check(RUN.read_text(), VALUES.read_text())
     if err:
