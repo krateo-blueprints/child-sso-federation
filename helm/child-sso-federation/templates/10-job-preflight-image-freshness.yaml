@@ -152,17 +152,13 @@ spec:
       enabled: true
     domain:
       enabled: true
-    identity_provider:
-      enabled: true
-    mapping:
-      enabled: true
-    federation_protocol:
-      enabled: true
-    # Not used here; the chart default for both is true from 0.3.0, and each enabled kind adds a
-    # controller Deployment to the child.
+    # identity_provider, mapping, federation_protocol and group_role_assignment are NOT named here: the pinned
+    # operator chart's values.schema.json (charts.keystoneKog) does not declare them, and the API server refuses
+    # an object with an undeclared key ("field not declared in schema"). Their chart default is enabled: true,
+    # so they run all the same (group_role_assignment as one extra controller). hack/validate-operator-objects.py
+    # checks every key of this object against that schema.
+    # Not used here, and declared: the chart default is true, and each enabled kind adds a controller Deployment.
     group:
-      enabled: false
-    group_role_assignment:
       enabled: false
 ` .Values.compositionApiVersions.keystoneKog $ns .Values.keystone.adminSecret (include "child-sso.openstack.osInterface" .) .Values.inCluster.keystoneAuthUrl }}
 {{- $domain := .Values.openstack.domain }}
