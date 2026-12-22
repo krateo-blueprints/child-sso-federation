@@ -281,8 +281,22 @@ def case_referer(user):
     t = token()
     br, r = horizon_login(t, host="horizon-ctl.proof.test")
     ok_b, code_b = horizon_alive(br, host="horizon-ctl.proof.test")
-    result("referer-b-control-setting-on", not ok_b,
-           f"same Horizon with WEBSSO_USE_HTTP_REFERER on, same Referer, Keystone's public address not reachable from Horizon: session alive={ok_b}({code_b}) (must be False)")
+    log_b = subprocess.run(["docker", "logs", "horizon-ctl"], capture_output=True, text=True)
+    text_b = log_b.stdout + log_b.stderr
+    markers = ("Max retries exceeded", "Name or service not known", "Failed to resolve", "Connection refused", "ConnectTimeout", "NewConnectionError",
+               "ConnectionError", "Unable to establish connection", "Temporary failure in name resolution")
+    reason = [m for m in markers if m in text_b]
+    names_public = "keystone.proof.test" in text_b
+    result("referer-b-control-setting-on", (not ok_b) and bool(reason) and names_public,
+           f"same Horizon with WEBSSO_USE_HTTP_REFERER on, same Referer, Keystone's public address not reachable from Horizon: session alive={ok_b}({code_b}) (must be False); "
+           f"reason in the log: {reason} naming keystone.proof.test={names_public} (both must be present)")
+    # b2: the SAME Horizon, setting still on, only the Referer differs: Keystone's INTERNAL address, the one Horizon reaches (OPENSTACK_KEYSTONE_URL).
+    # b and b2 differ in nothing but the Referer, so b failed because of the address and not because this second Horizon refuses for another reason.
+    t = token()
+    br, r = horizon_login(t, referer="http://keystone:5000/", host="horizon-ctl.proof.test")
+    ok_b2, code_b2 = horizon_alive(br, host="horizon-ctl.proof.test")
+    result("referer-b2-control-reachable-referer", ok_b2,
+           f"same Horizon (setting on), Referer http://keystone:5000/ (the internal address Horizon reaches): session alive={ok_b2}({code_b2}) (must be True)")
     t = token()
     br, _ = horizon_login(t, referer="https://evil.example/")
     ok_c, code_c = horizon_alive(br)
