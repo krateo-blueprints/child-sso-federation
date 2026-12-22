@@ -269,6 +269,9 @@ The platform's groups are mapped to OpenStack roles in `openstack.project`, and 
 | both | `member` only | the stronger role counts: the reader rule excludes members |
 | neither | no sign-in | refused before any account exists, as before |
 
+"`member` only" is about the **assignment** Keystone records for the user. A member's token lists `member` **and** `reader`, because in Keystone's
+default role inference `member` implies `reader`: that is the implied role, not a leftover that was not withdrawn.
+
 The mapping is declared with `schema_version: "3.0"`, one rule per role. Below 3.0, Keystone's sign-in only adds the roles
 a mapping gives and never removes one, so a user moved from the member group to the reader group would keep `member`
 for ever. With 3.0 the roles the mapping no longer gives are withdrawn at the next sign-in.
@@ -340,6 +343,16 @@ in, with the foreign address never contacted.
 **Before you upgrade.** The Openstack object is created once and never re-patched (see "Who owns the `Openstack` object"), so an installation whose
 object was created by an earlier release does not get this line by this upgrade: add it to that object's `componentValues.horizon...config.raw`, or
 recreate the object.
+
+## Audit records (`openstack.auditNotifications.enabled`, off by default)
+
+When true, the Openstack object makes Keystone write its own CADF audit records to its log (in both identity provider modes): the notification
+driver `log`, the format `cadf`, and a logger for `oslo.messaging.notification` (without the logger no record appears). The Openstack object is
+created once and never re-patched, so this applies to an object created from now on.
+
+What is in the records: a sign-in with its outcome (`identity.authenticate`), and role grants. About four records for a user's first sign-in. Keystone
+identifies the user by its own user id only, never by name. The records also carry the address of the browser that signed in, which is personal data:
+decide who may read Keystone's log and for how long it is kept before you switch this on. Nothing here ships, stores or rotates the log.
 
 ## Back-channel logout (off by default)
 

@@ -1,0 +1,48 @@
+# openstack.auditNotifications.enabled puts Keystone's CADF audit records in its log: the notification driver, the format, and a logger for
+# oslo.messaging.notification (without the logger no record appears). Off by default: the Openstack object has none of it.
+suite: Keystone audit records
+templates:
+  - templates/61-job-openstack-instantiate.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: own mode, off by default, none of it is in the object
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'oslo_messaging_notification|notification_format|logger_oslo'}
+  - it: own mode, on, the driver, the format and the logger are siblings of the existing Keystone settings
+    set:
+      openstack.auditNotifications.enabled: true
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '      conf:\n        logging:\n          loggers:\n            keys: \[root, keystone, oslo_messaging_notification\]\n          logger_oslo_messaging_notification:\n            handlers: \[stdout\]\n            level: INFO\n            qualname: oslo.messaging.notification\n            propagate: 0\n        keystone:\n          oslo_messaging_notifications:\n            driver: log\n          DEFAULT:\n            notification_format: cadf\n            notification_opt_out: ""\n          auth:\n            methods: password,token,openid\n'}
+  - it: external mode, off by default
+    set:
+      identityProvider.mode: external
+      identityProvider.external.issuer: https://sso.example.test/realms/main
+      identityProvider.external.clientId: child-acme.one-os
+      identityProvider.external.group: /child:acme.one:member
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'oslo_messaging_notification|notification_format|logger_oslo'}
+  - it: external mode, on
+    set:
+      openstack.auditNotifications.enabled: true
+      identityProvider.mode: external
+      identityProvider.external.issuer: https://sso.example.test/realms/main
+      identityProvider.external.clientId: child-acme.one-os
+      identityProvider.external.group: /child:acme.one:member
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '      conf:\n        logging:\n          loggers:\n            keys: \[root, keystone, oslo_messaging_notification\]\n          logger_oslo_messaging_notification:\n            handlers: \[stdout\]\n            level: INFO\n            qualname: oslo.messaging.notification\n            propagate: 0\n        keystone:\n          oslo_messaging_notifications:\n            driver: log\n          DEFAULT:\n            notification_format: cadf\n            notification_opt_out: ""\n          auth:\n            methods: password,token,openid\n'}
+  - it: a value that is not a boolean is refused by the schema
+    set:
+      openstack.auditNotifications.enabled: "yes"
+    asserts:
+      - failedTemplate: {}

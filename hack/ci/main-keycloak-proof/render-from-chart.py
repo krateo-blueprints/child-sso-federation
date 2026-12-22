@@ -68,6 +68,7 @@ vals = {
     "tenantUser": {"username": ""},
     "openstack": {"compositionVersion": "0.3.77", "underlayMTU": 1460, "osInterface": "internal",
                   "project": "tenant-project", "domain": "sso",
+                  "auditNotifications": {"enabled": True},
                   "caBundleRef": {"kind": "Secret", "name": "proof-ca", "key": "ca.crt"}},
     "mfa": {"username": "unused", "adminGroup": "unused"},
     "inCluster": {"keystoneAuthUrl": "http://keystone:5000/v3"},

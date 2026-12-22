@@ -222,4 +222,9 @@ jobs:
         run: |
           set -euo pipefail
           sed -i "s/CHART_VERSION/0.0.0/g" helm/child-sso-federation/Chart.yaml
-          python3 -I hack/validate-operator-objects.py helm/child-sso-federation
+          # The Openstack object itself is checked the same way, against the umbrella schema of the pinned openstack version,
+          # in both identity provider modes; the parts that schema leaves free-form are listed in the output, not checked.
+          ver="$(sed -n 's|^  compositionVersion: "\([0-9]*\.[0-9]*\.[0-9]*\)"$|\1|p' helm/child-sso-federation/ci/render-values.yaml)"
+          [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::cannot read openstack.compositionVersion from ci/render-values.yaml"; exit 1; }
+          curl -fsSL "https://raw.githubusercontent.com/krateo-blueprints/krateo-openstack-blueprint/${ver}/blueprints/openstack/chart/values.schema.json" -o "$RUNNER_TEMP/openstack.schema.json"
+          python3 -I hack/validate-operator-objects.py helm/child-sso-federation - "$RUNNER_TEMP/openstack.schema.json"

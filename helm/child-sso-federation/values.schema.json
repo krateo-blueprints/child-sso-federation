@@ -142,6 +142,7 @@
       "additionalProperties": true,
       "properties": {
         "instantiate": {"type": "boolean", "description": "Create the tenant's Openstack CR (once). False leaves creating the instance to the tenant; the Keystone federation objects are declared either way."},
+        "auditNotifications": {"type": "object", "additionalProperties": false, "description": "Keystone's CADF audit records in its log (sign-in with outcome, role grants). Off by default.", "properties": {"enabled": {"type": "boolean", "description": "Write the audit records to Keystone's log. They carry the browser's address, which is personal data."}}},
         "project": {"type": "string", "description": "Required; no default. Keystone project federated users are provisioned into."},
         "compositionVersion": {"type": "string", "pattern": "^([0-9]+\\.[0-9]+\\.[0-9]+)?$", "description": "X.Y.Z of the OpenStack blueprint: required when instantiate is true; the Openstack CR's apiVersion is derived from it (the one OpenStack version)."},
         "adoptExisting": {"type": "boolean", "description": "Migration only: label an existing Openstack CR that lacks krateo.io/created-by as ours (label only, no spec change). An operator assertion that an older version of this job created it."},

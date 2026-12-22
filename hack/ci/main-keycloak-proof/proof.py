@@ -611,6 +611,10 @@ def case_roles(uid, gids):
     logs = subprocess.run(["docker", "logs", "keystone"], capture_output=True, text=True).stdout + subprocess.run(["docker", "logs", "keystone"], capture_output=True, text=True).stderr
     ev = sorted({m for m in re.findall(r"oslo\.messaging\.notification\.([A-Za-z0-9_.]+)", logs)})
     print(f"PROOF-roles-audit: INFO Keystone notifications seen in its log (driver log, CADF) during the proof: {ev}", flush=True)
+    if RENDERED:
+        # openstack.auditNotifications.enabled is on in the rendered configuration: the chart's own settings (driver, format AND the logger)
+        # must make Keystone log at least one sign-in record. Without the logger no record appears, so this fails if that part is missing.
+        result("roles-audit", "identity.authenticate" in ev, f"with openstack.auditNotifications.enabled the rendered Keystone logs sign-in audit records (identity.authenticate): {ev}")
     rb = ks("GET", f"/OS-FEDERATION/mappings/{ci['mapping_id']}", ks_admin_token()).json().get("mapping", {})
     print(f"PROOF-roles-readback: INFO keys={sorted(rb)} schema_version={rb.get('schema_version')!r} rules={len(rb.get('rules', []))}", flush=True)
 

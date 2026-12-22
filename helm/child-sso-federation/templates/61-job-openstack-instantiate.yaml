@@ -65,6 +65,15 @@
 {{- end }}
 {{- $cr = $cr | replace "__HORIZON_CA__" $horizonCA }}
 {{- end }}
+{{- /* openstack.auditNotifications.enabled: Keystone writes its CADF audit records (sign-in with outcome, role grants) to its own log.
+       Both parts are needed: the notification driver, and a logger for oslo.messaging.notification (without the logger no record appears).
+       The keys sit beside the CR's existing conf.keystone entries, as siblings (the anchor is the start of that block in both CR files). */ -}}
+{{- if .Values.openstack.auditNotifications.enabled }}
+{{- $kconf := "      conf:\n        keystone:\n" }}
+{{- if not (contains $kconf $cr) }}{{ fail "openstack.auditNotifications: anchor not found in the Openstack CR file" }}{{ end }}
+{{- $audit := "      conf:\n        logging:\n          loggers:\n            keys: [root, keystone, oslo_messaging_notification]\n          logger_oslo_messaging_notification:\n            handlers: [stdout]\n            level: INFO\n            qualname: oslo.messaging.notification\n            propagate: 0\n        keystone:\n          oslo_messaging_notifications:\n            driver: log\n          DEFAULT:\n            notification_format: cadf\n            notification_opt_out: \"\"\n" }}
+{{- $cr = $cr | replace $kconf $audit }}
+{{- end }}
 # W5 — openstack-instantiate: apply the Openstack CR with the FINAL federation
 # componentValues. GET-before-create -> applied ONCE, NEVER re-patched (this is
 # what dodges the fernet churn + umbrella Horizon-prune deadlock). The CR carries
