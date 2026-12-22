@@ -1,0 +1,257 @@
+suite: identityProvider.mode external (the platform's own issuer, no Keycloak in the child)
+templates:
+  - templates/00-compositiondefinitions.yaml
+  - templates/05-secrets-generated.yaml
+  - templates/06-secrets-mfa.yaml
+  - templates/07-basic-user.yaml
+  - templates/08-keycloak-user.yaml
+  - templates/10-job-preflight-image-freshness.yaml
+  - templates/40-job-keycloak-bootstrap.yaml
+  - templates/50-job-realm-apply.yaml
+  - templates/55-job-mfa-bootstrap.yaml
+  - templates/60-job-authn-oidcconfig.yaml
+  - templates/61-job-openstack-instantiate.yaml
+  - templates/95-mfa-vap-rbac.yaml
+  - templates/96-auth-config-configmap.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  mfa.username: u
+  mfa.adminGroup: g
+  identityProvider.mode: external
+  identityProvider.external.issuer: https://sso.example.test/realms/main
+  identityProvider.external.clientId: child-acme.one-os
+  identityProvider.external.group: /child:acme.one:member
+  identityProvider.external.sessionSeconds: 1800
+tests:
+  - it: no Keycloak, no realm, no step-up, no basic-auth user and no client secret are rendered
+    templates:
+      - templates/06-secrets-mfa.yaml
+      - templates/07-basic-user.yaml
+      - templates/08-keycloak-user.yaml
+      - templates/40-job-keycloak-bootstrap.yaml
+      - templates/50-job-realm-apply.yaml
+      - templates/55-job-mfa-bootstrap.yaml
+      - templates/60-job-authn-oidcconfig.yaml
+      - templates/95-mfa-vap-rbac.yaml
+      - templates/96-auth-config-configmap.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: only the Keystone operator is registered, and the client secret Secret is not generated
+    asserts:
+      - notMatchRegex:
+          path: metadata.name
+          pattern: keycloak
+        template: templates/00-compositiondefinitions.yaml
+      - matchRegex:
+          path: metadata.name
+          pattern: keystone
+        template: templates/00-compositiondefinitions.yaml
+      - notExists:
+          path: data.KEYSTONE_CLIENT_SECRET
+        template: templates/05-secrets-generated.yaml
+      - exists:
+          path: data.OIDC_CRYPTO_PASSPHRASE
+        template: templates/05-secrets-generated.yaml
+  - it: the preflight neither waits for nor applies Keycloak objects
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - notMatchRegex:
+          path: data["run.sh"]
+          pattern: 'keycloak\.yaml|config-kog\.yaml|keycloaks\.composition|keycloakconfigkogs'
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: 'wait_version openstackkeystoneoperatorkogs'
+      - notExists:
+          path: data["keycloak.yaml"]
+      - notExists:
+          path: data["config-kog.yaml"]
+  - it: the declared federation admits one group by the issuer, with the OIDC sub as the user id
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: '  id: platform\n  identity_provider:\n(.*\n)*    remote_ids:\n      - "https://sso\.example\.test/realms/main"\n'
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'id: "\{1\}"\n(.*\n)*? *remote:\n *- type: OIDC-preferred_username\n *- type: OIDC-sub\n *- type: OIDC-groups\n *any_one_of:\n *- "/child:acme\.one:member"\n'
+      - notMatchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'keycloak_mapping|OIDC-email'
+  - it: the Openstack CR holds Keystone and Horizon only, a public client, no secret, and the four credential-minting rules denied
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'enabled:\n    - keystone\n    - horizon\n'
+      - notMatchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'profile:|clientSecretRef|OIDCClientSecret|OIDCProviderTokenEndpointAuth|keycloak|projectId|__[A-Z_]+__'
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'OIDCClientID child-acme\.one-os\n'
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'OIDCPKCEMethod S256\n'
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'OIDCSessionMaxDuration 60\n'
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'OIDCProviderMetadataURL https://sso\.example\.test/realms/main/\.well-known/openid-configuration\n'
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'expiration: 1800\n'
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'policy:\n(          "identity:(create_application_credential|create_trust|ec2_create_credential|create_credential)": "!"\n){4}'
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'backchannel_logout:\n *enabled: true\n *issuer: https://sso\.example\.test/realms/main\n'
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'audience: child-acme\.one-os\n(.*\n)*? *jwks_url: "https://sso\.example\.test/realms/main/protocol/openid-connect/certs"\n'
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'identity_providers/platform/protocols/openid/redirect_uri\?logout=backchannel'
+  - it: a group name holding a comma is refused
+    set:
+      identityProvider.external.group: "a,b"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'must not contain a comma or a semicolon'
+        template: templates/61-job-openstack-instantiate.yaml
+  - it: a group name holding a semicolon is refused
+    set:
+      identityProvider.external.group: "a;b"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'must not contain a comma or a semicolon'
+        template: templates/61-job-openstack-instantiate.yaml
+  - it: the module's own session is 60 seconds by default, never the token life, and Keystone runs as one pod
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'OIDCSessionMaxDuration 60\n'
+      - notMatchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'OIDCSessionMaxDuration 1800'
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'pod:\n +replicas:\n +api: 1\n'
+  - it: the module's session life is a value of its own
+    set:
+      identityProvider.external.moduleSessionSeconds: 15
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'OIDCSessionMaxDuration 15\n'
+  - it: a module session shorter than 15 s or longer than 300 s is refused
+    set:
+      identityProvider.external.moduleSessionSeconds: 301
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'moduleSessionSeconds'
+  - it: a module session of 14 s is refused
+    set:
+      identityProvider.external.moduleSessionSeconds: 14
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'moduleSessionSeconds'
+  - it: a session longer than Horizon's own idle timeout is refused
+    set:
+      identityProvider.external.sessionSeconds: 3601
+    asserts:
+      - failedTemplate:
+          errorPattern: 'sessionSeconds'
+        template: templates/61-job-openstack-instantiate.yaml
+  - it: an issuer or a key-set address with a quote, an apostrophe, a backslash, an angle bracket or a space is refused
+    set:
+      identityProvider.external.issuer: "https://sso.example.test/realms/a'b"
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'identityProvider.external.issuer'
+  - it: a key-set address with an angle bracket is refused
+    set:
+      identityProvider.external.jwksUri: "https://sso.example.test/keys<x>"
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'identityProvider.external.jwksUri'
+  - it: a key-set address that is not https is refused
+    set:
+      identityProvider.external.jwksUri: "http://sso.example.test/keys"
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'identityProvider.external.jwksUri'
+  - it: a set key-set address replaces the derived one
+    set:
+      identityProvider.external.jwksUri: "https://sso.example.test/.well-known/jwks.json"
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'jwks_url: "https://sso\.example\.test/\.well-known/jwks\.json"'
+      - notMatchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'protocol/openid-connect/certs'
+  - it: a missing client id is refused, naming the key
+    set:
+      identityProvider.external.clientId: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: 'identityProvider\.external\.clientId is required'
+        template: templates/61-job-openstack-instantiate.yaml
+  - it: an issuer that is not https, or has a trailing slash, is refused
+    set:
+      identityProvider.external.issuer: https://sso.example.test/realms/main/
+    asserts:
+      - failedTemplate:
+          errorPattern: 'identityProvider\.external\.issuer'
+        template: templates/61-job-openstack-instantiate.yaml
+  - it: a basic-auth tenant user is refused instead of silently ignored
+    set:
+      tenantUser.username: someone
+    asserts:
+      - failedTemplate:
+          errorPattern: 'tenantUser\.username is set but identityProvider\.mode=external'
+        template: templates/00-compositiondefinitions.yaml
+  - it: the default mode is own and still renders the Keycloak objects
+    set:
+      identityProvider.mode: own
+    template: templates/50-job-realm-apply.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["realm.yaml"]
+          pattern: 'clientId: keystone'

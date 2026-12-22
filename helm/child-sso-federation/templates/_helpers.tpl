@@ -59,8 +59,8 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- fail (printf "openstack.compositionVersion %q is not a release version X.Y.Z" $v) -}}
 {{- else -}}
 {{- $floors := list (dict "need" "the Openstack CR (network.underlayMTU)" "min" "0.3.74") -}}
-{{- if .Values.keystone.backchannelLogout.enabled -}}
-{{- $floors = append $floors (dict "need" "keystone.backchannelLogout.enabled (the Horizon back-channel receiver)" "min" "0.3.50") -}}
+{{- if or .Values.keystone.backchannelLogout.enabled (include "child-sso.external" .) -}}
+{{- $floors = append $floors (dict "need" "the Horizon back-channel receiver (keystone.backchannelLogout.enabled, or identityProvider.mode=external, which always sets it)" "min" "0.3.50") -}}
 {{- end -}}
 {{- range $f := $floors -}}
 {{- if semverCompare (printf "<%s" $f.min) $v -}}
@@ -125,9 +125,14 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- .Values.hosts.portal | default (include "child-sso.baseHost" .) -}}
 {{- end -}}
 
-{{/* The OIDC issuer — https URL, byte-identical across all three consumers. */}}
+{{/* The OIDC issuer — https URL, byte-identical across all consumers. With identityProvider.mode external it is the platform's
+     issuer, exactly as given. */}}
 {{- define "child-sso.issuer" -}}
+{{- if include "child-sso.external" . -}}
+{{- (include "child-sso.external.config" . | fromJson).issuer -}}
+{{- else -}}
 {{- .Values.issuer | default (printf "https://%s/realms/%s" (include "child-sso.host.keycloak" .) .Values.realm) -}}
+{{- end -}}
 {{- end -}}
 
 {{- define "child-sso.discoveryURL" -}}
@@ -250,5 +255,48 @@ before the timeout exit; use it to print a named cause (for example a CRD that i
 {{- /* 0.3.0 added three tag kinds (enabled by default). Tenants use them: on, and in the tenant group like every other kind. */ -}}
 {{- range $rd := list "network_tags" "subnet_tags" "router_tags" -}}
 {{ printf "    %s:\n      enabled: true\n      resourceGroup: %s\n" $rd $g }}
+{{- end -}}
+{{- end -}}
+
+{{/* -------- identityProvider.mode: own (default) or external --------
+     "true" when the platform's own OIDC issuer is trusted directly (no Keycloak, database, operators or step-up bootstrap in the child). */}}
+{{- define "child-sso.external" -}}
+{{- $m := (.Values.identityProvider | default dict).mode | default "own" | toString -}}
+{{- if not (has $m (list "own" "external")) -}}{{- fail (printf "identityProvider.mode %q must be own or external" $m) -}}{{- end -}}
+{{- if eq $m "external" -}}true{{- end -}}
+{{- end -}}
+
+{{/* The signing keys: identityProvider.external.jwksUri when set, else the issuer's Keycloak certs endpoint (the path own mode uses; it fits Keycloak only).
+     The validated identityProvider.external block as JSON: {issuer, jwksUri, clientId, group, sessionSeconds, moduleSessionSeconds}. Fails naming the key.
+     The group is matched against the groups claim by Keystone, which splits that claim on a semicolon, and by this chart as one
+     list entry, so a comma or a semicolon in it would let one name stand for two: refused here, whatever the platform sends. */}}
+{{- define "child-sso.external.config" -}}
+{{- $e := ((.Values.identityProvider | default dict).external | default dict) -}}
+{{- $issuer := $e.issuer | default "" | toString -}}
+{{- if not $issuer -}}{{- fail "identityProvider.external.issuer is required when identityProvider.mode=external (the platform's OIDC issuer, exactly as its tokens carry it); set it, or set identityProvider.mode=own" -}}{{- end -}}
+{{- /* Characters a URL may carry without quoting: the issuer goes unquoted into YAML and into an Apache directive, and the jwksUri into YAML. */ -}}
+{{- if not (regexMatch "^https://[A-Za-z0-9._~:@%+-]+(/[A-Za-z0-9._~:@%+/-]*[A-Za-z0-9._~:@%+-])?$" $issuer) -}}{{- fail (printf "identityProvider.external.issuer %q must be an https URL without a query, a fragment or a trailing slash, made only of letters, digits and . _ ~ : @ %% + - / (it is compared byte for byte with the issuer of the tokens, and written into YAML and an Apache directive)" $issuer) -}}{{- end -}}
+{{- $jwks := $e.jwksUri | default "" | toString -}}
+{{- if not $jwks -}}{{- $jwks = printf "%s/protocol/openid-connect/certs" $issuer -}}{{- end -}}
+{{- if not (regexMatch "^https://[A-Za-z0-9._~:@%+-]+(/[A-Za-z0-9._~:@%+/-]*)?$" $jwks) -}}{{- fail (printf "identityProvider.external.jwksUri %q must be an https URL without a query or a fragment, made only of letters, digits and . _ ~ : @ %% + - /" $jwks) -}}{{- end -}}
+{{- $client := $e.clientId | default "" | toString -}}
+{{- if not $client -}}{{- fail "identityProvider.external.clientId is required when identityProvider.mode=external (the OIDC client id of this child's public client)" -}}{{- end -}}
+{{- if not (regexMatch "^[A-Za-z0-9._:@-]+$" $client) -}}{{- fail (printf "identityProvider.external.clientId %q may hold only letters, digits and . _ : @ -" $client) -}}{{- end -}}
+{{- $group := $e.group | default "" | toString -}}
+{{- if not (trim $group) -}}{{- fail "identityProvider.external.group is required when identityProvider.mode=external (the groups claim value that admits a user, exactly as the token carries it)" -}}{{- end -}}
+{{- if or (contains "," $group) (contains ";" $group) -}}{{- fail (printf "identityProvider.external.group %q must not contain a comma or a semicolon: Keystone splits the groups claim on a semicolon, so such a name could stand for two groups" $group) -}}{{- end -}}
+{{- if regexMatch "[\\x00-\\x1f\\x7f\"\\\\]" $group -}}{{- fail "identityProvider.external.group must not contain a control character, a double quote or a backslash" -}}{{- end -}}
+{{- $ttl := int ($e.sessionSeconds | default 3600) -}}
+{{- if or (lt $ttl 60) (gt $ttl 3600) -}}{{- fail (printf "identityProvider.external.sessionSeconds %d must be between 60 and 3600: it is the lifetime of the Keystone token, which ends the Horizon session, and Horizon's own idle timeout is 3600 s" $ttl) -}}{{- end -}}
+{{- $mod := int ($e.moduleSessionSeconds | default 60) -}}
+{{- if or (lt $mod 15) (gt $mod 300) -}}{{- fail (printf "identityProvider.external.moduleSessionSeconds %d must be between 15 and 300: it is the life of the Apache module's own session, which bounds how long a user removed from the group can still fetch a Keystone token in the same browser" $mod) -}}{{- end -}}
+{{- dict "issuer" $issuer "jwksUri" $jwks "clientId" $client "group" $group "sessionSeconds" $ttl "moduleSessionSeconds" $mod | toJson -}}
+{{- end -}}
+
+{{/* Refusals that apply only in identityProvider.mode external: settings of the own-Keycloak mode that would be silently ignored. */}}
+{{- define "child-sso.external.guards" -}}
+{{- if include "child-sso.external" . -}}
+{{- $_ := include "child-sso.external.config" . -}}
+{{- if .Values.tenantUser.username -}}{{- fail "tenantUser.username is set but identityProvider.mode=external: the portal identity is the platform's, this chart creates no basic-auth user. Unset tenantUser.username" -}}{{- end -}}
 {{- end -}}
 {{- end -}}

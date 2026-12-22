@@ -90,3 +90,29 @@ errs = list(jsonschema.Draft7Validator(oidc_schema).iter_errors(kv["oidc"]))
 assert not errs, "oidc invalid against the keystone schema:\n" + "\n".join(e.message for e in errs)
 assert "caBundleRef" not in keystone_values()["oidc"], "caBundleRef rendered while unset"
 print("OK  caBundleRef: keystone oidc.caBundleRef valid against the keystone schema; absent when unset")
+
+# identityProvider.mode external: the receiver is always on, audience is the issuer's client id for this child, and the keystone
+# values (public client, policy, token life) are valid against the keystone chart's own schema.
+EXT = ["--set", "tenantUser.username=", "--set", "identityProvider.mode=external",
+       "--set", "identityProvider.external.issuer=https://sso.example.test/realms/main",
+       "--set", "identityProvider.external.clientId=child-acme.one-os",
+       "--set", "identityProvider.external.group=/child:acme.one:member",
+       "--set", "identityProvider.external.sessionSeconds=1800"]
+ehz = tpl(*EXT)
+ebcl = ehz["conf"]["horizon"]["backchannel_logout"]
+assert ebcl["enabled"] is True and ebcl["audience"] == "child-acme.one-os" and ebcl["identity_provider"] == "platform", ebcl
+assert ebcl["issuer"] == "https://sso.example.test/realms/main"
+assert ebcl["jwks_url"] == "https://sso.example.test/realms/main/protocol/openid-connect/certs"
+assert set(ebcl) <= set(props), "keys the horizon schema does not declare: %s" % sorted(set(ebcl) - set(props))
+errs = list(jsonschema.Draft7Validator(schema).iter_errors(ehz))
+assert not errs, "external mode: invalid against the horizon schema:\n" + "\n".join(e.message for e in errs)
+with tempfile.TemporaryDirectory() as d:
+    vf = os.path.join(d, "v.yaml")
+    yaml.safe_dump({"conf": ehz["conf"]}, open(vf, "w"))
+    r = subprocess.run(["helm", "template", "h", horizon, "-f", vf], capture_output=True, text=True)
+    assert r.returncode == 0, "external mode: horizon chart refused the values:\n" + r.stderr
+ekv = keystone_values(*EXT)
+assert "clientSecretRef" not in ekv["oidc"] and ekv["oidc"]["cryptoPassphraseRef"]["name"], ekv["oidc"]
+oerrs = list(jsonschema.Draft7Validator(oidc_schema).iter_errors(ekv["oidc"]))
+assert not oerrs, "external mode: oidc invalid against the keystone schema:\n" + "\n".join(e.message for e in oerrs)
+print("OK  external mode: horizon receiver values and keystone oidc values valid against the charts' own schemas")

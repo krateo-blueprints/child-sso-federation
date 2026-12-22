@@ -54,6 +54,8 @@ Run-specific values are inputs, never baked defaults. The render fails with a me
 
 **Before you upgrade.** Versions before this change defaulted `openstack.underlayMTU` to `1460` and left `authBridge.osInterface` to the operator charts' own default, `internal`. Both are now required, so a render without them fails. Set `openstack.osInterface: internal` and `openstack.underlayMTU: 1460` first to keep today's behaviour; the platform that installs this chart must pass both before it pins this version. The operator charts this chart installs declare `authBridge.osInterface` and use it as `OS_INTERFACE` from keystone-kog 0.4.4, neutron-kog 0.3.0 and cinder-kog 0.1.0, the pins here; lower the pins below those and the key is dropped.
 
+**Operator charts: keystone 0.5.0, neutron 0.4.1.** The keystone operator (`charts.keystoneKog`) moves from 0.4.4 to 0.5.0 and the neutron operator (`charts.neutronKog`) from 0.3.0 to 0.4.1 (the 0.4.0 tag exists but its chart was never published); the `compositionApiVersions` follow (`v0-5-0`, `v0-4-1`). Both now require `authBridge.osInterface` and have no default for it. This chart already passes `openstack.osInterface` to every operator instance it renders (keystone in the preflight, neutron platform and tenant instances, cinder), in own and in external mode, and has refused a render without it since the version that made it required. So an upgrade from 0.2.0 needs no new value: rendering 0.2.0's own `ci/render-values.yaml` with this chart differs from 0.2.0's render only in the generated secrets, the keystone operator pin and apiVersion (`0.4.4` -> `0.5.0`, `v0-4-4` -> `v0-5-0`), and the image digests added since. An Openstack operator Composition created by an older version of this chart carries `osInterface` already (it was rendered into it); a Composition created before 0.2.0 has the operator's old default `internal` written by the 0.2.0 upgrade step above. Nothing is left empty in any of the renders checked (own and external mode, with and without the platform and tenant neutron instances). Not tested: a live upgrade of an existing Composition from the 0.4.4 to the 0.5.0 chart. The keystone 0.5.0 feature "application credential secret from a Secret (`secret_ref`)" is not used by this chart: it enables no application-credential RestDefinition.
+
 **One OpenStack version (`openstack.compositionVersion`).** The `Openstack` object the instantiate job applies has the apiVersion `composition.krateo.io/vX-Y-Z`, derived from `openstack.compositionVersion` (`0.3.77` gives `v0-3-77`; core-provider serves a chart version `X.Y.Z` under that version). Set it to the chart version of the `Openstack` CompositionDefinition the platform registers, so the object can only address a version the platform serves. There is no default and no second place for the version: with `openstack.instantiate=true` the render fails naming the key when it is missing, and fails when it is below the floor of what is rendered:
 
 | floor | needed by | source (krateo-blueprints/krateo-openstack-blueprint) |
@@ -163,6 +165,102 @@ Keep the manual recovery at hand on any version.
   (krateo-blueprints/keycloak-provider-kog#6).
 - RBAC-gap fixes for two wait-loops (deployments/secrets read) — see repo issues.
 
+## Sign in through the platform's own issuer (`identityProvider.mode: external`)
+
+By default (`identityProvider.mode: own`) this chart installs a Keycloak in the child and OpenStack signs in there. With
+`mode: external` the child trusts the platform's OIDC issuer directly: there is no Keycloak, no Keycloak database, no
+operator for either, no basic-auth bridge and no step-up bootstrap in the child, so one sign-in and one sign-out serve the
+portal and OpenStack. `mfa.*` is not used, and a `tenantUser.username` is refused rather than ignored.
+
+```yaml
+identityProvider:
+  mode: external
+  external:
+    issuer: https://sso.example.com/realms/main   # exactly as the tokens carry it; https, no trailing slash
+    clientId: child-acme.one-os                    # this child's PUBLIC client at that issuer
+    group: /child:acme.one:member                  # the groups claim value that admits a user, as the token carries it
+    sessionSeconds: 3600                           # 60..3600, default 3600
+    moduleSessionSeconds: 60                       # 15..300, default 60: see "Signing out everywhere"
+```
+
+What the issuer must provide: a public client (authorization code with PKCE S256, no secret) whose redirect URI is
+`https://<keystone host>/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/redirect_uri`, with back-channel
+logout at `https://<horizon host>/auth/backchannel-logout/`, and a groups claim. The signing keys are read from
+`identityProvider.external.jwksUri` when it is set (https, no query), else `<issuer>/protocol/openid-connect/certs`, which fits Keycloak only: set `jwksUri` for another OIDC issuer (Keystone itself uses discovery). The issuer and `jwksUri` may hold only letters, digits and `. _ ~ : @ % + - /`, because they are written into YAML and an Apache directive.
+
+What this chart does with it:
+
+- **Account.** The Keystone account is created at the first sign-in (its id is the OIDC `sub`) and is visible in Keystone's
+  audit. A user whose groups claim does not hold `group` is refused before any account exists.
+- **Access.** A member gets the `member` role in `openstack.project`. Losing the group ends access when the Keystone token
+  expires, and the user can still fetch one more token in the same browser until the Apache module's own session ends
+  (`moduleSessionSeconds`, 60 by default): so access ends at most `sessionSeconds` + `moduleSessionSeconds` after the group is
+  removed. It ends at once when the user's session at the issuer ends and the issuer's back-channel logout reaches us: it deletes
+  the Horizon session, revokes its tokens and ends the Apache module's session. The enforcer of the group check is the Keystone
+  mapping, at every sign-in. A normal user notices none of this: the issuer signs them in again silently while their session
+  there exists, and an open Horizon session keeps working past `moduleSessionSeconds` because it uses its Keystone token, not
+  the module's session (both proven).
+- **No way in that outlives the group.** The Keystone policy denies creating application credentials, trusts, EC2 credentials
+  and credentials (`"!"`): each would otherwise keep working after the group is gone. `sessionSeconds` is capped at 3600
+  because Horizon ends its own session after 3600 s of idle time, so a longer token would not be honoured by the session.
+- **Signing out everywhere.** Keycloak's admin call "log out all sessions of a user" (`POST /admin/realms/{realm}/users/{id}/logout`)
+  sends one back-channel logout token per client, not one per session. Measured with Keycloak 26: a user with three sessions at the
+  OpenStack client, one logout call, one token delivered (Keycloak logged one back-channel request to the client). The source of
+  Keycloak 26.6.3 explains it: `UserResource.logout()` loops over the user's sessions inside ONE request,
+  `AuthenticationManager.createOrJoinLogoutSession` returns the request's existing logout session for every session after the
+  first (`session.getContext().getAuthenticationSession()`), and `backchannelLogoutClientSession` skips a client that this shared
+  logout session already marks as logged out. It is not documented behaviour (we found no mention of it in Keycloak's documentation)
+  and we have not reported it. The client has one back-channel URL, Horizon's; Horizon's receiver ends the module's session for
+  every token it gets (it forwards the token to Keystone, whose module deletes the session of that token's `sid`: seen in the
+  module's log), so the sessions that got a token end within seconds (the proof's check, made a few seconds after the call, saw a token page in both browsers in some runs and in one in others: the receiver's forward takes a few seconds). The others are never told. Effect: every Horizon session and every
+  Keystone token of the user ended within seconds (Horizon matches sessions by user, not by session), but the Apache module's own
+  session of a browser whose session got no token stayed and could fetch a new Keystone token without a sign-in, because the module
+  keeps the groups from the sign-in and does not ask the issuer again. A second client for Keystone would not help (the issuer
+  sends one token per client per call). The chart therefore bounds the module's session: `OIDCSessionMaxDuration` =
+  `moduleSessionSeconds` (default 60, 15 to 300). After that the browser is sent to the issuer again, which signs a user in
+  silently while their session there exists and issues a token that no longer holds a removed group, which the mapping refuses
+  (proof: cases e2, h). So the longest a user stays in after an administrator ends all their sessions is `moduleSessionSeconds`
+  plus the life of one Keystone token fetched in that window (enforcer: the module's session bound, set by this chart). An
+  operator who needs every session ended at once deletes the user's sessions one by one (`DELETE /admin/realms/{realm}/sessions/{id}`
+  for each entry of `GET .../users/{id}/sessions`): each deletion sends its own token; the proof shows both browsers back at the
+  sign-in page at once. A sign-out of ONE session (the user's own, or one deletion) always sends its token.
+- **One Keystone pod.** The Apache module keeps its sessions in the memory of its pod, so a back-channel logout reaches only the
+  pod that received it. The Openstack object this chart renders therefore sets `pod.replicas.api: 1` for Keystone (the chart's own
+  default is two). Not proven with a shared session cache (memcache) and two pods; do not raise it.
+- **Application credentials.** Nothing in this chart or in the OpenStack blueprint creates application credentials: the Keystone
+  operator instance enables no application-credential kind, and the tenant service user is a password user. A later feature that
+  creates them needs its own policy rule in external mode, because the policy above refuses it for everybody.
+- **Only Keystone and Horizon** are enabled (with their database and cache): no Glance, Nova, Neutron or RabbitMQ.
+- **No secret.** There is no client secret. The one secret, the passphrase the Apache module encrypts its session with, is the
+  generated `keystone-oidc-crypto` Secret.
+- `group` must not contain a comma or a semicolon (Keystone splits the claim on a semicolon); that is refused at render.
+
+The first sign-in of a user of another tenant is refused by the mapping. A separate CI proof (`hack/ci/main-keycloak-proof`: a real Keycloak, Keystone and Horizon on a runner) runs the cases: login with PKCE and no secret,
+back-channel logout to a public client, outsiders refused with no account, code replay across clients, group loss, credentials that
+outlive the group, forged and foreign logout tokens, two browsers with an admin logout of all sessions and of the sessions one by one.
+It runs twice: Keystone and Horizon from a hand-written configuration, and from the configuration the Keystone and Horizon charts
+render for this chart's Openstack object (`render-from-chart.py`).
+
+**Where the proof differs from a real tenant** (each one is a place a green run does not cover):
+
+| difference | why |
+|---|---|
+| Keystone's database is a MariaDB container; cache off; no message queue (`transport_url` removed) | no Galera, Memcached or RabbitMQ on a runner; sign-in does not use them |
+| `application_credential` added to Keystone's auth methods, and an empty policy until the chart's is installed | to create the credential-minting objects the policy case denies and the control case allows |
+| Apache module debug logging on | to show which session the module deleted |
+| Horizon: SQLite, in-memory cache, a fixed `SECRET_KEY`, Keystone's URL, no asset compression, extra logging | no database, Memcached or built assets on a runner |
+| the issuer is a Keycloak with a throwaway CA, reached at a name the containers resolve; the route Keycloak to Horizon is plain HTTP in a container network | no ingress, no cert-manager |
+| the umbrella chart's Compositions are not instantiated: its Keystone and Horizon charts are rendered with the settings this chart puts into the Openstack object | the umbrella needs a cluster (lookups) to render |
+
+**Not covered, to check on the first real OpenStack tenant:**
+
+1. The umbrella chart's mapping from this chart's Openstack object to the Keystone and Horizon charts' values.
+2. The real HTTPS route from the issuer to Horizon's back-channel URL (gateway, certificate, the issuer reaching it from the platform).
+3. Sign-out started from the portal ends the Horizon session through the issuer.
+4. A sign-in through the real ingress hosts (keystone and horizon of the tenant), including the redirect URI registered at the issuer.
+5. The group check with the real group claim format of the platform's issuer.
+6. A live upgrade of an existing install (the operator charts' version change in this release).
+
 ## Back-channel logout (off by default)
 
 `keystone.backchannelLogout.enabled: true` makes signing out of the platform end the user's Horizon and Keystone
@@ -200,7 +298,7 @@ What the chart renders when enabled:
   `openstack.tenantServiceUser.cloudsSecret` (default `tenant-openstack-clouds`, key `clouds.yaml`, cloud
   `openstack.tenantServiceUser.cloudName`, default `tenant`). It verifies the credential gets a token scoped to the project whose
   roles are exactly `[member]`.
-- `73-job-tenant-kogs.yaml` plus two CompositionDefinitions (`00`): tenant instances of neutron-kog 0.3.0
+- `73-job-tenant-kogs.yaml` plus two CompositionDefinitions (`00`): tenant instances of neutron-kog (pinned 0.4.1; tag kinds since 0.3.0)
   (`OpenstackNeutronOperatorKog`) and cinder-kog 0.1.0 (`OpenstackCinderProviderKog`), whose `authBridge.cloudsSecret`
   is that Secret. A KOG has one auth bridge per install and a Configuration cannot pick another, so these are installs
   of their own. **Every** `restdefinitions.*.resourceGroup` is moved to `tenant.network.openstack.krateo.io` (neutron) and
@@ -262,7 +360,7 @@ To turn both on: `openstack.tenantServiceUser.enabled=true` and `openstack.platf
 Secrets and groups are the defaults). The chart refuses two equal names, and a platform name over 20 characters (the
 auth-bridge Deployment name is `<release>-openstack-neutron-operator-kog-auth-bridge`, limited to 63).
 
-**Coexistence.** neutron-kog 0.3.0 renders only namespaced objects of its own, all named from the release name
+**Coexistence.** neutron-kog renders only namespaced objects of its own, all named from the release name
 (RestDefinitions `<release>-<kind>`, the OpenAPI ConfigMaps, the auth-bridge ConfigMap, Deployment and Service) and
 no ClusterRole, webhook or CRD. The CRDs are generated by oasgen-provider per RestDefinition and are named
 `<plural>.<group>`, so two groups never collide; the per-controller objects oasgen creates are named from the RestDefinition

@@ -5,18 +5,25 @@ on:
   pull_request:
     paths:
       - "hack/ci/main-keycloak-proof/**"
+      - "helm/child-sso-federation/**"
       - ".github/workflows/main-keycloak-proof.yaml"
   workflow_dispatch: {}
 permissions:
   contents: read
 jobs:
   proof:
-    name: proof (token endpoint auth ${{ matrix.token_auth }}, groups claim full path ${{ matrix.full_path }})
+    name: proof (token endpoint auth ${{ matrix.token_auth }}, groups claim full path ${{ matrix.full_path }}, configuration rendered by the charts ${{ matrix.rendered }})
     strategy:
       fail-fast: false
       matrix:
         token_auth: [none, omit]
         full_path: [false, true]
+        rendered: ["0"]
+        include:
+          # Keystone and Horizon run with what child-sso-federation (identityProvider.mode external) and the blueprint's keystone and
+          # horizon charts render, instead of the hand-written files. The chart omits the token endpoint directive.
+          - { token_auth: omit, full_path: false, rendered: "1" }
+          - { token_auth: omit, full_path: true, rendered: "1" }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -27,9 +34,13 @@ jobs:
           repository: krateo-blueprints/krateo-openstack-blueprint
           ref: 8df15e406e65764f4ed25563bcb33672b5b9653c
           path: osb
+      - uses: azure/setup-helm@v4
+        if: matrix.rendered == '1'
+        with:
+          version: v3.19.0
       - name: proof
         shell: bash
-        run: TOKEN_AUTH="${{ matrix.token_auth }}" FULL_PATH="${{ matrix.full_path }}" OSB_DIR="$PWD/osb" hack/ci/main-keycloak-proof/run.sh 2>&1 | tee proof.log
+        run: RENDERED="${{ matrix.rendered }}" TOKEN_AUTH="${{ matrix.token_auth }}" FULL_PATH="${{ matrix.full_path }}" OSB_DIR="$PWD/osb" hack/ci/main-keycloak-proof/run.sh 2>&1 | tee proof.log
       - name: result lines
         if: always()
         run: grep -aE '^PROOF-' proof.log || true

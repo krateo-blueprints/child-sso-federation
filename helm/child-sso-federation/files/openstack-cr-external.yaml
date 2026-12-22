@@ -1,0 +1,137 @@
+# The Openstack CR for identityProvider.mode external: Keystone and Horizon trust the platform's own OIDC issuer.
+# Applied ONCE at creation, like files/openstack-cr.yaml (same ownership label, same job). No secret is written here:
+# the client is public (authorization code with PKCE S256), so Keystone has no client secret; the one secret, the passphrase
+# mod_auth_openidc encrypts its session with, is read from a Secret generated in the child.
+# The OSH helm-toolkit {{ ... }} in wsgi_keystone is INTENTIONALLY preserved as a literal (loaded via .Files.Get + string-replace).
+apiVersion: __APIVERSION__
+kind: Openstack
+metadata:
+  name: openstack
+  namespace: __NAMESPACE__
+  labels:
+    krateo.io/created-by: child-sso-federation
+spec:
+  # Exactly Keystone and Horizon (the closure adds MariaDB and Memcached): no Glance, no Nova, no Neutron, no RabbitMQ.
+  # `enabled` overrides `profile`.
+  enabled:
+    - keystone
+    - horizon
+  network:
+    underlayMTU: __UNDERLAY_MTU__
+  componentValues:
+    keystone:
+      # ONE Keystone API pod (the chart's default is two): the Apache module keeps its sessions in the memory of its pod, so a back-channel
+      # logout reaches only the pod that received it. With one pod the module's session is the one that gets the logout.
+      pod:
+        replicas:
+          api: 1
+      oidc:
+        cryptoPassphraseRef:
+          name: keystone-oidc-crypto
+          key: OIDC_CRYPTO_PASSPHRASE
+      images:
+        tags:
+          keystone_api: __KEYSTONE_IMAGE__
+      conf:
+        keystone:
+          auth:
+            methods: password,token,openid
+          openid:
+            remote_id_attribute: HTTP_OIDC_ISS
+          federation:
+            trusted_dashboard:
+              - "https://__HORIZON_HOST__/auth/websso/"
+            sso_callback_template: /etc/keystone/sso_callback_template.html
+          token:
+            # The access lasts this long after it is granted; the Horizon session ends with the token.
+            expiration: __SESSION_SECONDS__
+        # Nobody (not even a member) creates a credential that outlives the group: an application credential, a trust and an
+        # EC2 credential are each a permanent way in that signing out and losing the group do not end. "!" is the rule nobody satisfies.
+        policy:
+          "identity:create_application_credential": "!"
+          "identity:create_trust": "!"
+          "identity:ec2_create_credential": "!"
+          "identity:create_credential": "!"
+        software:
+          apache2:
+            a2enmod:
+              - auth_openidc
+        wsgi_keystone: |
+          {{- $portInt := tuple "identity" "service" "api" $ | include "helm-toolkit.endpoints.endpoint_port_lookup" }}
+          Listen 0.0.0.0:{{ $portInt }}
+          ErrorLog /dev/stdout
+          CustomLog /dev/stdout combined
+          OIDCClaimPrefix "OIDC-"
+          OIDCClaimDelimiter ";"
+          OIDCXForwardedHeaders "X-Forwarded-Proto"
+          OIDCResponseType "code"
+          OIDCScope "openid profile"
+          OIDCProviderMetadataURL __ISSUER__/.well-known/openid-configuration
+          OIDCClientID __CLIENT_ID__
+          OIDCRedirectURI https://__KEYSTONE_HOST__/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/redirect_uri
+          OIDCPKCEMethod S256
+          # The module's own session is short (identityProvider.external.moduleSessionSeconds, 60 by default). Without this it lives 8
+          # hours: a browser whose session at the issuer was ended, or whose user left the group, would fetch a new Keystone token from
+          # it without signing in again, because the module keeps the groups from the sign-in and does not ask the issuer. The issuer
+          # signs a user in again silently while their session there exists, so a normal user does not notice.
+          OIDCSessionMaxDuration __MODULE_SESSION_SECONDS__
+          <VirtualHost *:{{ $portInt }}>
+            WSGIDaemonProcess keystone-public processes=1 threads=1 user=keystone group=keystone display-name=%{GROUP}
+            WSGIProcessGroup keystone-public
+            WSGIScriptAlias / /var/www/cgi-bin/keystone/wsgi.py
+            WSGIApplicationGroup %{GLOBAL}
+            WSGIPassAuthorization On
+            ErrorLog /dev/stdout
+            CustomLog /dev/stdout combined
+            <Location ~ "/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/websso">
+              Require valid-user
+              AuthType openid-connect
+            </Location>
+            <Location ~ "/v3/auth/OS-FEDERATION/websso/openid">
+              Require valid-user
+              AuthType openid-connect
+            </Location>
+            <Location ~ "/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/redirect_uri">
+              Require valid-user
+              AuthType openid-connect
+            </Location>
+          </VirtualHost>
+    horizon:
+      conf:
+        horizon:
+          # The issuer's back-channel logout reaches this receiver on Horizon's public address; it ends the Horizon session,
+          # revokes its Keystone tokens and forwards the token to mod_auth_openidc on Keystone. The Keystone mapping sets the
+          # user's id from the OIDC `sub`, which the logout token carries.
+          backchannel_logout:
+            enabled: true
+            issuer: __ISSUER__
+            audience: __CLIENT_ID__
+            jwks_url: __JWKS_URL__
+            forward_url: __FORWARD_URL__
+            identity_provider: platform
+__HORIZON_CA__          local_settings:
+            config:
+              use_ssl: "True"
+              csrf_cookie_secure: "True"
+              session_cookie_secure: "True"
+              session_cookie_httponly: "True"
+              secure_proxy_ssl_header: true
+              csrf_trusted_origins:
+                - https://__HORIZON_HOST__
+              auth:
+                sso:
+                  enabled: true
+                  initial_choice: "openid"
+                  websso_keystone_url: "https://__KEYSTONE_HOST__/v3"
+                idp_mapping:
+                  - name: openid
+                    label: "Single sign-on"
+                    idp: platform
+                    protocol: openid
+      # Reached through the tenant edge Service only: no fixed NodePort on the host nodes.
+      network:
+        dashboard:
+          service:
+            type: ClusterIP
+        node_port:
+          enabled: false

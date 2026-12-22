@@ -20,7 +20,12 @@ FULL = os.environ.get("FULL_PATH", "false") == "true"
 CLAIM = ("/" if FULL else "") + GROUP   # the value the groups claim carries
 PROJECT = "tenant-project"
 DOMAIN = "sso"
+# RENDERED_DIR: Keystone and Horizon run with what the charts rendered; the federation objects the chart declares are then applied
+# as they are (domain, project, provider, mapping, protocol), and the policy installed later is the chart's policy.yaml.
+RENDERED = os.environ.get("RENDERED_DIR")
+CHART_IDENTITY = json.load(open(os.path.join(RENDERED, "identity.json"))) if RENDERED else None
 TTL = int(os.environ["SESSION_SECONDS"])
+MOD = int(os.environ["MODULE_SESSION_SECONDS"])   # the Apache module's own session life (identityProvider.external.moduleSessionSeconds)
 KS_REDIRECT = "https://keystone.proof.test/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/redirect_uri"
 HZ_BCL = "http://horizon.proof.test:8000/auth/backchannel-logout/"
 PW = {u: os.environ["PW_" + u.upper()] for u in ("alice", "bob", "carol", "dave", "erin", "frank", "harry")}
@@ -172,6 +177,20 @@ def setup_keycloak():
 
 def setup_keystone():
     t = ks_admin_token()
+    if CHART_IDENTITY:
+        ci = CHART_IDENTITY
+        assert ci["domain"] == DOMAIN and ci["project"] == PROJECT, ci
+        d = ks("POST", "/domains", t, json={"domain": {"name": ci["domain"]}}).json()["domain"]["id"]
+        p = ks("POST", "/projects", t, json={"project": {"name": ci["project"], "domain_id": d}}).json()["project"]["id"]
+        ks("POST", "/roles", t, json={"role": {"name": "member"}})
+        assert ks("PUT", f"/OS-FEDERATION/identity_providers/{ci['idp_id']}", t, json={"identity_provider": {
+            "remote_ids": ci["remote_ids"], "enabled": True, "domain_id": d}}).status_code == 201
+        # the rules exactly as the chart declares them (a user, a project and a role by name)
+        assert ks("PUT", f"/OS-FEDERATION/mappings/{ci['mapping_id']}", t, json={"mapping": {"rules": ci["rules"]}}).status_code == 201
+        assert ks("PUT", f"/OS-FEDERATION/identity_providers/{ci['idp_id']}/protocols/{ci['protocol_id']}", t,
+                  json={"protocol": {"mapping_id": ci["protocol_mapping_id"]}}).status_code == 201
+        assert ci["rules"][0]["remote"][2]["any_one_of"] == [CLAIM], "the chart's group differs from the proof's groups claim"
+        return t, d, p
     d = ks("POST", "/domains", t, json={"domain": {"name": DOMAIN}}).json()["domain"]["id"]
     p = ks("POST", "/projects", t, json={"project": {"name": PROJECT, "domain_id": d}}).json()["project"]["id"]
     ks("POST", "/roles", t, json={"role": {"name": "member"}})
@@ -230,6 +249,8 @@ POLICY = """"identity:create_application_credential": "!"
 "identity:ec2_create_credential": "!"
 "identity:create_credential": "!"
 """
+if RENDERED:
+    POLICY = open(os.path.join(RENDERED, "ks", "policy.yaml")).read()   # the chart's own policy.yaml
 
 
 def case_g(kcadm, uid, gids, at, proj):
@@ -272,6 +293,33 @@ def case_g(kcadm, uid, gids, at, proj):
            f"tenant policy, member with access: create results={codes}; ordinary use still works={still_ok}")
 
 
+def case_e2(kcadm, uid, gids):
+    """The SAME browser after the group is removed, and a Horizon session older than the module's session.
+
+    The module keeps the groups from the sign-in and does not ask the issuer again; its session is bounded at MOD seconds. So:
+    control: the same browser, after MOD seconds, signs in again without a form (the issuer's session is still there) and a normal
+    user notices nothing, and an open Horizon session that is older than MOD keeps working (it uses its Keystone token);
+    then the group is removed, the browser waits MOD seconds and goes through sign-in again: the issuer's token has no group, the
+    mapping refuses.
+    """
+    b = Browser()
+    s, t, _, _ = websso(b, "dave")
+    hb, _ = horizon_login(t)
+    time.sleep(MOD + 5)
+    s2, t2, txt2, _ = websso(b, "dave")
+    silent = t2 is not None and "kc-form-login" not in txt2
+    hz_old = horizon_alive(hb)[0]
+    tok_old = validate(ks_admin_token(), t).status_code == 200
+    kca("DELETE", f"/{REALM}/users/{uid['dave']}/groups/{gids[GROUP]}", kcadm)
+    time.sleep(MOD + 5)
+    s3, t3, txt3, _ = websso(b, "dave")
+    refused = t3 is None
+    kca("PUT", f"/{REALM}/users/{uid['dave']}/groups/{gids[GROUP]}", kcadm)   # back, for the cases that follow
+    result("e2", silent and hz_old and tok_old and refused,
+           f"same browser, after the module's {MOD}s: signs in again without a form={silent}; a Horizon session older than that still works={hz_old} "
+           f"(its token valid={tok_old}); after the group was removed and another {MOD + 5}s the same browser's sign-in is refused={refused}")
+
+
 def case_b2(kcadm, uid):
     """A logout token that is well formed but signed with another key, and a real one meant for another client: both refused."""
     import jwt
@@ -307,13 +355,28 @@ def case_b2(kcadm, uid):
            f"the user's session intact={alive}")
 
 
+def diag(title, container, since, pattern, limit=40):
+    """Diagnostic lines (never a verdict): the container's log since a time, filtered, with anything JWT-shaped masked."""
+    import re, datetime
+    r = subprocess.run(["docker", "logs", "--since", since, container], capture_output=True, text=True)
+    lines = [re.sub(r"eyJ[A-Za-z0-9_.-]{20,}", "<jwt>", l)[:240] for l in (r.stdout + r.stderr).splitlines() if re.search(pattern, l, re.I)]
+    print(f"PROOF-h-diag {title}: {len(lines)} lines", flush=True)
+    for l in lines[:limit]:
+        print(f"PROOF-h-diag   {l}", flush=True)
+
+
+def kc_sessions(kcadm, user_id):
+    r = kca("GET", f"/{REALM}/users/{user_id}/sessions", kcadm).json()
+    return [(x["id"][:8], sorted((x.get("clients") or {}).values()), round((x["lastAccess"] - x["start"]) / 1000)) for x in r]
+
+
 def case_h(kcadm, uid):
     """The admin ends ALL sessions of a user who is signed in from two separate browsers: what ends, how fast, and what is left.
 
-    Keycloak delivered one logout token for a user with several sessions in earlier runs. This measures the outcome for
-    two browsers: Horizon session, Keystone token and the Apache module's own session of each, right after the logout and
-    after the token life (SESSION_SECONDS). The case passes when nothing that carries access is left after the token life; the
-    module sessions are reported, because a surviving one lets the same browser fetch a new token without signing in.
+    Keycloak's admin call sends one logout token per client, not per session (README). This measures the outcome for two
+    browsers: Horizon session, Keystone token and the Apache module's own session of each, right after the logout and after
+    the module's session life (MOD seconds). The case FAILS if nothing that carries access is gone by then, or if a browser still
+    gets a token page without signing in: right after the logout the module may still hand out a token, after MOD seconds not.
     """
     out = []
     ses = []
@@ -323,6 +386,10 @@ def case_h(kcadm, uid):
         hb, _ = horizon_login(t)
         ses.append((b, t, hb))
     alive0 = [horizon_alive(x[2])[0] for x in ses]
+    import datetime
+    since = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    sess_before = kc_sessions(kcadm, uid["dave"])
+    print(f"PROOF-h-diag keycloak user sessions before the logout (sid prefix, clients, seconds between start and last access): {sess_before}", flush=True)
     t0 = time.time()
     kca("POST", f"/{REALM}/users/{uid['dave']}/logout", kcadm)
     gone_at = [None, None]
@@ -341,15 +408,57 @@ def case_h(kcadm, uid):
             st.append("token page" if 'name="token"' in rr.text else ("login form" if "kc-form-login" in rr.text else "other %s" % rr.status_code))
         return st
     mod_now = module_state()
+    print(f"PROOF-h-diag keycloak user sessions after the logout: {kc_sessions(kcadm, uid['dave'])}", flush=True)
+    diag("keycloak, logout and back-channel lines", "kc", since, r"logout|back.?channel|sid")
+    diag("horizon, back-channel lines", "horizon", since, r"back.?channel|logout")
+    diag("keystone, module logout lines", "keystone", since, r"oidc_handle_logout|backchannel|oidc_cleanup|logout|sid")
     tok_now = [validate(ks_admin_token(), x[1]).status_code == 200 for x in ses]
-    time.sleep(TTL + 10)
+    time.sleep(MOD + 5)
     hz_late = [horizon_alive(x[2])[0] for x in ses]
     tok_late = [validate(ks_admin_token(), x[1]).status_code == 200 for x in ses]
     mod_late = module_state()
-    ok = alive0 == [True, True] and not any(hz_late) and not any(tok_late)
+    # the module's own session is bounded at MOD seconds: no browser can fetch a new token after it, whatever the issuer delivered
+    ok = alive0 == [True, True] and not any(hz_late) and not any(tok_late) and mod_late == ["login form", "login form"]
     result("h", ok, f"two browsers, one user, admin logout of all sessions: both signed in before={alive0}; Horizon session ended after (seconds)={gone_at}; "
-           f"right after: module session says {mod_now}, keystone token still valid={tok_now}; after {TTL}s+10: Horizon alive={hz_late}, keystone token valid={tok_late}, "
+           f"right after: module session says {mod_now}, keystone token still valid={tok_now}; after {MOD}s+5: Horizon alive={hz_late}, keystone token valid={tok_late}, "
            f"module session says {mod_late} ('token page' = that browser can still fetch a new token without signing in)")
+
+
+def case_h2(kcadm, uid):
+    """The same two browsers, but the admin ends the user's sessions one by one (DELETE /sessions/{id}).
+
+    Keycloak's "log out all sessions of a user" (POST /users/{id}/logout) sends one back-channel logout token per CLIENT, not one
+    per session (see case h and the README); a delete of each session sends one token per session. This measures what that gives:
+    both browsers' module sessions end at once, with no wait for the session bound.
+    """
+    ses = []
+    for _ in range(2):
+        b = Browser()
+        s, t, _, _ = websso(b, "frank")
+        hb, _ = horizon_login(t)
+        ses.append((b, t, hb))
+    alive0 = [horizon_alive(x[2])[0] for x in ses]
+    listed = kca("GET", f"/{REALM}/users/{uid['frank']}/sessions", kcadm).json()
+    for x in listed:
+        kca("DELETE", f"/{REALM}/sessions/{x['id']}", kcadm)
+    gone_at = [None, None]
+    t0 = time.time()
+    for _ in range(20):
+        for i, x in enumerate(ses):
+            if gone_at[i] is None and not horizon_alive(x[2])[0]:
+                gone_at[i] = round(time.time() - t0, 1)
+        if all(g is not None for g in gone_at):
+            break
+        time.sleep(1)
+    st = []
+    for x in ses:
+        rr, _ = x[0].follow("https://keystone.proof.test/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/websso?origin="
+                            + up.quote("https://horizon.proof.test/auth/websso/", safe=""))
+        st.append("token page" if 'name="token"' in rr.text else ("login form" if "kc-form-login" in rr.text else "other %s" % rr.status_code))
+    tok = [validate(ks_admin_token(), x[1]).status_code == 200 for x in ses]
+    result("h2", alive0 == [True, True] and all(g is not None for g in gone_at) and st == ["login form", "login form"] and not any(tok),
+           f"two browsers, one user, the admin deletes its {len(listed)} sessions one by one: both signed in before={alive0}; Horizon session ended after (seconds)={gone_at}; "
+           f"right after: module session says {st}, keystone token still valid={tok}")
 
 
 def main():
@@ -483,8 +592,10 @@ def main():
            f"rescoping after group loss does not extend the token={rescope_ok}")
     result("e-no-other-way", rescope_ok, "token rescoped after the group was removed expires no later than the original")
 
+    case_e2(kc_admin(), uid, gids)
     case_b2(kc_admin(), uid)
     case_h(kc_admin(), uid)
+    case_h2(kc_admin(), uid)
     case_g(kcadm, uid, gids, at, proj)
     sys.exit(0 if all(RESULTS) else 1)
 

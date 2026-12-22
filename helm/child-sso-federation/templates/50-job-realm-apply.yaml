@@ -1,3 +1,4 @@
+{{- if not (include "child-sso.external" .) }}
 {{- $ns := include "child-sso.namespace" . }}
 {{- $sa := "csso-realm-apply" }}
 {{- $kc := .Values.inCluster.keycloakBaseUrl }}
@@ -223,3 +224,4 @@ spec:
             items:
               - key: realm.yaml
                 path: realm.yaml
+{{- end }}

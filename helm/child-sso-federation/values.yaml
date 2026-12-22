@@ -19,6 +19,42 @@ realm: krateo
 # It MUST be byte-identical across the browser, child authn, and the Keystone RP.
 issuer: ""
 
+# Where the child's users sign in for OpenStack.
+#   own       (default) this chart installs a Keycloak, its database and operators in the child, a realm, the Keystone
+#             OIDC federation, Horizon WebSSO and the step-up MFA. Everything else in this file describes this mode.
+#   external  the platform's OWN OIDC issuer is trusted directly: the child holds no Keycloak, no Keycloak database,
+#             no operators for them and no step-up bootstrap, and mfa.* and tenantUser are not used. Keystone and
+#             Horizon sign users in at that issuer, one sign-in and one sign-out. The issuer must already have a PUBLIC
+#             client (authorization code with PKCE S256, no secret) for this child, whose redirect URI is
+#             https://<hosts.keystone>/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/redirect_uri
+#             and whose back-channel logout URL is https://<hosts.horizon>/auth/backchannel-logout/. Only users whose
+#             groups claim holds `group` are admitted, with the `member` role in openstack.project. See README.
+identityProvider:
+  mode: own
+  external:
+    # The issuer exactly as the tokens carry it (https, no trailing slash). REQUIRED when mode is external, no default.
+    issuer: ""
+    # Where the issuer publishes its signing keys (the Horizon back-channel receiver checks logout tokens against them). Empty: derived as
+    # <issuer>/protocol/openid-connect/certs, which fits Keycloak ONLY; for another OIDC issuer set it (https, no query). Keystone itself
+    # uses discovery and needs nothing else from the issuer's layout.
+    jwksUri: ""
+    # The OIDC client id of this child's public client. REQUIRED when mode is external, no default.
+    clientId: ""
+    # The value of the groups claim that admits a user, EXACTLY as the token carries it (bare, or the full path with a leading
+    # slash, as the platform configures its groups mapper). REQUIRED when mode is external, no default. No comma or semicolon:
+    # Keystone splits the claim on a semicolon.
+    group: ""
+    # How long an access lasts after it is granted, in seconds: the lifetime of the Keystone token, which also ends the Horizon
+    # session (Horizon's own idle timeout is 3600 s, so a longer value would not be honoured by the session). 60 to 3600.
+    sessionSeconds: 3600
+    # How long the Apache module's own session (the one that sends a browser to the issuer and back) may live, in seconds: 15 to 300.
+    # The module keeps the group list from the sign-in and does not ask the issuer again, so this bounds how long a user who left the
+    # group, or whose session at the issuer was ended without a logout token reaching the module, can still fetch a new Keystone
+    # token in the same browser. The longest access after a group is removed is sessionSeconds plus this. A normal user does not
+    # notice it: the issuer signs them in again silently while their session there exists, and an open Horizon session uses its
+    # Keystone token, not the module's session.
+    moduleSessionSeconds: 60
+
 # External hosts. Leave empty to derive from baseHost (recommended).
 hosts:
   keycloak: ""    # keycloak.<baseHost>   — the ISSUER host (full-URL hostname on the Keycloak CR)
@@ -161,8 +197,8 @@ keystone:
     enabled: false
 
 # Published charts registered as CompositionDefinitions / instantiated.
-# Each pinned operator chart declares authBridge.osInterface in its values.schema.json and uses it as OS_INTERFACE: keystone 0.4.4
-# (helm/.../values.schema.json, auth-bridge-deployment.yaml:51), neutron 0.3.0 and cinder 0.1.0. A pin older than those would drop the key.
+# Each pinned operator chart declares authBridge.osInterface in its values.schema.json and uses it as OS_INTERFACE: keystone 0.5.0
+# (helm/.../values.schema.json, auth-bridge-deployment.yaml:51), neutron 0.4.1 and cinder 0.1.0. A pin older than those would drop the key.
 charts:
   keycloak:
     url: "oci://ghcr.io/krateo-blueprints/charts/keycloak"
@@ -172,14 +208,14 @@ charts:
     version: "0.4.3"
   keystoneKog:
     url: "oci://ghcr.io/krateo-blueprints/charts/openstack-keystone-operator-kog"
-    version: "0.4.4"
+    version: "0.5.0"
   # Only used when openstack.tenantServiceUser.enabled.
   neutronKog:
     url: "oci://ghcr.io/krateo-blueprints/charts/openstack-neutron-operator-kog"
-    version: "0.3.0"
+    version: "0.4.1"
     # Digest of that tag's OCI manifest. core-provider pulls by version only; hack/validate-neutron-kog.py (CI) pulls the chart
-    # by version AND this digest, so a retagged or replaced 0.3.0 fails the check.
-    digest: "sha256:7247118e863563aab974881d3b168767131c61752846363e9d6bd4ea45ba429d"
+    # by version AND this digest, so a retagged or replaced 0.4.1 fails the check. (0.4.0 was tagged but its chart never published.)
+    digest: "sha256:4304ebaaf2f7576c93aff8ad598084ddf45866f366e3353de28188fa35e10f19"
   cinderKog:
     url: "oci://ghcr.io/krateo-blueprints/charts/openstack-cinder-provider-kog"
     version: "0.1.0"
@@ -194,8 +230,8 @@ charts:
 compositionApiVersions:
   keycloak: "composition.krateo.io/v0-1-3"
   keycloakConfigKog: "composition.krateo.io/v0-4-3"
-  keystoneKog: "composition.krateo.io/v0-4-4"
-  neutronKog: "composition.krateo.io/v0-3-0"
+  keystoneKog: "composition.krateo.io/v0-5-0"
+  neutronKog: "composition.krateo.io/v0-4-1"
   cinderKog: "composition.krateo.io/v0-1-0"
   # apiVersions of the objects the keystone KOG generates (its OpenAPI document's version and the
   # per-kind Configuration): the Keystone federation objects declared in 10-job-preflight.

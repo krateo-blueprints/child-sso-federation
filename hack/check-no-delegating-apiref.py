@@ -89,6 +89,8 @@ def main():
         with tarfile.open(tgz) as tf:
             defaults = yaml.safe_load(tf.extractfile(next(m for m in tf.getmembers() if m.name.count("/") == 1 and m.name.endswith("/values.yaml"))))
         sets = [x for k in defaults.get("restdefinitions", {}) for x in ("--set", f"restdefinitions.{k}.enabled=true")]
+        # keystone 0.5.0 and neutron 0.4.1 require the catalog interface and have no default for it
+        sets += ["--set", "authBridge.osInterface=internal"]
         docs = list(yaml.safe_load_all(run("helm", "template", "x", str(tgz), "-n", "krateo-system", *sets)))
         n, bad = scan(docs)
         if n < 1:

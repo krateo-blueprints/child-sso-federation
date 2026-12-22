@@ -53,6 +53,7 @@ OIDCProviderMetadataURL ${ISSUER}/.well-known/openid-configuration
 OIDCClientID ${CLIENT_ID}
 OIDCRedirectURI https://keystone.proof.test/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/redirect_uri
 OIDCPKCEMethod S256
+OIDCSessionMaxDuration ${MODULE_SESSION_SECONDS}
 $1
 OIDCCryptoPassphrase \${OIDC_CRYPTO_PASSPHRASE}
 OIDCCABundlePath /certs/ca.crt
