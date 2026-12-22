@@ -293,8 +293,8 @@ Before this change every account of that realm got `member`, with no group invol
 | neither, or no groups claim | no sign-in |
 
 `keystone.groups.member` is empty by default and then means the first `mfa.adminGroup` (the group the step-up user is put in, so
-the tenant's own user keeps access); with `mfa.enabled: false` and no group named, the render is refused, because nobody
-would get in. Names are top-level group names (`x` and `/x` are the same group; the claim carries the path when
+the tenant's own user keeps access); with `mfa.enabled: false` it means the group `openstack-members`, which the realm job creates and
+in which nobody is until an administrator adds accounts. Names are top-level group names (`x` and `/x` are the same group; the claim carries the path when
 `groupsFullPath` is true). The realm job creates a missing group and puts the groups claim on the `keystone` client (before,
 that client carried none).
 

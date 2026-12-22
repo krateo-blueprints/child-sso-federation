@@ -189,7 +189,8 @@ keystone:
   # `reader`, and nobody else is let in. A bare name or a top-level path ("x" and "/x" are the same group); the claim carries the path when
   # groupsFullPath is true. The realm job creates a missing group and puts the groups mapper on the `keystone` client.
   #   member  Empty (the default): the first mfa admin group (mfa.adminGroup / mfa.adminGroups), the group the step-up user is put in, so the
-  #           tenant's own user keeps access. With mfa.enabled false and no group set here the render is refused: there would be nobody.
+  #           tenant's own user keeps access. With mfa.enabled false: the group `openstack-members`, created by the realm job; nobody is in it
+  #           until an administrator adds accounts.
   #   reader  Empty (the default): no reader role.
   groups:
     member: ""
