@@ -202,6 +202,27 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: 'identityProvider.external.jwksUri'
+  - it: an issuer with a quote is refused by field and rule, and the message holds the value nowhere (the whole message is matched)
+    set:
+      identityProvider.external.issuer: "https://planted-host-4711.example.test/realms/a'b"
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'identityProvider\.external\.issuer must be an https URL without a query, a fragment or a trailing slash, made only of letters, digits and \. _ ~ : @ % \+ - / \(it is compared byte for byte with the issuer of the tokens, and written into YAML and an Apache directive\)$'
+  - it: an issuer carrying a user and a password is refused, and the message holds neither
+    set:
+      identityProvider.external.issuer: "https://planted-user-4711:planted-pass-4712@sso.example.test/realms/main"
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'identityProvider\.external\.issuer must not contain a user or password$'
+  - it: a key-set address carrying a user and a password is refused, and the message holds neither
+    set:
+      identityProvider.external.jwksUri: "https://planted-user-4711:planted-pass-4712@sso.example.test/keys"
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'identityProvider\.external\.jwksUri must not contain a user or password$'
   - it: a key-set address that is not https is refused
     set:
       identityProvider.external.jwksUri: "http://sso.example.test/keys"
