@@ -180,6 +180,7 @@ identityProvider:
     clientId: child-acme.one-os                    # this child's PUBLIC client at that issuer
     group: /child:acme.one:member                  # the groups claim value that admits a user, as the token carries it
     sessionSeconds: 3600                           # 60..3600, default 3600
+    moduleSessionSeconds: 60                       # 15..300, default 60: see "Signing out everywhere"
 ```
 
 What the issuer must provide: a public client (authorization code with PKCE S256, no secret) whose redirect URI is
@@ -192,29 +193,43 @@ What this chart does with it:
 - **Account.** The Keystone account is created at the first sign-in (its id is the OIDC `sub`) and is visible in Keystone's
   audit. A user whose groups claim does not hold `group` is refused before any account exists.
 - **Access.** A member gets the `member` role in `openstack.project`. Losing the group ends access when the Keystone token
-  expires (at most `sessionSeconds`) and at once when the user's session at the issuer ends: the issuer's back-channel logout
-  deletes the Horizon session, revokes its tokens and ends the Apache module's session. The enforcer of the group check is the
-  Keystone mapping, at every sign-in.
+  expires, and the user can still fetch one more token in the same browser until the Apache module's own session ends
+  (`moduleSessionSeconds`, 60 by default): so access ends at most `sessionSeconds` + `moduleSessionSeconds` after the group is
+  removed. It ends at once when the user's session at the issuer ends and the issuer's back-channel logout reaches us: it deletes
+  the Horizon session, revokes its tokens and ends the Apache module's session. The enforcer of the group check is the Keystone
+  mapping, at every sign-in. A normal user notices none of this: the issuer signs them in again silently while their session
+  there exists, and an open Horizon session keeps working past `moduleSessionSeconds` because it uses its Keystone token, not
+  the module's session (both proven).
 - **No way in that outlives the group.** The Keystone policy denies creating application credentials, trusts, EC2 credentials
   and credentials (`"!"`): each would otherwise keep working after the group is gone. `sessionSeconds` is capped at 3600
   because Horizon ends its own session after 3600 s of idle time, so a longer token would not be honoured by the session.
 - **Signing out everywhere.** Keycloak's admin call "log out all sessions of a user" (`POST /admin/realms/{realm}/users/{id}/logout`)
   sends one back-channel logout token per client, not one per session. Measured with Keycloak 26: a user with three sessions at the
-  OpenStack client, one logout call, one token delivered; Keycloak itself had all four sessions of the user (one of them at another
-  client) removed afterwards, and logged a back-channel request to the OpenStack client once. Reading the Keycloak 26.6.3 source
-  explains it: `UserResource.logout()` loops over the user's sessions inside ONE request, `AuthenticationManager.createOrJoinLogoutSession`
-  returns the request's existing logout session for every session after the first (`session.getContext().getAuthenticationSession()`),
-  and `backchannelLogoutClientSession` skips a client that session already marks as logged out. It is not documented behaviour (we
-  found no mention of it in Keycloak's documentation) and we have not reported it. Effect here: every Horizon session and every Keystone
-  token of the user ended within seconds (Horizon matches sessions by user, not by session), but the Apache module's own session of
-  the browsers whose session got no token stayed and could fetch a new Keystone token without a sign-in, because the module does not
-  ask the issuer again. Two things bound it. The chart sets `OIDCSessionMaxDuration` to `sessionSeconds`: such a browser is sent to
-  the sign-in page at the latest `sessionSeconds` after its sign-in, and the group check runs again there; so the longest a user stays
-  in after an administrator ends all their sessions is `sessionSeconds`, plus the life of one Keystone token fetched in that window
-  (enforcer: the module's session bound, set by this chart). And an operator who needs every session ended now deletes the user's
-  sessions one by one (`DELETE /admin/realms/{realm}/sessions/{id}` for each entry of `GET .../users/{id}/sessions`): each deletion
-  sends its own token; the proof shows both browsers back at the sign-in page at once. A sign-out of ONE session (the user's own, or one
-  deletion) always sends its token.
+  OpenStack client, one logout call, one token delivered (Keycloak logged one back-channel request to the client). The source of
+  Keycloak 26.6.3 explains it: `UserResource.logout()` loops over the user's sessions inside ONE request,
+  `AuthenticationManager.createOrJoinLogoutSession` returns the request's existing logout session for every session after the
+  first (`session.getContext().getAuthenticationSession()`), and `backchannelLogoutClientSession` skips a client that this shared
+  logout session already marks as logged out. It is not documented behaviour (we found no mention of it in Keycloak's documentation)
+  and we have not reported it. The client has one back-channel URL, Horizon's; Horizon's receiver ends the module's session for
+  every token it gets (it forwards the token to Keystone, whose module deletes the session of that token's `sid`: seen in the
+  module's log), so the sessions that got a token end at once. The others are never told. Effect: every Horizon session and every
+  Keystone token of the user ended within seconds (Horizon matches sessions by user, not by session), but the Apache module's own
+  session of a browser whose session got no token stayed and could fetch a new Keystone token without a sign-in, because the module
+  keeps the groups from the sign-in and does not ask the issuer again. A second client for Keystone would not help (the issuer
+  sends one token per client per call). The chart therefore bounds the module's session: `OIDCSessionMaxDuration` =
+  `moduleSessionSeconds` (default 60, 15 to 300). After that the browser is sent to the issuer again, which signs a user in
+  silently while their session there exists and issues a token that no longer holds a removed group, which the mapping refuses
+  (proof: cases e2, h). So the longest a user stays in after an administrator ends all their sessions is `moduleSessionSeconds`
+  plus the life of one Keystone token fetched in that window (enforcer: the module's session bound, set by this chart). An
+  operator who needs every session ended at once deletes the user's sessions one by one (`DELETE /admin/realms/{realm}/sessions/{id}`
+  for each entry of `GET .../users/{id}/sessions`): each deletion sends its own token; the proof shows both browsers back at the
+  sign-in page at once. A sign-out of ONE session (the user's own, or one deletion) always sends its token.
+- **One Keystone pod.** The Apache module keeps its sessions in the memory of its pod, so a back-channel logout reaches only the
+  pod that received it. The Openstack object this chart renders therefore sets `pod.replicas.api: 1` for Keystone (the chart's own
+  default is two). Not proven with a shared session cache (memcache) and two pods; do not raise it.
+- **Application credentials.** Nothing in this chart or in the OpenStack blueprint creates application credentials: the Keystone
+  operator instance enables no application-credential kind, and the tenant service user is a password user. A later feature that
+  creates them needs its own policy rule in external mode, because the policy above refuses it for everybody.
 - **Only Keystone and Horizon** are enabled (with their database and cache): no Glance, Nova, Neutron or RabbitMQ.
 - **No secret.** There is no client secret. The one secret, the passphrase the Apache module encrypts its session with, is the
   generated `keystone-oidc-crypto` Secret.

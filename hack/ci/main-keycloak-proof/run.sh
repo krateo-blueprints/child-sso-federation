@@ -9,7 +9,9 @@ OSB_DIR=${OSB_DIR:?path of the krateo-openstack-blueprint checkout}
 KEYCLOAK_IMAGE='quay.io/keycloak/keycloak:26.6.3@sha256:9b0330756022422149aa6502eb2def8cd47c6e1b000c7c65cdb13e7c0133e992'
 KEYSTONE_IMAGE='ghcr.io/krateo-blueprints/keystone-oidc:2026.1-ubuntu_noble-0.2.0@sha256:9518ae8bdab7c8c80db59b310285c48df03b90feb232627c5854c05dc7a7e2af'
 HORIZON_IMAGE='quay.io/airshipit/horizon:2026.1-ubuntu_noble-20261117@sha256:ca02701fb78a1130ba6ad85f1577a1dbba4087c2a8bc7e54ad31a27e30cf9235'
-export SESSION_SECONDS=${SESSION_SECONDS:-60} TOKEN_AUTH=${TOKEN_AUTH:-omit} FULL_PATH=${FULL_PATH:-false}   # TOKEN_AUTH: none | omit; FULL_PATH: groups claim as /name
+# MODULE_SESSION_SECONDS: the Apache module's own session (the chart's identityProvider.external.moduleSessionSeconds, 15 to 300); the minimum
+# here so that the cases wait little, and so that the Horizon case runs with a Horizon session older than it.
+export MODULE_SESSION_SECONDS=${MODULE_SESSION_SECONDS:-15} SESSION_SECONDS=${SESSION_SECONDS:-60} TOKEN_AUTH=${TOKEN_AUTH:-omit} FULL_PATH=${FULL_PATH:-false}   # TOKEN_AUTH: none | omit; FULL_PATH: groups claim as /name
 export CLIENT_ID='child-acme.one-os' OTHER_CLIENT_ID='child-other.two-os'
 export GROUP='child:acme.one:member' OTHER_GROUP='child:other.two:member'
 export ISSUER='https://kc.proof.test:8443/realms/main'
@@ -77,7 +79,7 @@ if [ "$RENDERED" = 1 ]; then
     --entrypoint /work/keystone-start-rendered.sh "$KEYSTONE_IMAGE" >/dev/null
 else
 docker run -d --name keystone --network proof --network-alias keystone -p 5000:5000 \
-  -v "$W/ks:/work:ro" -v "$W/certs:/certs:ro" -e TOKEN_AUTH -e DB_PASSWORD -e ADMIN_PASSWORD -e OIDC_CRYPTO_PASSPHRASE -e SESSION_SECONDS -e ISSUER -e CLIENT_ID \
+  -v "$W/ks:/work:ro" -v "$W/certs:/certs:ro" -e TOKEN_AUTH -e DB_PASSWORD -e ADMIN_PASSWORD -e OIDC_CRYPTO_PASSPHRASE -e SESSION_SECONDS -e MODULE_SESSION_SECONDS -e ISSUER -e CLIENT_ID \
   --entrypoint /work/keystone-start.sh "$KEYSTONE_IMAGE" >/dev/null
 fi
 

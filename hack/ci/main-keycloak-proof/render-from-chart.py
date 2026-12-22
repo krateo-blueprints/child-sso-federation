@@ -72,7 +72,8 @@ vals = {
     "mfa": {"username": "unused", "adminGroup": "unused"},
     "inCluster": {"keystoneAuthUrl": "http://keystone:5000/v3"},
     "identityProvider": {"mode": "external", "external": {
-        "issuer": E["ISSUER"], "clientId": E["CLIENT_ID"], "group": E["CLAIM"], "sessionSeconds": int(E["SESSION_SECONDS"])}},
+        "issuer": E["ISSUER"], "clientId": E["CLIENT_ID"], "group": E["CLAIM"], "sessionSeconds": int(E["SESSION_SECONDS"]),
+                                                        "moduleSessionSeconds": int(E["MODULE_SESSION_SECONDS"])}},
 }
 vf = os.path.join(tmp, "child-values.yaml")
 yaml.safe_dump(vals, open(vf, "w"))

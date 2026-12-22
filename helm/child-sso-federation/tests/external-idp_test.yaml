@@ -108,7 +108,7 @@ tests:
           pattern: 'OIDCPKCEMethod S256\n'
       - matchRegex:
           path: data["openstack.yaml"]
-          pattern: 'OIDCSessionMaxDuration 1800\n'
+          pattern: 'OIDCSessionMaxDuration 60\n'
       - matchRegex:
           path: data["openstack.yaml"]
           pattern: 'OIDCProviderMetadataURL https://sso\.example\.test/realms/main/\.well-known/openid-configuration\n'
@@ -141,6 +141,46 @@ tests:
       - failedTemplate:
           errorPattern: 'must not contain a comma or a semicolon'
         template: templates/61-job-openstack-instantiate.yaml
+  - it: the module's own session is 60 seconds by default, never the token life, and Keystone runs as one pod
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'OIDCSessionMaxDuration 60\n'
+      - notMatchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'OIDCSessionMaxDuration 1800'
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'pod:\n +replicas:\n +api: 1\n'
+  - it: the module's session life is a value of its own
+    set:
+      identityProvider.external.moduleSessionSeconds: 15
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'OIDCSessionMaxDuration 15\n'
+  - it: a module session shorter than 15 s or longer than 300 s is refused
+    set:
+      identityProvider.external.moduleSessionSeconds: 301
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'moduleSessionSeconds'
+  - it: a module session of 14 s is refused
+    set:
+      identityProvider.external.moduleSessionSeconds: 14
+    template: templates/61-job-openstack-instantiate.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: 'moduleSessionSeconds'
   - it: a session longer than Horizon's own idle timeout is refused
     set:
       identityProvider.external.sessionSeconds: 3601

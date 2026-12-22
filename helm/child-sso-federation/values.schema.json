@@ -64,6 +64,12 @@
               "minimum": 60,
               "maximum": 3600,
               "description": "The lifetime of the Keystone token, which also ends the Horizon session. At most 3600: Horizon's own idle timeout is 3600 s, so a longer token would not outlive the session it opens."
+            },
+            "moduleSessionSeconds": {
+              "type": "integer",
+              "minimum": 15,
+              "maximum": 300,
+              "description": "How long the Apache module's own session may live. It bounds how long a user removed from the group can still fetch a new Keystone token in the same browser (the longest access is sessionSeconds plus this). Default 60."
             }
           }
         }

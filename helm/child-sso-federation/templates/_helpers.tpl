@@ -267,7 +267,7 @@ before the timeout exit; use it to print a named cause (for example a CRD that i
 {{- end -}}
 
 {{/* The signing keys are at the issuer's Keycloak certs endpoint, the same path own mode uses: the one source is the issuer.
-     The validated identityProvider.external block as JSON: {issuer, jwksUri, clientId, group, sessionSeconds}. Fails naming the key.
+     The validated identityProvider.external block as JSON: {issuer, jwksUri, clientId, group, sessionSeconds, moduleSessionSeconds}. Fails naming the key.
      The group is matched against the groups claim by Keystone, which splits that claim on a semicolon, and by this chart as one
      list entry, so a comma or a semicolon in it would let one name stand for two: refused here, whatever the platform sends. */}}
 {{- define "child-sso.external.config" -}}
@@ -284,7 +284,9 @@ before the timeout exit; use it to print a named cause (for example a CRD that i
 {{- if regexMatch "[\\x00-\\x1f\\x7f\"\\\\]" $group -}}{{- fail "identityProvider.external.group must not contain a control character, a double quote or a backslash" -}}{{- end -}}
 {{- $ttl := int ($e.sessionSeconds | default 3600) -}}
 {{- if or (lt $ttl 60) (gt $ttl 3600) -}}{{- fail (printf "identityProvider.external.sessionSeconds %d must be between 60 and 3600: it is the lifetime of the Keystone token, which ends the Horizon session, and Horizon's own idle timeout is 3600 s" $ttl) -}}{{- end -}}
-{{- dict "issuer" $issuer "jwksUri" (printf "%s/protocol/openid-connect/certs" $issuer) "clientId" $client "group" $group "sessionSeconds" $ttl | toJson -}}
+{{- $mod := int ($e.moduleSessionSeconds | default 60) -}}
+{{- if or (lt $mod 15) (gt $mod 300) -}}{{- fail (printf "identityProvider.external.moduleSessionSeconds %d must be between 15 and 300: it is the life of the Apache module's own session, which bounds how long a user removed from the group can still fetch a Keystone token in the same browser" $mod) -}}{{- end -}}
+{{- dict "issuer" $issuer "jwksUri" (printf "%s/protocol/openid-connect/certs" $issuer) "clientId" $client "group" $group "sessionSeconds" $ttl "moduleSessionSeconds" $mod | toJson -}}
 {{- end -}}
 
 {{/* Refusals that apply only in identityProvider.mode external: settings of the own-Keycloak mode that would be silently ignored. */}}

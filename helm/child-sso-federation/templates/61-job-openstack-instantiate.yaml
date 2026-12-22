@@ -52,6 +52,7 @@
 {{- $cr = $cr | replace "__CLIENT_ID__" $ext.clientId }}
 {{- $cr = $cr | replace "__JWKS_URL__" ($ext.jwksUri | quote) }}
 {{- $cr = $cr | replace "__SESSION_SECONDS__" (toString $ext.sessionSeconds) }}
+{{- $cr = $cr | replace "__MODULE_SESSION_SECONDS__" (toString $ext.moduleSessionSeconds) }}
 {{- $cr = $cr | replace "__KEYSTONE_HOST__" $keystone }}
 {{- $cr = $cr | replace "__HORIZON_HOST__" $horizon }}
 {{- $cr = $cr | replace "__FORWARD_URL__" (printf "%s/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/redirect_uri?logout=backchannel" (trimSuffix "/" .Values.inCluster.keystoneAuthUrl) | quote) }}

@@ -43,6 +43,13 @@ identityProvider:
     # How long an access lasts after it is granted, in seconds: the lifetime of the Keystone token, which also ends the Horizon
     # session (Horizon's own idle timeout is 3600 s, so a longer value would not be honoured by the session). 60 to 3600.
     sessionSeconds: 3600
+    # How long the Apache module's own session (the one that sends a browser to the issuer and back) may live, in seconds: 15 to 300.
+    # The module keeps the group list from the sign-in and does not ask the issuer again, so this bounds how long a user who left the
+    # group, or whose session at the issuer was ended without a logout token reaching the module, can still fetch a new Keystone
+    # token in the same browser. The longest access after a group is removed is sessionSeconds plus this. A normal user does not
+    # notice it: the issuer signs them in again silently while their session there exists, and an open Horizon session uses its
+    # Keystone token, not the module's session.
+    moduleSessionSeconds: 60
 
 # External hosts. Leave empty to derive from baseHost (recommended).
 hosts:
