@@ -82,6 +82,42 @@ jobs:
           [ "$found" = 1 ] || { echo "::error::no charts found under helm/"; exit 1; }
           echo "lint + template OK"
 
+  # The installer owns the child's core-provider: no script this chart renders may change a Deployment (set image, patch,
+  # rollout). Rendered in the own and the external identity mode. Planted controls: the check must go red on the old block
+  # (hack/fixtures) and on the chart as it was before the block was removed (commit 90e06ee1, rendered the same way).
+  core-provider-untouched:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: render the chart in both modes and check the scripts
+        run: |
+          set -euo pipefail
+          render() { # render <chart dir> <out dir>
+            mkdir -p "$2" "$RUNNER_TEMP/c-$$"; rm -rf "$RUNNER_TEMP/c-$$/c"; cp -R "$1" "$RUNNER_TEMP/c-$$/c"
+            sed -i "s/CHART_VERSION/0.0.0/g" "$RUNNER_TEMP/c-$$/c/Chart.yaml"
+            common=(--set baseHost=tenant.example.com --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set openstack.osInterface=internal --set openstack.underlayMTU=1460 --set mfa.username=example-user --set mfa.adminGroup=example-admins)
+            helm template t "$RUNNER_TEMP/c-$$/c" "${common[@]}" --set tenantUser.username=example-user > "$2/own.yaml"
+            helm template t "$RUNNER_TEMP/c-$$/c" "${common[@]}" --set identityProvider.mode=external \
+              --set identityProvider.external.issuer=https://sso.example.test/realms/main --set identityProvider.external.clientId=child-example \
+              --set identityProvider.external.group=/example --set identityProvider.external.sessionSeconds=1800 > "$2/ext.yaml"
+          }
+          render helm/child-sso-federation "$RUNNER_TEMP/new"
+          python3 -I hack/check-preflight-leaves-core-provider.py "$RUNNER_TEMP/new/own.yaml" "$RUNNER_TEMP/new/ext.yaml"
+          # planted control 1: the old block as a fixture
+          python3 -I hack/check-preflight-leaves-core-provider.py --self-test hack/fixtures/preflight-replaces-core-provider.sh
+          # planted control 2: the chart before the block was removed must make the same check fail
+          git worktree add "$RUNNER_TEMP/old" 90e06ee199caab15929cffe6228d5829922cefc2
+          render "$RUNNER_TEMP/old/helm/child-sso-federation" "$RUNNER_TEMP/oldr"
+          if python3 -I hack/check-preflight-leaves-core-provider.py "$RUNNER_TEMP/oldr/own.yaml" "$RUNNER_TEMP/oldr/ext.yaml"; then
+            echo "::error::the check passed on the old chart: it cannot fail"; exit 1
+          fi
+          echo "the check goes red on the old chart and green on this one"
+
   # The CR this chart instantiates must validate against the umbrella values schema of the OpenStack
   # blueprint version it is given. The chart has no pin of its own (openstack.compositionVersion is required, one source); CI
   # validates against the reference version in ci/render-values.yaml (core-provider derives the served version from the chart

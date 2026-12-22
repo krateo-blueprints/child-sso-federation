@@ -273,16 +273,14 @@ images:
   python: "python:3.12-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc"
   toolsPullPolicy: IfNotPresent
 
-# child-stale-image-cache handling: the installer pins a stale core-provider
-# (2.8.4 → lossy crdgen → broken composition CRDs). preflight PINS the fresh
-# image, flips imagePullPolicy: Always, rolls it, asserts the running image, and
-# clears the Crossplane external-create-pending guard on the federation CDs BEFORE
-# any operator Composition CR is applied. Only installer-core-provider exists in
-# the child (the oasgen/rdc installer deploys do NOT) — do not add them back.
+# preflight: the Job that waits for the child's core-provider and the generated Composition CRDs, then instantiates the
+# operator Composition CRs. The installer owns core-provider (image, pull policy, restarts): this chart never changes it,
+# it only waits until the Deployment exists. It clears the Crossplane external-create-pending guard on the federation
+# CDs BEFORE any operator Composition CR is applied. Only installer-core-provider exists in the child (the oasgen/rdc
+# installer deploys do NOT) — do not add them back.
 preflight:
   enabled: true
-  # The fresh core-provider the child MUST run before we trust generated CRDs.
-  coreProviderImage: "ghcr.io/krateo-platformops/core-provider:2.13.4"
+  # Deployments the Job waits for (the first one; read only).
   deployments:
     - installer-core-provider
   # CompositionDefinitions whose Crossplane external-create-pending annotation the

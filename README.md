@@ -118,6 +118,13 @@ remove them, which the policy then sets again. Either keep the same values in Gi
 policy sets (Argo CD `ignoreDifferences` with `jsonPointers`, Flux `ignore` rules for the same paths, or server-side apply
 with the policy's fields left unmanaged).
 
+## core-provider belongs to the installer
+
+This chart never changes the child's core-provider: not its image, not its pull policy, and it never restarts it. The
+preflight Job only waits until the Deployment named in `preflight.deployments` exists and the Composition CRDs are served.
+Up to 0.4.0 the Job replaced the image with a fixed older version (`preflight.coreProviderImage`); that value no longer
+exists and is ignored if it is still set. CI renders both identity modes and fails if a script changes a Deployment.
+
 ## Publish (CI only — never `helm push` locally)
 Merge to `main`, then push a semver tag from `main`:
 
