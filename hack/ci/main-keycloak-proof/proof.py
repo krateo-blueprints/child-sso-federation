@@ -799,9 +799,17 @@ def main():
     case_h2(kc_admin(), uid)
     case_g(kcadm, uid, gids, at, proj)
     if CHART_IDENTITY:
-        case_roles(uid, gids)
-        case_own_roles()
-        case_console("kate")
+        # each group of cases on its own: an exception is a FAIL with its trace and Keystone's last log lines, and the next group still runs
+        for name, fn in (("roles", lambda: case_roles(uid, gids)), ("own-roles", case_own_roles), ("console", lambda: case_console("kate"))):
+            try:
+                fn()
+            except Exception:
+                import traceback
+                RESULTS.append(False)
+                print(f"PROOF-{name}-exception: FAIL", flush=True)
+                traceback.print_exc(file=sys.stdout)
+                lg = subprocess.run(["docker", "logs", "--tail", "20", "keystone"], capture_output=True, text=True)
+                print("keystone log, last 20 lines:\n" + (lg.stdout + lg.stderr)[-3000:], flush=True)
     sys.exit(0 if all(RESULTS) else 1)
 
 
