@@ -81,7 +81,7 @@ def run_cases(own, container="keystone"):
     """identityProvider.mode own (README, "Roles"): the chart's own-mode mapping, run through Keystone's own mapping engine
     (keystone-manage mapping_engine, with --mapping-schema-version, no fallback): only the member group gives member, the reader group
     (and not the member group) gives reader, both groups = member only, an account in neither group (or in no group) is REFUSED.
-    A control: the same rules WITHOUT the reader rule's not_any_of must give somebody in both groups member AND reader, otherwise
+    A control: the same rules WITHOUT the reader rule's not_any_of must NOT give somebody in both groups 'member only', otherwise
     'both = member' would prove nothing."""
     result("own-schema-3", own["schema_version"] == "3.0", "schema_version=%r" % own["schema_version"])
     sv = own["schema_version"]
@@ -120,8 +120,10 @@ def run_cases(own, container="keystone"):
             ok = rc == 0 and mr is not None and mr[0] == want and all(p.get("name") == "tenant-project" for p in mr[1])
             result(name, ok, "rc=%s mapped=%s want=%s" % (rc, mr, want))
     rc, mr, out, err = engine(["own-member", "own-reader"], "own-rules-loose.json")
-    result("own-control-both-without-exclusion", rc == 0 and mr is not None and mr[0] == ["member", "reader"],
-           "without not_any_of somebody in both groups gets %s" % (mr,))
+    # without the exclusion both rules match for somebody in both groups, and the engine does NOT answer "member only" (it answers what the later rule
+    # says); so the exclusion is what makes "both = member" true, and the control detects its absence
+    result("own-control-both-without-exclusion", rc == 0 and mr is not None and mr[0] != ["member"],
+           "without not_any_of somebody in both groups gets %s, not member only" % (mr[0] if mr else None,))
     print("PROOF-own-engine-stdout", engine(["own-member", "own-reader"])[2].strip()[-900:].replace("\n", " | "), flush=True)
 
 
