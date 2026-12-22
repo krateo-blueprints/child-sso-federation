@@ -44,6 +44,9 @@ identityProvider:
     # slash, as the platform configures its groups mapper). REQUIRED when mode is external, no default. No comma or semicolon:
     # Keystone splits the claim on a semicolon.
     group: ""
+    # Optional. The groups claim value whose members get the role `reader` (read only) in openstack.project, for a user who is not in `group`.
+    # Same shape as `group`, and different from it. Empty: no reader role. A user in both groups holds `member` only. See README, "Roles".
+    readerGroup: ""
     # How long an access lasts after it is granted, in seconds: the lifetime of the Keystone token, which also ends the Horizon
     # session (Horizon's own idle timeout is 3600 s, so a longer value would not be honoured by the session). 60 to 3600.
     sessionSeconds: 3600
@@ -109,6 +112,12 @@ openstack:
   # backchannel_logout.ca_bundle_ref (both from openstack 0.3.48). Empty (default): the system trust store.
   caBundleRef: {}
   profile: identity      # identity = MariaDB+Memcached+Keystone+Glance+Horizon
+  # Keystone's audit records in its log. When true the Openstack CR (both identity provider modes) sets, under componentValues.keystone.conf:
+  # keystone.oslo_messaging_notifications.driver log, keystone.DEFAULT.notification_format cadf and notification_opt_out "", and a logging
+  # logger for oslo.messaging.notification (without it no record appears). Default false: the CR is unchanged. Read the README section
+  # "Audit records" first (personal data). Applies to an Openstack CR created from now on; an existing one is never re-patched.
+  auditNotifications:
+    enabled: false
   # The tunnel NIC MTU of the nodes the child's OpenStack runs on, set as the Openstack CR's network.underlayMTU. REQUIRED
   # when instantiate is true, NO default: it depends on the host network (some clouds use 1460, most use 1500). openstack
   # 0.3.74 refuses to start neutron's OVS agent when the node MTU is below it. An integer, 1280 to 9216. Before upgrading
@@ -181,6 +190,16 @@ openstack:
 # or recreated admin password needs no step here and no copy of it is written anywhere else.
 keystone:
   adminSecret: keystone-keystone-admin
+  # identityProvider.mode own: WHO may sign in to OpenStack, by group of the child's own realm (README, "Roles"). Before this, every account of the
+  # realm got `member`. Now only a member of `groups.member` gets `member`, only a member of `groups.reader` (and not of the member group) gets
+  # `reader`, and nobody else is let in. A bare name or a top-level path ("x" and "/x" are the same group); the claim carries the path when
+  # groupsFullPath is true. The realm job creates a missing group and puts the groups mapper on the `keystone` client.
+  #   member  Empty (the default): the first mfa admin group (mfa.adminGroup / mfa.adminGroups), the group the step-up user is put in, so the
+  #           tenant's own user keeps access. With mfa.enabled false and no group set here the render is refused: there would be nobody.
+  #   reader  Empty (the default): no reader role.
+  groups:
+    member: ""
+    reader: ""
   # OIDC Back-Channel Logout: signing out of the platform ends the user's Horizon and Keystone sessions.
   # OFF by default, because the Horizon receiver (POST /auth/backchannel-logout/) is itself off by default and
   # the migration below must be a deliberate choice. Enabling it does three things:

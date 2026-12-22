@@ -2,7 +2,7 @@
 """Every operator object this chart writes, checked key by key against the values.schema.json of the operator chart it
 instantiates (the schema core-provider builds the object's CRD from).
 
-Usage: validate-operator-objects.py <chart dir> [<dir with pulled operator charts: NAME-VERSION.tgz>]
+Usage: validate-operator-objects.py <chart dir> [<dir with pulled operator charts: NAME-VERSION.tgz> [<openstack umbrella values.schema.json>]]
 (helm, pyyaml and jsonschema required; without the second argument the charts are pulled anonymously from the registry)
 
 Why: `kubectl apply --server-side` of an object with a key its CRD does not declare ends with "field not declared in schema",
@@ -14,6 +14,9 @@ A map whose values have a schema (additionalProperties as a schema) is followed 
    out of the ConfigMaps' *.yaml entries. Their kinds (the Openstack umbrella object aside, validated by validate-openstack-cr.py) must be exactly the five this chart is known to write (so a renamed or
    dropped object makes this red instead of unchecked) and each must map to a pinned chart in values.yaml `charts`.
 2. Check each object's spec against the schema of the chart pinned for its kind (charts.<name>.version).
+4. With the umbrella chart's values.schema.json given (third argument), the Openstack object itself gets the same key check, in both
+   identity provider modes (own, external). Parts of that schema are free-form (componentValues.horizon and componentValues.keystone, whose
+   real schemas are those of the horizon and keystone charts): the output lists them, so nobody takes them for checked.
 3. Planted controls, so a pass means something: the Keystone object as 0.3.0 wrote it (identity_provider, mapping,
    federation_protocol, group_role_assignment, which the 0.5.0 operator does not declare) must be red and name exactly those
    four; an undeclared key at the top of each object's spec, and one nested in each object's first map, must be red too.
@@ -22,7 +25,8 @@ import copy, json, pathlib, subprocess, sys, tarfile, tempfile
 import yaml
 
 chart = pathlib.Path(sys.argv[1])
-given = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else None
+given = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2] != "-" else None
+umbrella_path = sys.argv[3] if len(sys.argv) > 3 else None
 vals = yaml.safe_load((chart / "values.yaml").read_text())
 tmp = pathlib.Path(tempfile.mkdtemp())
 
@@ -127,6 +131,31 @@ def undeclared(node, obj, root, path=""):
     return out
 
 
+def freeform(node, obj, root, path=""):
+    """Paths of non-empty maps the schema leaves free-form (no `properties`): their keys are NOT checked."""
+    if isinstance(obj, list):
+        items = [resolve(b.get("items", {}), root) for b in branches(node, root) if isinstance(b.get("items"), dict)]
+        out = []
+        for i, v in enumerate(obj):
+            out += freeform(items[0] if items else {}, v, root, f"{path}[{i}]")
+        return out
+    if not isinstance(obj, dict) or not obj:
+        return []
+    bs = branches(node, root)
+    props, ap_schemas = {}, []
+    for b in bs:
+        props.update(b.get("properties", {}))
+        if isinstance(b.get("additionalProperties"), dict):
+            ap_schemas.append(b["additionalProperties"])
+    if not any("properties" in b for b in bs):
+        return [path]
+    out = []
+    for k, v in obj.items():
+        child = props.get(k, ap_schemas[0] if ap_schemas else {})
+        out += freeform(child, v, root, f"{path}.{k}")
+    return out
+
+
 base = ["-f", str(chart / "ci/render-values.yaml"), "--set", "openstack.tenantServiceUser.enabled=true", "--set", "openstack.platformNeutron.enabled=true"]
 objects = []
 for d in yaml.safe_load_all(run("helm", "template", "t", str(chart), *base)):
@@ -174,4 +203,31 @@ for _, _, o in objects:
         nested[first]["zzUndeclared"] = True
         check(undeclared(schemas[ckey], nested, schemas[ckey], "spec") == [f"spec.{first}.zzUndeclared"],
               f"control: an undeclared key nested under spec.{first} of the {o['kind']} spec ({o['metadata']['name']}) is red")
+
+# --- the Openstack object itself (the umbrella chart's values), both identity provider modes
+if umbrella_path:
+    umb = json.load(open(umbrella_path))
+    EXT = ["--set", "identityProvider.mode=external", "--set", "identityProvider.external.issuer=https://sso.example.test/realms/main",
+           "--set", "identityProvider.external.clientId=child-acme.one-os", "--set", "identityProvider.external.group=/child:acme.one:member",
+           "--set", "identityProvider.external.sessionSeconds=1800"]
+    for mode, extra in (("own", []), ("external", EXT + ["--set", "tenantUser.username="])):
+        cr = None
+        for d in yaml.safe_load_all(run("helm", "template", "t", str(chart), "-f", str(chart / "ci/render-values.yaml"), *extra)):
+            if isinstance(d, dict) and d.get("kind") == "ConfigMap":
+                for k, v in (d.get("data") or {}).items():
+                    if k == "openstack.yaml":
+                        cr = yaml.safe_load(v)
+        check(cr is not None and cr["kind"] == "Openstack", f"[{mode}] the Openstack object is rendered")
+        un = undeclared(umb, cr["spec"], umb, "spec")
+        ff = sorted(set(freeform(umb, cr["spec"], umb, "spec")))
+        print(f"  [{mode}] Openstack spec: {len(un)} undeclared key(s) {un}")
+        print(f"  [{mode}] NOT checked, free-form in the umbrella schema ({len(ff)}): {ff}")
+        check(not un, f"[{mode}] every key the Openstack object sets is declared in the umbrella values.schema.json of openstack {yaml.safe_load((chart / 'ci/render-values.yaml').read_text())['openstack']['compositionVersion']}" + "".join(f"\n  {u}" for u in un))
+        top = copy.deepcopy(cr["spec"])
+        top["zzUndeclared"] = True
+        check(undeclared(umb, top, umb, "spec") == ["spec.zzUndeclared"], f"[{mode}] control: an undeclared key at the top of the Openstack spec is red")
+        cv = copy.deepcopy(cr["spec"])
+        first = next(k for k, v in cv.items() if isinstance(v, dict) and v and k != "componentValues" and "properties" in resolve(umb["properties"].get(k, {}), umb))
+        cv[first]["zzUndeclared"] = True
+        check(undeclared(umb, cv, umb, "spec") == [f"spec.{first}.zzUndeclared"], f"[{mode}] control: an undeclared key nested under spec.{first} is red")
 print("OK")

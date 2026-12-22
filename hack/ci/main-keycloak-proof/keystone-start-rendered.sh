@@ -20,6 +20,7 @@ c["database"]["connection"] = "mysql+pymysql://root:%s@mariadb/keystone" % os.en
 c["cache"]["enabled"] = "false"
 c["DEFAULT"].pop("transport_url", None)
 c["auth"]["methods"] += ",application_credential"
+# (Keystone's audit records are not an overlay here: the chart renders them, openstack.auditNotifications.enabled, see render-from-chart.py.)
 c.write(open("/etc/keystone/keystone.conf", "w"))
 PY
 # OVERLAY 3: the policy file starts EMPTY (Keystone's defaults) for the control cases; the proof installs the chart's policy.yaml later.

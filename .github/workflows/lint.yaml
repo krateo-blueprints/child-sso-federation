@@ -70,7 +70,10 @@ jobs:
               helm template t "$dir" $full --set openstack.platformNeutron.enabled=true >/dev/null
               helm template t "$dir" $full --set openstack.tenantServiceUser.enabled=true --set openstack.platformNeutron.enabled=true >/dev/null
               # mfa disabled needs neither mfa key
-              helm template t "$dir" $base --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set openstack.osInterface=internal --set openstack.underlayMTU=1460 --set mfa.enabled=false >/dev/null
+              helm template t "$dir" $base --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set openstack.osInterface=internal --set openstack.underlayMTU=1460 --set mfa.enabled=false --set keystone.groups.member=example-members >/dev/null
+              # ... and without naming the member group the render must stop with the message that says why
+              if out=$(helm template t "$dir" $base --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set openstack.osInterface=internal --set openstack.underlayMTU=1460 --set mfa.enabled=false 2>&1); then echo "::error::render succeeded with mfa off and no member group"; exit 1; fi
+              echo "$out" | grep -q "nobody would be let in" || { echo "::error::failure does not say nobody would be let in: $out"; exit 1; }
             else
               helm template t "$dir" --set baseHost=tenant.example.com --set tenantUser.username=example-user >/dev/null
             fi
@@ -219,4 +222,9 @@ jobs:
         run: |
           set -euo pipefail
           sed -i "s/CHART_VERSION/0.0.0/g" helm/child-sso-federation/Chart.yaml
-          python3 -I hack/validate-operator-objects.py helm/child-sso-federation
+          # The Openstack object itself is checked the same way, against the umbrella schema of the pinned openstack version,
+          # in both identity provider modes; the parts that schema leaves free-form are listed in the output, not checked.
+          ver="$(sed -n 's|^  compositionVersion: "\([0-9]*\.[0-9]*\.[0-9]*\)"$|\1|p' helm/child-sso-federation/ci/render-values.yaml)"
+          [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::cannot read openstack.compositionVersion from ci/render-values.yaml"; exit 1; }
+          curl -fsSL "https://raw.githubusercontent.com/krateo-blueprints/krateo-openstack-blueprint/${ver}/blueprints/openstack/chart/values.schema.json" -o "$RUNNER_TEMP/openstack.schema.json"
+          python3 -I hack/validate-operator-objects.py helm/child-sso-federation - "$RUNNER_TEMP/openstack.schema.json"

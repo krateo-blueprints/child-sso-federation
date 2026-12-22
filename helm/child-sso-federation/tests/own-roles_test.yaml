@@ -1,0 +1,122 @@
+suite: the role map of identityProvider.mode own (only the named group gets in)
+templates:
+  - templates/10-job-preflight-image-freshness.yaml
+  - templates/50-job-realm-apply.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: schema 3.0, and the member rule asks for the group, by default the first mfa admin group; nobody without a group gets in
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'id: keycloak_mapping\n  mapping:\n    schema_version: "3.0"\n    rules:\n'
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'name: member\n +remote:\n +- type: OIDC-preferred_username\n +- type: OIDC-email\n +- type: OIDC-groups\n +any_one_of:\n +- "g"\n'
+      - notMatchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'reader|name: admin'
+  - it: a reader group adds a second rule that excludes the member group
+    template: templates/10-job-preflight-image-freshness.yaml
+    set:
+      keystone.groups.member: own-member
+      keystone.groups.reader: own-reader
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'name: reader\n +remote:\n(.*\n)*? +any_one_of:\n +- "own-reader"\n +- type: OIDC-groups\n +not_any_of:\n +- "own-member"\n'
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'any_one_of:\n +- "own-member"\n'
+  - it: with groupsFullPath the claim carries the path
+    template: templates/10-job-preflight-image-freshness.yaml
+    set:
+      groupsFullPath: true
+      keystone.groups.member: own-member
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'any_one_of:\n +- "/own-member"\n'
+  - it: no member group and no mfa group is refused, there would be nobody
+    template: templates/50-job-realm-apply.yaml
+    set:
+      mfa.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: 'nobody would be let in'
+  - it: reader equal to member is refused
+    template: templates/50-job-realm-apply.yaml
+    set:
+      keystone.groups.member: x
+      keystone.groups.reader: /x
+    asserts:
+      - failedTemplate:
+          errorPattern: 'must differ'
+  - it: a group name with a separator is refused
+    template: templates/50-job-realm-apply.yaml
+    set:
+      keystone.groups.member: "a;b"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'top-level group name'
+  - it: the realm job gets the group names as JSON in a file, not through the shell, and the script that puts the claim on the keystone client
+    template: templates/50-job-realm-apply.yaml
+    set:
+      keystone.groups.member: own-member
+      keystone.groups.reader: own-reader
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data["groups.json"]
+          value: '["own-member","own-reader"]'
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: 'FULL_PATH="false" GROUPS_FILE=/scripts/groups.json sh /scripts/keystone-groups.sh'
+      - notMatchRegex:
+          path: data["run.sh"]
+          pattern: 'for G in'
+      - matchRegex:
+          path: data["keystone-groups.sh"]
+          pattern: 'oidc-group-membership-mapper'
+  - it: a name with a space, a dollar sign and an umlaut stays ONE name each in the JSON
+    template: templates/50-job-realm-apply.yaml
+    set:
+      keystone.groups.member: "OpenStack users"
+      keystone.groups.reader: "r$(id)ü"
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data["groups.json"]
+          value: '["OpenStack users","r$(id)ü"]'
+  - it: with the groups claim carrying paths the script is told so
+    template: templates/50-job-realm-apply.yaml
+    set:
+      groupsFullPath: true
+      keystone.groups.member: own-member
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: 'FULL_PATH="true" GROUPS_FILE'
