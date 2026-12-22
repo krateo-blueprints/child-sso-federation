@@ -509,6 +509,13 @@ def case_roles(uid, gids):
         body = {"rules": ci["rules"]}
         if with_version:
             body["schema_version"] = ci["schema_version"]
+        else:
+            # the old format (below 3.0) does not allow a domain on a project; the old mapping is what 0.3.0 left behind
+            body = json.loads(json.dumps(body))
+            for r_ in body["rules"]:
+                for loc in r_["local"]:
+                    for pr in loc.get("projects", []):
+                        pr.pop("domain", None)
         r = ks("PUT", f"/OS-FEDERATION/mappings/{ci['mapping_id']}", ks_admin_token(), json={"mapping": body})
         assert r.status_code in (200, 201), r.text
 

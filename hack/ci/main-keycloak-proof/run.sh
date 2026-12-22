@@ -42,7 +42,7 @@ dump() {
   echo "::group::keycloak logout lines"; docker logs kc 2>&1 | grep -aiE "logout|backchannel" | cut -c1-300 | sed -n "1,100p"; echo "::endgroup::"
   for c in kc mariadb keystone horizon capture; do echo "::group::docker logs $c"; docker logs "$c" 2>&1 | tail -300 | sed -E 's/(password|secret|token)=[^& ]+/\1=<redacted>/Ig; s/eyJ[A-Za-z0-9_.-]{20,}/<jwt>/g'; echo "::endgroup::"; done
 }
-trap 'rc=$?; [ $rc -ne 0 ] && dump; docker rm -f kc mariadb keystone horizon capture >/dev/null 2>&1 || true; exit $rc' EXIT
+trap 'rc=$?; [ $rc -ne 0 ] && dump; docker rm -f kc mariadb keystone horizon capture >/dev/null 2>&1 || true; docker network rm proof >/dev/null 2>&1 || true; exit $rc' EXIT
 
 echo "127.0.0.1 kc.proof.test keystone.proof.test horizon.proof.test" | sudo tee -a /etc/hosts >/dev/null
 # throwaway CA + Keycloak certificate
@@ -53,6 +53,7 @@ openssl x509 -req -in "$W/certs/kc.csr" -CA "$W/certs/ca.crt" -CAkey "$W/certs/c
 chmod 644 "$W/certs/"*
 export CA="$W/certs/ca.crt"
 
+docker network rm proof >/dev/null 2>&1 || true
 docker network create proof >/dev/null
 # Keycloak's log categories read "category:level"; spelled with a variable so the image-reference check does not take them for images.
 LV=DEBUG; SEP=:
