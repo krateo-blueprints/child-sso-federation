@@ -629,53 +629,13 @@ def case_console(user):
 
 
 def case_own_roles():
-    """identityProvider.mode own (README, "Roles"): the chart's own-mode mapping, run through Keystone's own mapping engine
-    (keystone-manage mapping_engine) for the five accounts that matter: only the member group gives member, the reader group (and
-    not the member group) gives reader, both groups = member only, an account in neither group (or in no group) is REFUSED."""
-    own = json.load(open(os.path.join(RENDERED, "own-mapping.json")))
-    result("own-schema-3", own["schema_version"] == "3.0", "schema_version=%r" % own["schema_version"])
-    # what the tool reads as a rules file differs between releases: print its source once, and use the first form it takes as a 3.0 mapping
-    src = subprocess.run(["docker", "exec", "keystone", "python3", "-c",
-                          "import inspect, keystone.cmd.cli as c; print(inspect.getsource(c.MappingEngineTester))"], capture_output=True, text=True)
-    print("PROOF-own-engine-source", (src.stdout + src.stderr)[:1800].replace("\n", " | "), flush=True)
-    forms = [{"schema_version": own["schema_version"], "rules": own["rules"]}, [{"schema_version": own["schema_version"], "rules": own["rules"]}], own["rules"]]
-    chosen = {"i": 0}
-
-    def load_form(i):
-        subprocess.run(["docker", "exec", "-i", "keystone", "sh", "-c", "cat > /tmp/own-rules.json"], input=json.dumps(forms[i]), text=True, check=True)
-    load_form(0)
-
-    def engine(groups):
-        lines = ["OIDC-preferred_username: ownuser", "OIDC-email: ownuser@example.test", "OIDC-sub: 00000000-0000-0000-0000-0000000000aa"]
-        if groups is not None:
-            # mod_auth_openidc joins several values with the claim delimiter, which the proof's Keystone sets to ";"
-            lines.append("OIDC-groups: " + ";".join(groups))
-        subprocess.run(["docker", "exec", "-i", "keystone", "sh", "-c", "cat > /tmp/own-input.txt"], input="\n".join(lines) + "\n", text=True, check=True)
-        for i in range(chosen["i"], len(forms)):
-            load_form(i)
-            p = subprocess.run(["docker", "exec", "keystone", "keystone-manage", "mapping_engine", "--rules", "/tmp/own-rules.json", "--input", "/tmp/own-input.txt",
-                                "--mapping-schema-version", own["schema_version"]], capture_output=True, text=True)
-            if "unrecognized arguments" in (p.stdout + p.stderr):
-                p = subprocess.run(["docker", "exec", "keystone", "keystone-manage", "mapping_engine", "--rules", "/tmp/own-rules.json", "--input", "/tmp/own-input.txt"],
-                                   capture_output=True, text=True)
-            out = p.stdout + p.stderr
-            if "Additional properties" not in out and "No schema version" not in out:
-                chosen["i"] = i
-                break
-        roles = sorted(set(re.findall(r"name': '(member|reader|admin)'|\"name\": \"(member|reader|admin)\"", out)))
-        roles = sorted({a or b for a, b in roles})
-        return p.returncode, roles, out
-
-    cases = [("own-member-only", ["own-member"], ["member"]), ("own-reader-only", ["own-reader"], ["reader"]),
-             ("own-both-is-member", ["own-member", "own-reader"], ["member"]), ("own-other-group-refused", ["something-else"], None),
-             ("own-no-group-refused", [], None), ("own-no-claim-refused", None, None)]
-    for name, groups, want in cases:
-        rc, roles, out = engine(groups)
-        if want is None:
-            result(name, rc != 0 and not roles, "rc=%s roles=%s %s" % (rc, roles, out.strip()[-160:].replace("\n", " | ")))
-        else:
-            result(name, rc == 0 and roles == want, "rc=%s roles=%s want=%s %s" % (rc, roles, want, "" if rc == 0 else out.strip()[-160:].replace("\n", " | ")))
-    print("PROOF-own-engine-sample", engine(["own-member", "own-reader"])[2].strip()[:600].replace("\n", " | "))
+    """identityProvider.mode own (README, "Roles"): the chart's own-mode mapping through Keystone's mapping engine, in own-engine.py (also runnable alone)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("own_engine", os.path.join(os.path.dirname(os.path.abspath(__file__)), "own-engine.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    m.RESULTS = RESULTS
+    m.run_cases(json.load(open(os.path.join(RENDERED, "own-mapping.json"))), "keystone")
 
 
 def main():
