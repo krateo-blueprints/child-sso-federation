@@ -39,12 +39,12 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- end -}}
 {{/* identityProvider.mode own: the realm groups that give a Keystone role. {member, reader, memberClaim, readerClaim}: the bare names (what the
      realm job creates) and the values the groups claim carries (the path "/x" when groupsFullPath is true, else "x"). Empty member = the first mfa
-     admin group, or `openstack-members` when mfa is off (the realm job creates it; nobody is in it until an administrator adds accounts). A nested path is refused: the job creates top-level groups only. */}}
+     admin group. A nested path is refused: the job creates top-level groups only. */}}
 {{- define "child-sso.own.groups" -}}
 {{- $g := (.Values.keystone.groups | default dict) -}}
 {{- $m := ($g.member | default "" | toString | trim | trimPrefix "/") -}}
 {{- if not $m -}}{{- if .Values.mfa.enabled -}}{{- $m = (include "child-sso.mfa.adminGroup" . | trim | trimPrefix "/") -}}{{- end -}}{{- end -}}
-{{- if not $m -}}{{- $m = "openstack-members" -}}{{- end -}}
+{{- if not $m -}}{{- fail "keystone.groups.member is empty and mfa.enabled is false: nobody would be let in to OpenStack. Name the realm group whose members get the member role (keystone.groups.member)" -}}{{- end -}}
 {{- $r := ($g.reader | default "" | toString | trim | trimPrefix "/") -}}
 {{- range $n := list $m $r -}}
 {{- if and $n (or (contains "/" $n) (contains "," $n) (contains ";" $n) (regexMatch "[\\x00-\\x1f\\x7f\"\\\\]" $n)) -}}{{- fail (printf "keystone.groups: %q must be a top-level group name: no /, comma, semicolon, quote or backslash inside it" $n) -}}{{- end -}}

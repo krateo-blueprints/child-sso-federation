@@ -53,17 +53,13 @@ tests:
       - matchRegex:
           path: data["keystone-identity.yaml"]
           pattern: 'any_one_of:\n +- "/own-member"\n'
-  - it: no member group and mfa off defaults to openstack-members, which the realm job creates (nobody is in it until an administrator adds accounts)
+  - it: no member group and no mfa group is refused, there would be nobody
     template: templates/50-job-realm-apply.yaml
     set:
       mfa.enabled: false
-    documentSelector:
-      path: kind
-      value: ConfigMap
     asserts:
-      - matchRegex:
-          path: data["run.sh"]
-          pattern: 'for G in openstack-members; do'
+      - failedTemplate:
+          errorPattern: 'nobody would be let in'
   - it: reader equal to member is refused
     template: templates/50-job-realm-apply.yaml
     set:
