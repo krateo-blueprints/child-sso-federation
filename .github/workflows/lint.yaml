@@ -199,3 +199,24 @@ jobs:
           set -euo pipefail
           sed -i "s/CHART_VERSION/0.0.0/g" helm/child-sso-federation/Chart.yaml
           python3 -I hack/validate-neutron-kog.py helm/child-sso-federation
+
+  # Every operator object this chart writes (keycloak, keycloak-config-kog, keystone, neutron twice, cinder) is checked,
+  # key by key, against the values.schema.json of the operator chart pinned for it. core-provider builds each object's CRD
+  # from that schema, and the API server refuses an object with an undeclared key ("field not declared in schema"), which
+  # stops the bootstrap job. The Keystone object as 0.3.0 wrote it (four undeclared keys) is the planted control.
+  operator-objects-schema:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet jsonschema pyyaml
+      - name: validate the operator objects against the pinned operators' schemas
+        run: |
+          set -euo pipefail
+          sed -i "s/CHART_VERSION/0.0.0/g" helm/child-sso-federation/Chart.yaml
+          python3 -I hack/validate-operator-objects.py helm/child-sso-federation
