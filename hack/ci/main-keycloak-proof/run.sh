@@ -119,7 +119,7 @@ wait_for() { local what=$1; shift; for i in $(seq 1 90); do "$@" >/dev/null 2>&1
 wait_for keycloak curl -fsS --cacert "$W/certs/ca.crt" https://kc.proof.test:8443/realms/master
 wait_for keystone curl -fsS -H 'Host: keystone.proof.test' http://127.0.0.1:5000/v3
 wait_for horizon curl -sS -o /dev/null -H 'Host: horizon.proof.test' http://127.0.0.1:8000/auth/login/
-wait_for horizon-ctl curl -sS -o /dev/null -H 'Host: horizon-ctl.proof.test' http://127.0.0.1:8001/auth/login/
+wait_for horizon-ctl curl -fsS -o /dev/null -H 'Host: horizon-ctl.proof.test' http://127.0.0.1:8001/auth/login/
 docker logs keystone 2>&1 | grep -a '^PROOF-DIRECTIVE' || true
 
 python3 -m pip install -q requests pyyaml pyjwt cryptography
