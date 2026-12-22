@@ -10,7 +10,7 @@ CA = os.environ["CA"]
 KC = "https://kc.proof.test:8443"
 REALM = "main"
 ISSUER = f"{KC}/realms/{REALM}"
-MAP = {"keystone.proof.test": 5000, "horizon.proof.test": 8000}
+MAP = {"keystone.proof.test": 5000, "horizon.proof.test": 8000, "horizon-ctl.proof.test": 8001}
 KS_ADMIN = "http://127.0.0.1:5000/v3"
 CLIENT = os.environ["CLIENT_ID"]
 OTHER_CLIENT = os.environ["OTHER_CLIENT_ID"]
@@ -211,14 +211,20 @@ def setup_keystone():
     return t, d, p
 
 
-def horizon_login(token):
+KEYSTONE_PUBLIC_REFERER = "https://keystone.proof.test/"
+
+
+def horizon_login(token, referer=KEYSTONE_PUBLIC_REFERER, host="horizon.proof.test"):
+    """What a browser does after Keystone's WebSSO page: POST the token to Horizon, WITH the Referer header a real browser sends (Keystone's public
+    address, the page the form came from). Horizon takes Keystone's address from it unless WEBSSO_USE_HTTP_REFERER is off."""
     br = Browser()
-    r = br.req("POST", "https://horizon.proof.test/auth/websso/", data={"token": token})
+    h = {"Referer": referer} if referer else None
+    r = br.req("POST", f"https://{host}/auth/websso/", data={"token": token}, headers=h)
     return br, r
 
 
-def horizon_alive(br):
-    r = br.req("GET", "https://horizon.proof.test/api/keystone/user-session/", headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"})
+def horizon_alive(br, host="horizon.proof.test"):
+    r = br.req("GET", f"https://{host}/api/keystone/user-session/", headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"})
     return r.status_code == 200 and "application/json" in r.headers.get("Content-Type", ""), r.status_code
 
 
@@ -256,6 +262,52 @@ POLICY = """"identity:create_application_credential": "!"
 """
 if RENDERED:
     POLICY = open(os.path.join(RENDERED, "ks", "policy.yaml")).read()   # the chart's own policy.yaml
+
+
+def case_referer(user):
+    """Horizon and the Referer (WEBSSO_USE_HTTP_REFERER). A real browser sends Keystone's PUBLIC address as Referer with the token; with the setting
+    on (Horizon's default) Horizon would check the token THERE, which its pod cannot reach from inside here (nothing answers at that name in
+    Horizon's network), and with any Referer a foreign page could choose the address Horizon contacts. The chart turns the setting off.
+    (a) the chart's setting, the real Referer: signed in, one project. (b) CONTROL: the same Horizon with the setting on, same Referer, the
+    public address unreachable from Horizon: must NOT be signed in (else the proof cannot see the difference). (c) the chart's setting, a foreign
+    Referer: signed in anyway, and Horizon's log never mentions the foreign address."""
+    def token():
+        br = Browser()
+        st, t, _, _ = websso(br, user)
+        assert t, "no token from WebSSO"
+        return t
+
+    t = token()
+    br, _ = horizon_login(t)
+    ok_a, code_a = horizon_alive(br)
+    projects = requests.get(f"{KS_ADMIN}/auth/projects", headers={"X-Auth-Token": t}, timeout=30).json().get("projects", [])
+    result("referer-a-setting-real-referer", ok_a and len(projects) == 1,
+           f"Referer {KEYSTONE_PUBLIC_REFERER}: Horizon session alive={ok_a}({code_a}); projects the token can be scoped to={len(projects)}")
+    t = token()
+    br, r = horizon_login(t, host="horizon-ctl.proof.test")
+    ok_b, code_b = horizon_alive(br, host="horizon-ctl.proof.test")
+    log_b = subprocess.run(["docker", "logs", "horizon-ctl"], capture_output=True, text=True)
+    text_b = log_b.stdout + log_b.stderr
+    markers = ("Max retries exceeded", "Name or service not known", "Failed to resolve", "Connection refused", "ConnectTimeout", "NewConnectionError",
+               "ConnectionError", "Unable to establish connection", "Temporary failure in name resolution")
+    reason = [m for m in markers if m in text_b]
+    names_public = "keystone.proof.test" in text_b
+    result("referer-b-control-setting-on", (not ok_b) and bool(reason) and names_public,
+           f"same Horizon with WEBSSO_USE_HTTP_REFERER on, same Referer, Keystone's public address not reachable from Horizon: session alive={ok_b}({code_b}) (must be False); "
+           f"reason in the log: {reason} naming keystone.proof.test={names_public} (both must be present)")
+    # b2: the SAME Horizon, setting still on, only the Referer differs: Keystone's INTERNAL address, the one Horizon reaches (OPENSTACK_KEYSTONE_URL).
+    # b and b2 differ in nothing but the Referer, so b failed because of the address and not because this second Horizon refuses for another reason.
+    t = token()
+    br, r = horizon_login(t, referer="http://keystone:5000/", host="horizon-ctl.proof.test")
+    ok_b2, code_b2 = horizon_alive(br, host="horizon-ctl.proof.test")
+    result("referer-b2-control-reachable-referer", ok_b2,
+           f"same Horizon (setting on), Referer http://keystone:5000/ (the internal address Horizon reaches): session alive={ok_b2}({code_b2}) (must be True)")
+    t = token()
+    br, _ = horizon_login(t, referer="https://evil.example/")
+    ok_c, code_c = horizon_alive(br)
+    log = subprocess.run(["docker", "logs", "horizon"], capture_output=True, text=True)
+    mentioned = "evil.example" in (log.stdout + log.stderr)
+    result("referer-c-foreign-referer", ok_c and not mentioned, f"Referer https://evil.example/: Horizon session alive={ok_c}({code_c}); the foreign address appears in Horizon's log={mentioned}")
 
 
 def case_g(kcadm, uid, gids, at, proj):
@@ -677,6 +729,7 @@ def main():
     # requirement: the account appeared at first sign-in without a manual step
     u_count, f_count = counts()
     result("f-account", f_count >= 1, f"federated_user rows after first sign-in={f_count}")
+    case_referer("alice")
 
     # (c) outsiders: refused, nothing created
     before = counts()
