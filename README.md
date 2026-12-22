@@ -212,7 +212,7 @@ What this chart does with it:
   logout session already marks as logged out. It is not documented behaviour (we found no mention of it in Keycloak's documentation)
   and we have not reported it. The client has one back-channel URL, Horizon's; Horizon's receiver ends the module's session for
   every token it gets (it forwards the token to Keystone, whose module deletes the session of that token's `sid`: seen in the
-  module's log), so the sessions that got a token end at once. The others are never told. Effect: every Horizon session and every
+  module's log), so the sessions that got a token end within seconds (the proof's check, made a few seconds after the call, saw a token page in both browsers in some runs and in one in others: the receiver's forward takes a few seconds). The others are never told. Effect: every Horizon session and every
   Keystone token of the user ended within seconds (Horizon matches sessions by user, not by session), but the Apache module's own
   session of a browser whose session got no token stayed and could fetch a new Keystone token without a sign-in, because the module
   keeps the groups from the sign-in and does not ask the issuer again. A second client for Keystone would not help (the issuer
