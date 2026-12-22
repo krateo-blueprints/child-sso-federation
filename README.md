@@ -354,6 +354,14 @@ What is in the records: a sign-in with its outcome (`identity.authenticate`), an
 identifies the user by its own user id only, never by name. The records also carry the address of the browser that signed in, which is personal data:
 decide who may read Keystone's log and for how long it is kept before you switch this on. Nothing here ships, stores or rotates the log.
 
+## What CI checks of the objects this chart writes
+
+Every operator object (keycloak, keycloak-config-kog, keystone, neutron, cinder) and the Openstack object are checked, key by key, against the
+`values.schema.json` of the chart pinned for them (the job `operator-objects-schema`, `hack/validate-operator-objects.py`): a key the schema does
+not declare is an error, because the API server refuses such an object. **What this does not see:** the umbrella schema of the Openstack object
+leaves `componentValues.horizon` and `componentValues.keystone` free-form, so the keys under them (the Apache blocks, `conf.keystone`, Horizon's
+`local_settings`, the audit settings) are not checked against anything by this job. The script prints that list on every run.
+
 ## Back-channel logout (off by default)
 
 `keystone.backchannelLogout.enabled: true` makes signing out of the platform end the user's Horizon and Keystone
