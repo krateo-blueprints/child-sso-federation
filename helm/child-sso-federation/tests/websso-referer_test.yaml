@@ -1,0 +1,29 @@
+# Horizon asks Keystone at the address of the browser's Referer unless WEBSSO_USE_HTTP_REFERER is off; the Openstack object turns it off (0, not
+# false: the horizon chart writes the value into local_settings as it is) in both identity provider modes.
+suite: Horizon does not take Keystone's address from the Referer
+templates:
+  - templates/61-job-openstack-instantiate.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: own mode, the line is in the Openstack object beside auth
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'raw:\n\s+WEBSSO_USE_HTTP_REFERER: 0\n\s+auth:\n'}
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'WEBSSO_USE_HTTP_REFERER: (false|False|"0"|true)'}
+  - it: external mode, the line is in the Openstack object beside auth
+    set:
+      identityProvider.mode: external
+      identityProvider.external.issuer: https://sso.example.test/realms/main
+      identityProvider.external.clientId: child-acme.one-os
+      identityProvider.external.group: /child:acme.one:member
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'raw:\n\s+WEBSSO_USE_HTTP_REFERER: 0\n\s+auth:\n'}
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'WEBSSO_USE_HTTP_REFERER: (false|False|"0"|true)'}

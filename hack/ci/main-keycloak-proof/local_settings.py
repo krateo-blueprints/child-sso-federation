@@ -12,6 +12,8 @@ OPENSTACK_ENDPOINT_TYPE = "publicURL"
 WEBSSO_ENABLED = True
 WEBSSO_INITIAL_CHOICE = "openid"
 WEBSSO_KEYSTONE_URL = "https://keystone.proof.test/v3"
+# the same line the chart sets (files/openstack-cr-external.yaml, componentValues.horizon...config.raw): Horizon asks Keystone at its configured address, not at the Referer
+WEBSSO_USE_HTTP_REFERER = 0
 WEBSSO_CHOICES = (("credentials", "Keystone Credentials"), ("openid", "Platform"))
 WEBSSO_IDP_MAPPING = {"openid": ("platform", "openid")}
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

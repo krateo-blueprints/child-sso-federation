@@ -118,6 +118,13 @@ __HORIZON_CA__          local_settings:
               secure_proxy_ssl_header: true
               csrf_trusted_origins:
                 - https://__HORIZON_HOST__
+              # Horizon posts the sign-in token to Keystone to check it. With WEBSSO_USE_HTTP_REFERER on (Horizon's default) it asks Keystone at the
+              # address in the browser's Referer header, which is Keystone's PUBLIC address: the Horizon pod would have to reach it from inside
+              # (DNS, gateway, certificate, network rule), and a page on any other site could choose the address Horizon contacts. Off, Horizon
+              # always asks Keystone at the address it is configured with (the internal one). 0, not false: the chart writes the value into
+              # the Python file as it is.
+              raw:
+                WEBSSO_USE_HTTP_REFERER: 0
               auth:
                 sso:
                   enabled: true

@@ -261,6 +261,22 @@ render for this chart's Openstack object (`render-from-chart.py`).
 5. The group check with the real group claim format of the platform's issuer.
 6. A live upgrade of an existing install (the operator charts' version change in this release).
 
+## Horizon and Keystone's address (`WEBSSO_USE_HTTP_REFERER`)
+
+After sign-in the browser posts the token to Horizon (`/auth/websso/`), and Horizon checks it with Keystone. By default Horizon takes Keystone's
+address for that check from the browser's `Referer` header, which is Keystone's **public** address: the Horizon pod would have to reach
+`https://keystone.<domain>` from inside the cluster (DNS, gateway, certificate, network rule) or sign-in ends with "Invalid credentials", and a
+page on another site could choose the address Horizon contacts. The Openstack object this chart renders therefore sets
+`componentValues.horizon.conf.horizon.local_settings.config.raw.WEBSSO_USE_HTTP_REFERER: 0` (0, not false: the horizon chart writes the value into the
+Python file as it is), in both identity provider modes, so Horizon always asks Keystone at the address it is configured with. The proof sends the
+Referer a real browser sends, and shows three cases: with the setting, signed in with one project; the same Horizon with the setting on and Keystone's public
+address unreachable from it, which must NOT be signed in (the control that shows the proof sees the difference); and with the setting a foreign Referer, signed
+in, with the foreign address never contacted.
+
+**Before you upgrade.** The Openstack object is created once and never re-patched (see "Who owns the `Openstack` object"), so an installation whose
+object was created by an earlier release does not get this line by this upgrade: add it to that object's `componentValues.horizon...config.raw`, or
+recreate the object.
+
 ## Back-channel logout (off by default)
 
 `keystone.backchannelLogout.enabled: true` makes signing out of the platform end the user's Horizon and Keystone
