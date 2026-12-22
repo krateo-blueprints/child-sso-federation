@@ -32,7 +32,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["keystone-identity.yaml"]
-          pattern: 'kind: IdentityMapping\n(.*\n)*          - user:\n              name: "\{0\}"\n              email: "\{1\}"\n(.*\n)*        remote:\n          - type: OIDC-preferred_username\n          - type: OIDC-email\n---'
+          pattern: 'kind: IdentityMapping\n(.*\n)*          - user:\n              name: "\{0\}"\n              email: "\{1\}"\n(.*\n)*        remote:\n          - type: OIDC-preferred_username\n          - type: OIDC-email\n          - type: OIDC-groups\n            any_one_of:\n              - "g"\n---'
       - notMatchRegex:
           path: data["keystone-identity.yaml"]
           pattern: 'OIDC-sub|id: "\{2\}"'
@@ -94,7 +94,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["keystone-identity.yaml"]
-          pattern: 'kind: IdentityMapping\n(.*\n)*          - user:\n              id: "\{2\}"\n              name: "\{0\}"\n              email: "\{1\}"\n(.*\n)*        remote:\n          - type: OIDC-preferred_username\n          - type: OIDC-email\n          - type: OIDC-sub\n---'
+          pattern: 'kind: IdentityMapping\n(.*\n)*          - user:\n              id: "\{2\}"\n              name: "\{0\}"\n              email: "\{1\}"\n(.*\n)*        remote:\n          - type: OIDC-preferred_username\n          - type: OIDC-email\n          - type: OIDC-sub\n          - type: OIDC-groups\n            any_one_of:\n              - "g"\n---'
   - it: the schema refuses a non-boolean switch
     set:
       keystone.backchannelLogout.enabled: "yes"

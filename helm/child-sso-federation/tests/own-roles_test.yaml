@@ -54,14 +54,14 @@ tests:
           path: data["keystone-identity.yaml"]
           pattern: 'any_one_of:\n +- "/own-member"\n'
   - it: no member group and no mfa group is refused, there would be nobody
-    template: templates/10-job-preflight-image-freshness.yaml
+    template: templates/50-job-realm-apply.yaml
     set:
       mfa.enabled: false
     asserts:
       - failedTemplate:
           errorPattern: 'nobody would be let in'
   - it: reader equal to member is refused
-    template: templates/10-job-preflight-image-freshness.yaml
+    template: templates/50-job-realm-apply.yaml
     set:
       keystone.groups.member: x
       keystone.groups.reader: /x
@@ -69,7 +69,7 @@ tests:
       - failedTemplate:
           errorPattern: 'must differ'
   - it: a group name with a separator is refused
-    template: templates/10-job-preflight-image-freshness.yaml
+    template: templates/50-job-realm-apply.yaml
     set:
       keystone.groups.member: "a;b"
     asserts:
