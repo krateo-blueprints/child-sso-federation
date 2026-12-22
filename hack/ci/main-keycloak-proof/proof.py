@@ -516,8 +516,9 @@ def case_roles(uid, gids):
                 for loc in r_["local"]:
                     for pr in loc.get("projects", []):
                         pr.pop("domain", None)
-        r = ks("PUT", f"/OS-FEDERATION/mappings/{ci['mapping_id']}", ks_admin_token(), json={"mapping": body})
-        assert r.status_code in (200, 201), r.text
+        # Keystone's PUT creates a mapping and answers 409 for one that exists: replacing it is a PATCH, with the whole mapping
+        r = ks("PATCH", f"/OS-FEDERATION/mappings/{ci['mapping_id']}", ks_admin_token(), json={"mapping": body})
+        assert r.status_code == 200, r.text
 
     def rule_count():
         return len(ci["rules"])
