@@ -294,10 +294,13 @@ before the timeout exit; use it to print a named cause (for example a CRD that i
 {{- $issuer := $e.issuer | default "" | toString -}}
 {{- if not $issuer -}}{{- fail "identityProvider.external.issuer is required when identityProvider.mode=external (the platform's OIDC issuer, exactly as its tokens carry it); set it, or set identityProvider.mode=own" -}}{{- end -}}
 {{- /* Characters a URL may carry without quoting: the issuer goes unquoted into YAML and into an Apache directive, and the jwksUri into YAML. */ -}}
-{{- if not (regexMatch "^https://[A-Za-z0-9._~:@%+-]+(/[A-Za-z0-9._~:@%+/-]*[A-Za-z0-9._~:@%+-])?$" $issuer) -}}{{- fail (printf "identityProvider.external.issuer %q must be an https URL without a query, a fragment or a trailing slash, made only of letters, digits and . _ ~ : @ %% + - / (it is compared byte for byte with the issuer of the tokens, and written into YAML and an Apache directive)" $issuer) -}}{{- end -}}
+{{- if not (regexMatch "^https://[A-Za-z0-9._~:@%+-]+(/[A-Za-z0-9._~:@%+/-]*[A-Za-z0-9._~:@%+-])?$" $issuer) -}}{{- fail "identityProvider.external.issuer must be an https URL without a query, a fragment or a trailing slash, made only of letters, digits and . _ ~ : @ % + - / (it is compared byte for byte with the issuer of the tokens, and written into YAML and an Apache directive)" -}}{{- end -}}
+{{- /* A URL may carry a user and a password before the host (user:password@host); an issuer never does. */ -}}
+{{- if contains "@" (first (splitList "/" (last (splitList "://" $issuer)))) -}}{{- fail "identityProvider.external.issuer must not contain a user or password" -}}{{- end -}}
 {{- $jwks := $e.jwksUri | default "" | toString -}}
 {{- if not $jwks -}}{{- $jwks = printf "%s/protocol/openid-connect/certs" $issuer -}}{{- end -}}
-{{- if not (regexMatch "^https://[A-Za-z0-9._~:@%+-]+(/[A-Za-z0-9._~:@%+/-]*)?$" $jwks) -}}{{- fail (printf "identityProvider.external.jwksUri %q must be an https URL without a query or a fragment, made only of letters, digits and . _ ~ : @ %% + - /" $jwks) -}}{{- end -}}
+{{- if not (regexMatch "^https://[A-Za-z0-9._~:@%+-]+(/[A-Za-z0-9._~:@%+/-]*)?$" $jwks) -}}{{- fail "identityProvider.external.jwksUri must be an https URL without a query or a fragment, made only of letters, digits and . _ ~ : @ % + - /" -}}{{- end -}}
+{{- if contains "@" (first (splitList "/" (last (splitList "://" $jwks)))) -}}{{- fail "identityProvider.external.jwksUri must not contain a user or password" -}}{{- end -}}
 {{- $client := $e.clientId | default "" | toString -}}
 {{- if not $client -}}{{- fail "identityProvider.external.clientId is required when identityProvider.mode=external (the OIDC client id of this child's public client)" -}}{{- end -}}
 {{- if not (regexMatch "^[A-Za-z0-9._:@-]+$" $client) -}}{{- fail (printf "identityProvider.external.clientId %q may hold only letters, digits and . _ : @ -" $client) -}}{{- end -}}
