@@ -175,6 +175,10 @@ jobs:
           [ "$rc" = 1 ] || { echo "::error::the fixture with observeApiRef must make the check exit 1, got $rc"; exit 1; }
       - name: pinned keystone and neutron KOG charts declare no delegating apiRef
         run: python3 -I hack/check-no-delegating-apiref.py helm/child-sso-federation
+      - name: the sign-in proof runs the chart's default Keystone image
+        run: |
+          python3 -I hack/check-proof-image-is-default.py --self-test
+          python3 -I hack/check-proof-image-is-default.py
 
   # The platform neutron-kog Composition this chart renders is checked against the chart it instantiates: pulled by
   # version AND digest, its spec validated against that chart's values schema, and the chart rendered with it to assert the
