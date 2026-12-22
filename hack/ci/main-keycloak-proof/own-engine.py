@@ -20,14 +20,18 @@ def render_own_mapping(chart):
     child = os.path.join(tmp, "child")
     shutil.copytree(chart, child)
     p = os.path.join(child, "Chart.yaml")
-    open(p, "w").write(open(p).read().replace("CHART_VERSION", "0.0.0"))
+    text = open(p).read()
+    open(p, "w").write(text.replace("CHART_VERSION", "0.0.0"))
     vals = {"baseHost": "proof.test", "tenantUser": {"username": ""},
             "openstack": {"compositionVersion": "0.3.77", "underlayMTU": 1460, "osInterface": "internal", "project": "tenant-project", "domain": "keycloak"},
             "mfa": {"username": "unused", "adminGroup": "unused"}, "inCluster": {"keystoneAuthUrl": "http://keystone:5000/v3"},
             "keystone": {"groups": {"member": "own-member", "reader": "own-reader"}}}
     vf = os.path.join(tmp, "v.yaml")
     yaml.safe_dump(vals, open(vf, "w"))
-    out = subprocess.run(["helm", "template", "t", child, "-f", vf], capture_output=True, text=True, check=True).stdout
+    r = subprocess.run(["helm", "template", "t", child, "-f", vf], capture_output=True, text=True)
+    if r.returncode:
+        raise SystemExit("helm template failed: " + r.stderr[-800:])
+    out = r.stdout
     for d in yaml.safe_load_all(out):
         if d and d["kind"] == "ConfigMap" and "keystone-identity.yaml" in (d.get("data") or {}):
             for o in yaml.safe_load_all(d["data"]["keystone-identity.yaml"]):
