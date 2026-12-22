@@ -146,7 +146,8 @@ schemas = {}
 bad = []
 for cm, key, o in objects:
     ckey, cname = KINDS[o["kind"]]
-    schemas.setdefault(ckey, schema_of(ckey, cname))
+    if ckey not in schemas:
+        schemas[ckey] = schema_of(ckey, cname)
     want = "composition.krateo.io/v" + vals["charts"][ckey]["version"].replace(".", "-")
     check(o["apiVersion"] == want, f"{o['kind']} {o['metadata']['name']} ({cm}/{key}): apiVersion {o['apiVersion']} is derived from the pinned chart {vals['charts'][ckey]['version']}")
     un = undeclared(schemas[ckey], o.get("spec", {}), schemas[ckey], "spec")
