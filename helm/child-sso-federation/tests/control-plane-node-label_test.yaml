@@ -1,5 +1,6 @@
 # openstack.controlPlaneNodeLabel: the label that selects the OpenStack control-plane nodes, written into both Openstack CR files as
 # spec.scheduling.controlPlaneNodeLabel (openstack >= 0.3.77). Default kubernetes.io/os=linux; key and value together, never empty.
+# The refusals come from values.schema.json (the message names the path /openstack/controlPlaneNodeLabel); the render-time check in _helpers.tpl is the second line.
 suite: openstack.controlPlaneNodeLabel reaches the Openstack CR in both modes
 set:
   baseHost: tenant.example.com
@@ -65,35 +66,35 @@ tests:
       openstack.controlPlaneNodeLabel.value: null
     asserts:
       - failedTemplate:
-          errorPattern: 'openstack\.controlPlaneNodeLabel'
+          errorPattern: "/openstack/controlPlaneNodeLabel"
   - it: a value without a key is refused
     set:
       openstack.controlPlaneNodeLabel.key: null
       openstack.controlPlaneNodeLabel.value: pool
     asserts:
       - failedTemplate:
-          errorPattern: 'openstack\.controlPlaneNodeLabel'
+          errorPattern: "/openstack/controlPlaneNodeLabel"
   - it: an empty value is refused
     set:
       openstack.controlPlaneNodeLabel.key: example.com/pool
       openstack.controlPlaneNodeLabel.value: ""
     asserts:
       - failedTemplate:
-          errorPattern: 'openstack\.controlPlaneNodeLabel'
+          errorPattern: "/openstack/controlPlaneNodeLabel"
   - it: an empty pair is refused
     set:
       openstack.controlPlaneNodeLabel.key: ""
       openstack.controlPlaneNodeLabel.value: ""
     asserts:
       - failedTemplate:
-          errorPattern: 'openstack\.controlPlaneNodeLabel'
+          errorPattern: "/openstack/controlPlaneNodeLabel"
   - it: a key that is not a label key is refused
     set:
       openstack.controlPlaneNodeLabel.key: "bad key"
       openstack.controlPlaneNodeLabel.value: v
     asserts:
       - failedTemplate:
-          errorPattern: 'openstack\.controlPlaneNodeLabel'
+          errorPattern: "/openstack/controlPlaneNodeLabel"
   - it: a version below 0.3.77 is refused naming the field and the floor
     set:
       openstack.compositionVersion: "0.3.76"
