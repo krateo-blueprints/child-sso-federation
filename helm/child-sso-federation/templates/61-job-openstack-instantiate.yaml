@@ -120,14 +120,18 @@ subjects:
        exit 0; not ours -> exit 1, because the federation settings were then not applied. openstack.adoptExisting is the operator's
        assertion that a CR without the marker was made by an older version of this job: the job then adds the label only. */ -}}
 {{- $script := printf `set -eu
-NS="%s"
-ADOPT="%s"
+NS="%[1]s"
+ADOPT="%[2]s"
 KEY="krateo.io/created-by"
 VAL="child-sso-federation"
-if out=$(kubectl create -f /manifests/openstack.yaml 2>&1); then
+# The CRD must serve the version the CR names AND be Established: on an upgrade core-provider serves the new version some time after this
+# Job starts, and the first create is repeated for a short limited time while the API server does not yet know the type (files/lib-kube.sh).
+csso_wait_crd openstacks.composition.krateo.io "%[3]s" %[4]d || exit 1
+if csso_first_apply kubectl create -f /manifests/openstack.yaml; then
   echo "[openstack-instantiate] created the Openstack CR with FINAL federation componentValues (once)"
   exit 0
 fi
+out="$CSSO_OUT"
 case "$out" in
   *AlreadyExists*) ;;
   *) echo "[openstack-instantiate] create failed: $out" >&2; exit 1 ;;
@@ -144,7 +148,8 @@ if [ -z "$have" ] && [ "$ADOPT" = "true" ]; then
 fi
 echo "[openstack-instantiate] an Openstack CR 'openstack' exists in $NS that this chart did not create ($KEY is '${have:-absent}'); the federation settings were NOT applied. Delete it so this job can create it, or, if an older version of this job created it, set openstack.adoptExisting=true to label it as ours (an assertion by the operator; the spec is not changed)" >&2
 exit 1
-` $ns (.Values.openstack.adoptExisting | default false | toString) }}
+` $ns (.Values.openstack.adoptExisting | default false | toString) (include "child-sso.openstack.compositionVersion" . | trimPrefix "composition.krateo.io/") (int .Values.waitTimeoutSeconds) }}
+{{- $script = printf "%s\n%s" (.Files.Get "files/lib-kube.sh") $script }}
 {{- $suffix := (printf "%s%s" $cr $script | sha256sum | trunc 8) }}
 apiVersion: v1
 kind: ConfigMap

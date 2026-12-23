@@ -27,6 +27,9 @@ case "$1" in
   label)
     echo "$4" | sed 's/^krateo.io\/created-by=//' > "$STATE/label"; exit 0 ;;
   get)
+    if [ "$2" = "crd" ]; then
+      case "$*" in *served*) echo true ;; *Established*) echo True ;; esac; exit 0
+    fi
     [ -f "$STATE/label" ] && tr -d '\n' < "$STATE/label"; exit 0 ;;
 esac
 echo "unexpected kubectl $*" >&2; exit 2
@@ -68,6 +71,8 @@ class Instantiate(unittest.TestCase):
         env = dict(os.environ, PATH=os.path.join(self.dir, "bin") + ":" + os.environ["PATH"], STATE=self.state, MANIFEST=manifest)
         r = subprocess.run(["/bin/sh", script], capture_output=True, text=True, env=env)
         calls = open(os.path.join(self.state, "calls")).read().splitlines() if os.path.exists(os.path.join(self.state, "calls")) else []
+        # the CRD wait asks for the served version and Established first; the tests below are about writes
+        calls = [c for c in calls if not c.startswith("get crd ")]
         return r, calls, docs
 
     def read(self, name):

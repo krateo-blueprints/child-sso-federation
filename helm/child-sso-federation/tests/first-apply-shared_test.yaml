@@ -1,0 +1,30 @@
+suite: jobs 10 and 61 share one wait and one repeated first apply
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  waitTimeoutSeconds: 1234
+tests:
+  - it: the preflight Job carries the shared functions, waits for served and Established, and applies every kind through the repeated first apply
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_wait_crd\(\) \{'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_first_apply\(\) \{'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'wait_version\(\) \{ csso_wait_crd "\$1" "\$2" 1234 \|\| exit 1; \}'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_apply_or_die kubectl apply --server-side --force-conflicts -f /manifests/keystone-kog.yaml'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_apply_or_die kubectl apply --server-side --force-conflicts -f /manifests/keystone-identity.yaml'}
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: '(^|\n)kubectl apply'}
+  - it: the instantiate Job carries the same functions, waits for the served version of the CR it creates, and creates through the repeated first apply
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_first_apply\(\) \{'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_wait_crd openstacks\.composition\.krateo\.io "v0-3-77" 1234 \|\| exit 1'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_first_apply kubectl create -f /manifests/openstack\.yaml'}
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: '(^|\n)if out=\$\(kubectl create'}
