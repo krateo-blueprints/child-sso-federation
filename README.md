@@ -384,6 +384,13 @@ driver, the format, the opt-out). The object is recognised by the label `krateo.
 
 CI proves this against the real Openstack CRD that the real core-provider generates (`hack/ci/owned-fields/`).
 
+## The sign-in proof behind the platform's own sign-in steps
+
+`hack/ci/main-keycloak-proof` also runs with the realm's sign-in flows of the `krateo-keycloak-realm` chart (`stepUpLadder.realmFlow`): the proof's realm is created
+from `fixtures/realm-flow-<chart version>.json`, which holds flows only (made by `reduce-realm-export.py` from a partial export; an allow-list drops everything
+else, and `hack/check-realm-fixture.py` fails the pull request on anything but flows). `hack/check-realm-fixture-fresh.py` warns on a pull request, and fails the
+weekly run, when the newest released chart defines other flows than the fixture's version.
+
 ## What CI checks of the objects this chart writes
 
 Every operator object (keycloak, keycloak-config-kog, keystone, neutron, cinder) and the Openstack object are checked, key by key, against the
