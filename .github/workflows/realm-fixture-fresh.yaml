@@ -1,0 +1,29 @@
+name: realm-fixture-fresh
+# The realm fixture of the sign-in proof (hack/ci/main-keycloak-proof/fixtures) is made from one version of the krateo-keycloak-realm chart. When the
+# newest released chart defines other sign-in flows, the proof would go on testing the old ones: a pull request is warned, the weekly run fails.
+on:
+  pull_request:
+    paths:
+      - "hack/ci/main-keycloak-proof/**"
+      - "hack/check-realm-fixture*.py"
+      - ".github/workflows/realm-fixture-fresh.yaml"
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: the fixture holds nothing but flows (planted controls first)
+        run: |
+          python3 -I hack/check-realm-fixture.py --self-test
+          python3 -I hack/check-realm-fixture.py
+      - name: the fixture is the newest released flows (a warning on a pull request, a failure on the weekly run)
+        run: |
+          if [ "${{ github.event_name }}" = schedule ]; then python3 -I hack/check-realm-fixture-fresh.py --fail; else python3 -I hack/check-realm-fixture-fresh.py; fi

@@ -1,0 +1,1290 @@
+{
+ "_source": {
+  "chart": "krateo-keycloak-realm",
+  "flowTemplates": "helm/krateo-keycloak-realm/templates/realmflow.yaml, stepupladder.yaml",
+  "values": "stepUpLadder.enabled=true, stepUpLadder.realmFlow=true",
+  "version": "0.25.0"
+ },
+ "attributes": {
+  "acr.loa.map": "{\"silver\":1,\"gold\":2}"
+ },
+ "authenticationFlows": [
+  {
+   "alias": "Account verification options",
+   "authenticationExecutions": [
+    {
+     "authenticator": "idp-email-verification",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "Verify Existing Account by Re-authentication",
+     "priority": 20,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Method with which to verify the existing account",
+   "id": "1c8c1e69-af5e-4202-9c5e-84fad4817837",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "Browser - Conditional 2FA",
+   "authenticationExecutions": [
+    {
+     "authenticator": "conditional-user-configured",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "conditional-credential",
+     "authenticatorConfig": "browser-conditional-credential",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "auth-otp-form",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 30,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "webauthn-authenticator",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 40,
+     "requirement": "DISABLED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "auth-recovery-authn-code-form",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 50,
+     "requirement": "DISABLED",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Flow to determine if any 2FA is required for the authentication",
+   "id": "385443c2-73fc-45a2-9d65-ecbb7cffb13a",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "Browser - Conditional Organization",
+   "authenticationExecutions": [
+    {
+     "authenticator": "conditional-user-configured",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "organization",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Flow to determine if the organization identity-first login is to be used",
+   "id": "1d5d83c2-de79-4aab-ac3a-6767595c4a58",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "Direct Grant - Conditional OTP",
+   "authenticationExecutions": [
+    {
+     "authenticator": "conditional-user-configured",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "direct-grant-validate-otp",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Flow to determine if the OTP is required for the authentication",
+   "id": "12145737-d7c1-4ce7-8d2a-618e02f14ebc",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "First Broker Login - Conditional Organization",
+   "authenticationExecutions": [
+    {
+     "authenticator": "conditional-user-configured",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "idp-add-organization-member",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Flow to determine if the authenticator that adds organization members is to be used",
+   "id": "7e11b328-e52e-4a95-ba17-2854b8ec0b47",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "First broker login - Conditional 2FA",
+   "authenticationExecutions": [
+    {
+     "authenticator": "conditional-user-configured",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "conditional-credential",
+     "authenticatorConfig": "first-broker-login-conditional-credential",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "auth-otp-form",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 30,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "webauthn-authenticator",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 40,
+     "requirement": "DISABLED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "auth-recovery-authn-code-form",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 50,
+     "requirement": "DISABLED",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Flow to determine if any 2FA is required for the authentication",
+   "id": "f085477d-1094-4001-b226-65c34227b2d7",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "Handle Existing Account",
+   "authenticationExecutions": [
+    {
+     "authenticator": "idp-confirm-link",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "Account verification options",
+     "priority": 20,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Handle what to do if there is existing account with same email/username like authenticated identity provider",
+   "id": "b15e783d-00c6-4c88-9764-df98c742421b",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "Organization",
+   "authenticationExecutions": [
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "Browser - Conditional Organization",
+     "priority": 10,
+     "requirement": "CONDITIONAL",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "id": "fdaa288e-ad1f-43ec-bb74-017bd788f992",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "Reset - Conditional OTP",
+   "authenticationExecutions": [
+    {
+     "authenticator": "conditional-user-configured",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "reset-otp",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Flow to determine if the OTP should be reset or not. Set to REQUIRED to force.",
+   "id": "52cf5203-9b2d-4278-a391-f53aeec80533",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "User creation or linking",
+   "authenticationExecutions": [
+    {
+     "authenticator": "idp-create-user-if-unique",
+     "authenticatorConfig": "create unique user config",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "Handle Existing Account",
+     "priority": 20,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Flow for the existing/non-existing user alternatives",
+   "id": "07753b12-db43-4264-9aa4-f7332f0cd567",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "Verify Existing Account by Re-authentication",
+   "authenticationExecutions": [
+    {
+     "authenticator": "idp-username-password-form",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "First broker login - Conditional 2FA",
+     "priority": 20,
+     "requirement": "CONDITIONAL",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Reauthentication of existing account",
+   "id": "f6510cff-5bae-4552-806f-e275035c5ee9",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "browser",
+   "authenticationExecutions": [
+    {
+     "authenticator": "auth-cookie",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "auth-spnego",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "DISABLED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "identity-provider-redirector",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 25,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "Organization",
+     "priority": 26,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "forms",
+     "priority": 30,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Browser based authentication",
+   "id": "e2648d1e-b28c-4af8-9ff2-3d409e50fb8c",
+   "providerId": "basic-flow",
+   "topLevel": true
+  },
+  {
+   "alias": "clients",
+   "authenticationExecutions": [
+    {
+     "authenticator": "client-secret",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "client-jwt",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "client-secret-jwt",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 30,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "client-x509",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 40,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "federated-jwt",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 50,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Base authentication for clients",
+   "id": "7628ccb3-2ce6-4f50-aa6e-449478cc41b9",
+   "providerId": "client-flow",
+   "topLevel": true
+  },
+  {
+   "alias": "direct grant",
+   "authenticationExecutions": [
+    {
+     "authenticator": "direct-grant-validate-username",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "direct-grant-validate-password",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "Direct Grant - Conditional OTP",
+     "priority": 30,
+     "requirement": "CONDITIONAL",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "OpenID Connect Resource Owner Grant",
+   "id": "0bbe4841-7a61-4375-b7ae-fbad4031c8b2",
+   "providerId": "basic-flow",
+   "topLevel": true
+  },
+  {
+   "alias": "docker auth",
+   "authenticationExecutions": [
+    {
+     "authenticator": "docker-http-basic-authenticator",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Used by Docker clients to authenticate against the IDP",
+   "id": "a55ce12e-1625-4e79-ade7-b366ab4b727c",
+   "providerId": "basic-flow",
+   "topLevel": true
+  },
+  {
+   "alias": "first broker login",
+   "authenticationExecutions": [
+    {
+     "authenticator": "idp-review-profile",
+     "authenticatorConfig": "review profile config",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "User creation or linking",
+     "priority": 20,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "First Broker Login - Conditional Organization",
+     "priority": 60,
+     "requirement": "CONDITIONAL",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Actions taken after first broker login with identity provider account, which is not yet linked to any Keycloak account",
+   "id": "2276acb7-28a7-45cc-9730-962911bc6dea",
+   "providerId": "basic-flow",
+   "topLevel": true
+  },
+  {
+   "alias": "forms",
+   "authenticationExecutions": [
+    {
+     "authenticator": "auth-username-password-form",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "Browser - Conditional 2FA",
+     "priority": 20,
+     "requirement": "CONDITIONAL",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Username, password, otp and other auth forms.",
+   "id": "5ff2146d-c48e-4f5d-8929-c0fa7b1e2757",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "krateo-portal-stepup",
+   "authenticationExecutions": [
+    {
+     "authenticator": "auth-cookie",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "identity-provider-redirector",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 25,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "krateo-portal-stepup-forms",
+     "priority": 30,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": false,
+   "description": "Krateo portal browser flow with a level-of-assurance step-up",
+   "id": "84cd5384-3c19-4e56-ad26-4588b15ce822",
+   "providerId": "basic-flow",
+   "topLevel": true
+  },
+  {
+   "alias": "krateo-portal-stepup-forms",
+   "authenticationExecutions": [
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "krateo-portal-stepup-loa1",
+     "priority": 10,
+     "requirement": "CONDITIONAL",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "krateo-portal-stepup-loa2",
+     "priority": 20,
+     "requirement": "CONDITIONAL",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": false,
+   "description": "Interactive forms (level-of-assurance ladder)",
+   "id": "3d6a5f69-0d51-409b-b463-1d52e8894003",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "krateo-portal-stepup-levels",
+   "authenticationExecutions": [
+    {
+     "authenticator": "auth-cookie",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "identity-provider-redirector",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 25,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "krateo-portal-stepup-levels-forms",
+     "priority": 30,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": false,
+   "description": "Portal browser flow: level 1 password, level 2 code or key",
+   "id": "a6cfc49f-3c9a-46a0-beb5-fb7a8a3c786d",
+   "providerId": "basic-flow",
+   "topLevel": true
+  },
+  {
+   "alias": "krateo-portal-stepup-levels-forms",
+   "authenticationExecutions": [
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "krateo-portal-stepup-levels-loa1",
+     "priority": 10,
+     "requirement": "CONDITIONAL",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "krateo-portal-stepup-levels-loa2",
+     "priority": 20,
+     "requirement": "CONDITIONAL",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": false,
+   "description": "levels: p-forms",
+   "id": "be65a241-3a00-4fc1-9e3d-03043236c2e9",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "krateo-portal-stepup-levels-loa1",
+   "authenticationExecutions": [
+    {
+     "authenticator": "conditional-level-of-authentication",
+     "authenticatorConfig": "rflow-lv-p-loa1-cond",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "auth-username-password-form",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": false,
+   "description": "levels: p-loa1",
+   "id": "4634b30b-444c-471a-90f4-f3c05903a7c4",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "krateo-portal-stepup-levels-loa2",
+   "authenticationExecutions": [
+    {
+     "authenticator": "conditional-level-of-authentication",
+     "authenticatorConfig": "rflow-lv-p-loa2-cond",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "krateo-portal-stepup-levels-loa2-have",
+     "priority": 20,
+     "requirement": "CONDITIONAL",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "krateo-portal-stepup-levels-loa2-setup",
+     "priority": 30,
+     "requirement": "CONDITIONAL",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": false,
+   "description": "levels: p-loa2",
+   "id": "d18c996c-2195-4b62-bf22-ca290ca81131",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "krateo-portal-stepup-levels-loa2-have",
+   "authenticationExecutions": [
+    {
+     "authenticator": "conditional-user-configured",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "auth-otp-form",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "webauthn-authenticator",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 30,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": false,
+   "description": "levels: p-l2-have",
+   "id": "718a469d-b8e0-4dda-ab9a-25100916c03f",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "krateo-portal-stepup-levels-loa2-setup",
+   "authenticationExecutions": [
+    {
+     "authenticator": "conditional-sub-flow-executed",
+     "authenticatorConfig": "rflow-lv-p-l2-setup-not",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "auth-otp-form",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": false,
+   "description": "levels: p-l2-setup",
+   "id": "dfc14410-e426-442a-a5cd-d149b9afdf10",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "krateo-portal-stepup-loa1",
+   "authenticationExecutions": [
+    {
+     "authenticator": "conditional-level-of-authentication",
+     "authenticatorConfig": "krateo-portal-stepup-loa1-condition",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "auth-username-password-form",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": false,
+   "description": "Level 1, password",
+   "id": "283f8028-813e-4d03-a720-047415180bb5",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "krateo-portal-stepup-loa2",
+   "authenticationExecutions": [
+    {
+     "authenticator": "conditional-level-of-authentication",
+     "authenticatorConfig": "krateo-portal-stepup-loa2-condition",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "auth-otp-form",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": false,
+   "description": "Level 2, OTP",
+   "id": "cce9636b-2986-46a3-af71-14b09e143226",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "krateo-realm-levels",
+   "authenticationExecutions": [
+    {
+     "authenticator": "auth-cookie",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "identity-provider-redirector",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 25,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "krateo-realm-levels-forms",
+     "priority": 30,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": false,
+   "description": "Realm browser flow with levels: the standard flow, and level 2 for the actions that change a factor",
+   "id": "1eec563c-d554-44ad-8142-df457e87e1ab",
+   "providerId": "basic-flow",
+   "topLevel": true
+  },
+  {
+   "alias": "krateo-realm-levels-forms",
+   "authenticationExecutions": [
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "krateo-realm-levels-loa1",
+     "priority": 10,
+     "requirement": "CONDITIONAL",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "krateo-realm-levels-loa2",
+     "priority": 20,
+     "requirement": "CONDITIONAL",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": false,
+   "description": "levels: r-forms",
+   "id": "832df390-353d-4032-923f-9b851acb4785",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "krateo-realm-levels-loa1",
+   "authenticationExecutions": [
+    {
+     "authenticator": "conditional-level-of-authentication",
+     "authenticatorConfig": "rflow-lv-r-loa1-cond",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "auth-username-password-form",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "krateo-realm-levels-loa1-2fa",
+     "priority": 30,
+     "requirement": "CONDITIONAL",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": false,
+   "description": "levels: r-loa1",
+   "id": "e017656e-61c4-4e74-b9ba-7fffd41446b2",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "krateo-realm-levels-loa1-2fa",
+   "authenticationExecutions": [
+    {
+     "authenticator": "conditional-user-configured",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "auth-otp-form",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": false,
+   "description": "levels: r-2fa",
+   "id": "2c2ad2a6-aad0-4f77-a6a8-18b8f67c23e1",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "krateo-realm-levels-loa2",
+   "authenticationExecutions": [
+    {
+     "authenticator": "conditional-level-of-authentication",
+     "authenticatorConfig": "rflow-lv-r-loa2-cond",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "krateo-realm-levels-loa2-have",
+     "priority": 20,
+     "requirement": "CONDITIONAL",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "krateo-realm-levels-loa2-setup",
+     "priority": 30,
+     "requirement": "CONDITIONAL",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": false,
+   "description": "levels: r-loa2",
+   "id": "d113dcac-c5be-47b0-b0de-f814a1c31e4d",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "krateo-realm-levels-loa2-have",
+   "authenticationExecutions": [
+    {
+     "authenticator": "conditional-user-configured",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "auth-otp-form",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "webauthn-authenticator",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 30,
+     "requirement": "ALTERNATIVE",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": false,
+   "description": "levels: r-l2-have",
+   "id": "5b7dcd97-e231-4fdd-9cff-b391bf1e2579",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "krateo-realm-levels-loa2-setup",
+   "authenticationExecutions": [
+    {
+     "authenticator": "conditional-sub-flow-executed",
+     "authenticatorConfig": "rflow-lv-r-l2-setup-not",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "auth-otp-form",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": false,
+   "description": "levels: r-l2-setup",
+   "id": "2ed62a67-323e-4a4e-99c5-ce35ec43589b",
+   "providerId": "basic-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "registration",
+   "authenticationExecutions": [
+    {
+     "authenticator": "registration-page-form",
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "registration form",
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Registration flow",
+   "id": "c9c691a7-1703-481a-8227-3450b9bd2edd",
+   "providerId": "basic-flow",
+   "topLevel": true
+  },
+  {
+   "alias": "registration form",
+   "authenticationExecutions": [
+    {
+     "authenticator": "registration-user-creation",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "registration-password-action",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 50,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "registration-recaptcha-action",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 60,
+     "requirement": "DISABLED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "registration-terms-and-conditions",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 70,
+     "requirement": "DISABLED",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Registration form",
+   "id": "69cb0614-ebbe-415b-a961-63cfb75421e4",
+   "providerId": "form-flow",
+   "topLevel": false
+  },
+  {
+   "alias": "reset credentials",
+   "authenticationExecutions": [
+    {
+     "authenticator": "reset-credentials-choose-user",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "reset-credential-email",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 20,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticator": "reset-password",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 30,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    },
+    {
+     "authenticatorFlow": true,
+     "autheticatorFlow": true,
+     "flowAlias": "Reset - Conditional OTP",
+     "priority": 40,
+     "requirement": "CONDITIONAL",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "Reset credentials for a user if they forgot their password or something",
+   "id": "5144cd09-92c7-4e9f-b05c-1f04535f8155",
+   "providerId": "basic-flow",
+   "topLevel": true
+  },
+  {
+   "alias": "saml ecp",
+   "authenticationExecutions": [
+    {
+     "authenticator": "http-basic-authenticator",
+     "authenticatorFlow": false,
+     "autheticatorFlow": false,
+     "priority": 10,
+     "requirement": "REQUIRED",
+     "userSetupAllowed": false
+    }
+   ],
+   "builtIn": true,
+   "description": "SAML ECP Profile Authentication Flow",
+   "id": "88d16731-399e-48d8-8f51-3fc579ac4256",
+   "providerId": "basic-flow",
+   "topLevel": true
+  }
+ ],
+ "authenticatorConfig": [
+  {
+   "alias": "browser-conditional-credential",
+   "config": {
+    "credentials": "webauthn-passwordless"
+   },
+   "id": "a53737c6-3950-4549-8c35-f50a10132e6a"
+  },
+  {
+   "alias": "create unique user config",
+   "config": {
+    "require.password.update.after.registration": "false"
+   },
+   "id": "f6ebd735-c076-4d51-8516-4c1fd6da4c14"
+  },
+  {
+   "alias": "first-broker-login-conditional-credential",
+   "config": {
+    "credentials": "webauthn-passwordless"
+   },
+   "id": "ed70a9ae-ab8f-454b-b9b7-689c40494061"
+  },
+  {
+   "alias": "krateo-portal-stepup-loa1-condition",
+   "config": {
+    "loa-condition-level": "1",
+    "loa-max-age": "36000"
+   },
+   "id": "7fa5f6ff-078a-4d3e-aa9f-16c24cc837a5"
+  },
+  {
+   "alias": "krateo-portal-stepup-loa2-condition",
+   "config": {
+    "loa-condition-level": "2",
+    "loa-max-age": "0"
+   },
+   "id": "2587d490-3363-442a-b3ef-f7d2c7c093a6"
+  },
+  {
+   "alias": "review profile config",
+   "config": {
+    "update.profile.on.first.login": "missing"
+   },
+   "id": "5126fe53-ca87-461c-abd2-d290527f8e96"
+  },
+  {
+   "alias": "rflow-lv-p-l2-setup-not",
+   "config": {
+    "check_result": "not-executed",
+    "flow_to_check": "krateo-portal-stepup-levels-loa2-have"
+   },
+   "id": "5d1e8045-50e1-4ab5-825e-e5d059b6197a"
+  },
+  {
+   "alias": "rflow-lv-p-loa1-cond",
+   "config": {
+    "loa-condition-level": "1",
+    "loa-max-age": "36000"
+   },
+   "id": "7350ca62-185f-449e-847b-0d356b2aa64e"
+  },
+  {
+   "alias": "rflow-lv-p-loa2-cond",
+   "config": {
+    "loa-condition-level": "2",
+    "loa-max-age": "0"
+   },
+   "id": "ea984a08-73d7-4ec4-96ff-4790e4975fdd"
+  },
+  {
+   "alias": "rflow-lv-r-l2-setup-not",
+   "config": {
+    "check_result": "not-executed",
+    "flow_to_check": "krateo-realm-levels-loa2-have"
+   },
+   "id": "2c467a2b-7bbb-4a9a-8e48-1a960b41a0c9"
+  },
+  {
+   "alias": "rflow-lv-r-loa1-cond",
+   "config": {
+    "loa-condition-level": "1",
+    "loa-max-age": "36000"
+   },
+   "id": "ed97ad40-81d7-400f-bb89-c34dd45ef824"
+  },
+  {
+   "alias": "rflow-lv-r-loa2-cond",
+   "config": {
+    "loa-condition-level": "2",
+    "loa-max-age": "0"
+   },
+   "id": "293b65c2-619f-4328-aeb6-102677d2aa37"
+  }
+ ],
+ "browserFlow": "krateo-realm-levels",
+ "clientAuthenticationFlow": "clients",
+ "directGrantFlow": "direct grant",
+ "dockerAuthenticationFlow": "docker auth",
+ "firstBrokerLoginFlow": "first broker login",
+ "registrationFlow": "registration",
+ "resetCredentialsFlow": "reset credentials"
+}
