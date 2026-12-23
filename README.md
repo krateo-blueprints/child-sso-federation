@@ -355,11 +355,34 @@ recreate the object.
 
 When true, the Openstack object makes Keystone write its own CADF audit records to its log (in both identity provider modes): the notification
 driver `log`, the format `cadf`, and a logger for `oslo.messaging.notification` (without the logger no record appears). The Openstack object is
-created once and never re-patched, so this applies to an object created from now on.
+created once and its spec is never replaced, so by default this applies to an object created from now on; for an object that already exists see
+"Keeping an existing Openstack object in step" below.
 
 What is in the records: a sign-in with its outcome (`identity.authenticate`), and role grants. About four records for a user's first sign-in. Keystone
 identifies the user by its own user id only, never by name. The records also carry the address of the browser that signed in, which is personal data:
 decide who may read Keystone's log and for how long it is kept before you switch this on. Nothing here ships, stores or rotates the log.
+
+## Keeping an existing Openstack object in step (`openstack.reconcileOwnedFields`, off by default)
+
+By default the instantiate Job creates the Openstack object once and never writes to it again. With `openstack.reconcileOwnedFields: true` it also
+keeps **five fields of an object this chart created** in step with `openstack.auditNotifications.enabled`, and nothing else. They are the audit-record
+fields of the section above (`files/owned-fields.json`: the `oslo_messaging_notification` logger and its entry in the logger list, the notification
+driver, the format, the opt-out). The object is recognised by the label `krateo.io/created-by=child-sso-federation`; an object without it is never written to.
+
+- **Audit on:** the Job applies an object holding only those paths, server-side, as the field manager `child-sso-federation-owned`. A value somebody set
+  differently on those paths is set back; every other field of the object, also one somebody added next to ours, is not named and so not touched.
+  `loggers.keys` is a list and is replaced whole: the declared list holds the two entries the Keystone chart has by default (`root`, `keystone`; CI
+  reads them from the chart and fails if one is missing) plus ours.
+- **Audit off:** each of the five paths that is present and still has the declared value is removed, key by key, by a patch that first tests the value.
+  A path with another value is left alone and the Job says so. A parent map is removed only when the removal has emptied it. A server-side apply without
+  the paths is not used for this: measured on the real CRD, it deletes a whole map this Job had created together with anything somebody put in it.
+- **Repeating changes nothing.** The Job's log says, for every path, what it found and what it did, in words.
+- **A change has a cost:** Keystone rolls one pod (about two minutes) and the customer's OpenStack control plane restarts once. The first run on an
+  object that already holds the declared values only records who owns the fields and changes no setting.
+- **Editing the Openstack object by hand is not a way to change these settings**: the Job sets them back while the switch is on.
+- Both registries must be reachable from the child: ghcr.io, and Docker Hub for the Job image `alpine/k8s`.
+
+CI proves this against the real Openstack CRD that the real core-provider generates (`hack/ci/owned-fields/`).
 
 ## What CI checks of the objects this chart writes
 

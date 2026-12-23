@@ -27,6 +27,9 @@ case "$1" in
   label)
     echo "$4" | sed 's/^krateo.io\/created-by=//' > "$STATE/label"; exit 0 ;;
   get)
+    if [ "$2" = "crd" ]; then
+      case "$*" in *served*) echo true ;; *Established*) echo True ;; esac; exit 0
+    fi
     [ -f "$STATE/label" ] && tr -d '\n' < "$STATE/label"; exit 0 ;;
 esac
 echo "unexpected kubectl $*" >&2; exit 2
@@ -68,6 +71,8 @@ class Instantiate(unittest.TestCase):
         env = dict(os.environ, PATH=os.path.join(self.dir, "bin") + ":" + os.environ["PATH"], STATE=self.state, MANIFEST=manifest)
         r = subprocess.run(["/bin/sh", script], capture_output=True, text=True, env=env)
         calls = open(os.path.join(self.state, "calls")).read().splitlines() if os.path.exists(os.path.join(self.state, "calls")) else []
+        # the CRD wait asks for the served version and Established first; the tests below are about writes
+        calls = [c for c in calls if not c.startswith("get crd ")]
         return r, calls, docs
 
     def read(self, name):
@@ -86,7 +91,7 @@ class Instantiate(unittest.TestCase):
         r, calls, _ = self.run_job()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.read("label").strip(), "child-sso-federation")
-        self.assertTrue(calls[0].startswith("create -f"), calls)
+        self.assertTrue([c for c in calls if " get " not in c][0].startswith("create -f"), calls)
 
     def test_own_cr_is_untouched(self):
         r, calls, _ = self.run_job(spec="SPEC-BEFORE", label="child-sso-federation")
@@ -122,6 +127,51 @@ class Instantiate(unittest.TestCase):
             return role["rules"][0]["verbs"]
         self.assertNotIn("patch", verbs())
         self.assertIn("patch", verbs("--set", "openstack.adoptExisting=true"))
+
+class ExistingCustomer(Instantiate):
+    def test_existing_ours_without_the_switch_ends_at_once_without_waiting_for_the_crd(self):
+        # the stand-in answers "get crd" with nothing served, as a platform that has moved on would: the old behaviour (exit 0) must stay
+        k = os.path.join(self.dir, "bin", "kubectl")
+        txt = open(k).read().replace('case "$*" in *served*) echo true ;; *Established*) echo True ;; esac; exit 0', 'exit 0')
+        open(k, "w").write(txt)
+        r, calls, _ = self.run_job(spec="SPEC-BEFORE", label="child-sso-federation")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("nothing to do", r.stdout)
+        self.assertFalse([c for c in calls if c.startswith("create") or "apply" in c or "patch" in c], calls)
+
+    def test_existing_ours_with_the_switch_waits_for_the_crd(self):
+        r, calls, _ = self.run_job("--set", "openstack.reconcileOwnedFields=true", spec="SPEC-BEFORE", label="child-sso-federation")
+        self.assertNotIn("nothing to do", r.stdout)
+
+
+class OwnedFields(unittest.TestCase):
+    """files/owned-fields.json is the second statement of the audit block the CR carries: the two must say the same."""
+
+    def cr(self, *extra):
+        cm = next(d for d in render(*extra) if d["kind"] == "ConfigMap")
+        return yaml.safe_load(cm["data"]["openstack.yaml"])
+
+    def test_audit_block_equals_owned_fields_in_both_modes(self):
+        import copy
+        fields = json.load(open(os.path.join(CHART, "files", "owned-fields.json")))
+        for mode in ([], ["--set", "identityProvider.mode=external", "--set", "identityProvider.external.issuer=https://kc.example.com/realms/r",
+                          "--set", "identityProvider.external.clientId=c", "--set", "identityProvider.external.group=g"]):
+            off = self.cr(*mode)
+            on = self.cr(*mode, "--set", "openstack.auditNotifications.enabled=true")
+            rebuilt = copy.deepcopy(off)
+            for f in fields:
+                d = rebuilt
+                for k in f["path"][:-1]:
+                    d = d.setdefault(k, {})
+                d[f["path"][-1]] = f["value"]
+            self.assertEqual(rebuilt, on, mode)
+            # and nothing else differs between on and off
+            for f in fields:
+                d = off
+                for k in f["path"][:-1]:
+                    d = d.get(k, {})
+                self.assertNotIn(f["path"][-1], d, f["path"])
+
 
 
 if __name__ == "__main__":

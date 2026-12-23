@@ -6,7 +6,12 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 W=${W:-$PWD/.proof}
 OSB_DIR=${OSB_DIR:?path of the krateo-openstack-blueprint checkout}
-KEYCLOAK_IMAGE='quay.io/keycloak/keycloak:26.6.3@sha256:9b0330756022422149aa6502eb2def8cd47c6e1b000c7c65cdb13e7c0133e992'
+# KEYCLOAK_IMAGE: the platform's main Keycloak. The default is the image the platform runs: the `keycloak.image` value of the krateo-blueprints
+# `keycloak` chart (0.14.0: ghcr.io/krateo-blueprints/krateo-keycloak:26.8.3-0.2.0), pinned by digest, read from the running platform's pod
+# (imageID) on 2026-12-22. When the platform moves to another Keycloak, change this line to the new value of that chart's `keycloak.image`; CI
+# can also pass another image through the environment (the workflow's matrix keeps the previous upstream version as a floor).
+# The image starts with `start-dev` like the upstream one (proven 2026-12-23 against both). Pulls anonymously.
+KEYCLOAK_IMAGE=${KEYCLOAK_IMAGE:-'ghcr.io/krateo-blueprints/krateo-keycloak:26.8.3-0.2.0@sha256:190a5fe9f72e87bc4473b721996df1684cc730717bb9c862b6e00cb7025924a6'}
 KEYSTONE_IMAGE='ghcr.io/krateo-blueprints/keystone-oidc:2026.1-ubuntu_noble-0.2.0@sha256:9518ae8bdab7c8c80db59b310285c48df03b90feb232627c5854c05dc7a7e2af'
 HORIZON_IMAGE='quay.io/airshipit/horizon:2026.1-ubuntu_noble-20261117@sha256:ca02701fb78a1130ba6ad85f1577a1dbba4087c2a8bc7e54ad31a27e30cf9235'
 # MODULE_SESSION_SECONDS: the Apache module's own session (the chart's identityProvider.external.moduleSessionSeconds, 15 to 300); the minimum

@@ -1,0 +1,51 @@
+suite: openstack.reconcileOwnedFields keeps an existing Openstack CR's owned fields in step, and is off by default
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  mfa.username: u
+  mfa.adminGroup: g
+templates:
+  - templates/61-job-openstack-instantiate.yaml
+tests:
+  - it: off by default - the Job never writes to an existing CR, carries no reconcile code and no owned-fields file, and has no patch permission
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'kubectl apply'}
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'csso_reconcile_owned\(\)'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'reconcileOwnedFields is false'}
+      - notExists: {path: 'data["owned-fields.json"]'}
+  - it: off by default - the Role has get, list and create only
+    documentSelector: {path: kind, value: Role}
+    asserts:
+      - equal: {path: 'rules[0].verbs', value: ["get", "list", "create"]}
+  - it: on - the reconcile function, the five owned paths and the mode (audit on) are in the Job, and the Role may patch
+    set:
+      openstack.reconcileOwnedFields: true
+      openstack.auditNotifications.enabled: true
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_reconcile_owned\(\) \{'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'WANT="on"'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'child-sso-federation-owned'}
+      - matchRegex: {path: 'data["owned-fields.json"]', pattern: 'notification_opt_out'}
+  - it: on - audit off gives the mode off
+    set:
+      openstack.reconcileOwnedFields: true
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'WANT="off"'}
+  - it: on - the Role may patch (server-side apply is a patch)
+    set:
+      openstack.reconcileOwnedFields: true
+    documentSelector: {path: kind, value: Role}
+    asserts:
+      - equal: {path: 'rules[0].verbs', value: ["get", "list", "create", "patch"]}
+  - it: the Job's name changes with the switch (a new Job runs on an upgrade)
+    set:
+      openstack.reconcileOwnedFields: true
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - matchRegex: {path: metadata.name, pattern: '^csso-openstack-instantiate-[0-9a-f]{8}$'}
