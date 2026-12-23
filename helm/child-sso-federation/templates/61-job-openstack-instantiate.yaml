@@ -176,6 +176,16 @@ exit 1
 {{- else }}
 {{- $script = printf "%s\n%s" (.Files.Get "files/lib-kube.sh") $script }}
 {{- end }}
+{{- /* storageClass: the claims of the new instance's database (mariadb.volume.class_name) and, when the CR selects Glance (mode own: profile identity), of the
+       image store (glance.volume.class_name). Written into the CR as it is created; the CR is never re-patched, so an existing instance keeps its claims.
+       The umbrella passes componentValues.<component> to the component's own Composition, whose schema declares volume.class_name (mariadb 0.3.37, glance 0.3.45 or later). */ -}}
+{{- $sc := include "child-sso.storageClass" . }}
+{{- if $sc }}
+{{-   $scBlock := printf "    mariadb:\n      volume:\n        class_name: %s\n" ($sc | quote) }}
+{{-   if not (include "child-sso.external" .) }}{{ $scBlock = printf "%s    glance:\n      volume:\n        class_name: %s\n" $scBlock ($sc | quote) }}{{ end }}
+{{-   if ne (len (splitList "\n  componentValues:\n" $cr)) 2 }}{{ fail "files/openstack-cr*.yaml must carry exactly one componentValues: at two spaces" }}{{ end }}
+{{-   $cr = $cr | replace "\n  componentValues:\n" (printf "\n  componentValues:\n%s" $scBlock) }}
+{{- end }}
 {{- $suffix := (printf "%s%s%s" $cr $script (.Files.Get "files/owned-fields.json") | sha256sum | trunc 8) }}
 apiVersion: v1
 kind: ConfigMap

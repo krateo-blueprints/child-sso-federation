@@ -525,7 +525,9 @@ spec:
 {{- end }}
 {{- /* external: the child holds no Keycloak and no Keycloak config KOG, so nothing waits for or applies them */ -}}
 {{- $kcWait := printf "wait_version keycloaks.composition.krateo.io \"%s\"\nwait_version keycloakconfigkogs.composition.krateo.io \"%s\"\n" (.Values.compositionApiVersions.keycloak | trimPrefix "composition.krateo.io/") (.Values.compositionApiVersions.keycloakConfigKog | trimPrefix "composition.krateo.io/") }}
-{{- $kcApply := "csso_apply_or_die kubectl apply --server-side --force-conflicts -f /manifests/keycloak.yaml\ncsso_apply_or_die kubectl apply --server-side --force-conflicts -f /manifests/config-kog.yaml\n" }}
+{{- $kcSC := include "child-sso.storageClass" . }}
+{{- /* The Keycloak CR is applied on every run (server-side), so the class is decided at run time: a Keycloak CR that exists keeps the class it has (a volume's class cannot change in place; naming another would be refused or ignored by the database operator, and dropping it would try to), and only a CR that does not exist yet gets storageClass. */ -}}
+{{- $kcApply := printf "KCSC=%s\nif kubectl -n \"$NS\" get keycloaks.composition.krateo.io keycloak >/dev/null 2>&1; then\n  KCSC=$(kubectl -n \"$NS\" get keycloaks.composition.krateo.io keycloak -o jsonpath='{.spec.db.cloudnativepg.storage.storageClass}' 2>/dev/null || true)\n  echo \"[preflight] the Keycloak CR exists: it keeps its storage class '${KCSC:-<none>}'\"\nfi\nif [ -n \"$KCSC\" ]; then awk -v c=\"$KCSC\" '{print} /^        size: 2Gi$/ {print \"        storageClass: \" c}' /manifests/keycloak.yaml > /tmp/keycloak.yaml; else cp /manifests/keycloak.yaml /tmp/keycloak.yaml; fi\ncsso_apply_or_die kubectl apply --server-side --force-conflicts -f /tmp/keycloak.yaml\ncsso_apply_or_die kubectl apply --server-side --force-conflicts -f /manifests/config-kog.yaml\n" ($kcSC | quote) }}
 {{- if $external }}{{ $kcWait = "" }}{{ $kcApply = "" }}{{ end }}
 {{- $script := printf `set -eu
 NS="%[1]s"

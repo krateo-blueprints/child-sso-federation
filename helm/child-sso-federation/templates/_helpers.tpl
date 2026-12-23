@@ -128,6 +128,15 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- int .Values.openstack.underlayMTU -}}
 {{- end -}}
 
+{{/* storageClass: empty, or a StorageClass name (lower-case letters, digits, '-' and '.', 253 characters at most). Refused otherwise, at render. */}}
+{{- define "child-sso.storageClass" -}}
+{{- $c := .Values.storageClass | default "" | toString -}}
+{{- if and $c (not (regexMatch "^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$" $c)) -}}
+{{- fail (printf "storageClass %q is not a valid StorageClass name (lower-case letters, digits, '-' and '.', at most 253 characters)" $c) -}}
+{{- end -}}
+{{- $c -}}
+{{- end -}}
+
 {{- define "child-sso.host.keycloak" -}}
 {{- .Values.hosts.keycloak | default (printf "keycloak.%s" (include "child-sso.baseHost" .)) -}}
 {{- end -}}

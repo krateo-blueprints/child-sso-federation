@@ -91,6 +91,14 @@ tenantUser:
   #   name: my-tenant-password
   #   key: password
 
+# The StorageClass that the volumes of NEW objects of this chart take: the Openstack CR's MariaDB claim (always) and glance-images (when
+# the CR selects Glance, which only identityProvider.mode own does), and the database of the Keycloak this chart creates (mode own). Empty
+# (default): the cluster's default class takes them, as before. Applied only when the object is created: the Openstack CR is created once and
+# never re-patched; an existing Keycloak CR keeps the class it has, whatever this says, because a volume's class cannot change in place.
+# Not covered: any other volume of the OpenStack release (RabbitMQ, with a profile that selects it; Cinder, Swift and the like), and
+# anything outside this release. A name the cluster does not have leaves the claim Pending: this chart cannot look it up.
+storageClass: ""
+
 openstack:
   # Create the tenant's Openstack CR (once, never re-patched). Set false when the platform leaves creating
   # the instance to the tenant (a portal form): the federation objects below are declared either way and

@@ -1,0 +1,66 @@
+# storageClass: one platform value for the volumes of NEW objects: the Openstack CR's MariaDB (always) and glance-images (own mode),
+# and the Keycloak database. Empty = the CR is unchanged.
+suite: storageClass reaches the Openstack CR and the Keycloak database
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.compositionVersion: "0.3.77"
+  openstack.underlayMTU: 1500
+  openstack.osInterface: internal
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: unset, the Openstack CR names no class
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'class_name'
+  - it: own mode, MariaDB and Glance take the class
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    set:
+      storageClass: fast-ssd
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'mariadb:\n      volume:\n        class_name: "fast-ssd"\n    glance:\n      volume:\n        class_name: "fast-ssd"\n'
+  - it: invalid name is refused
+    template: templates/61-job-openstack-instantiate.yaml
+    set:
+      storageClass: "Fast_SSD"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'not a valid StorageClass name'
+  - it: the preflight Job decides the Keycloak class at run time and keeps an existing one
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    set:
+      storageClass: fast-ssd
+    asserts:
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: 'KCSC="fast-ssd"'
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: 'it keeps its storage class'
+  - it: external mode, MariaDB takes the class and no Glance entry is written
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    set:
+      storageClass: fast-ssd
+      identityProvider.mode: external
+      identityProvider.external.issuer: https://sso.example.test/realms/main
+      identityProvider.external.clientId: child-acme.one-os
+      identityProvider.external.group: "/child:acme.one:member"
+      identityProvider.external.sessionSeconds: 1800
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'mariadb:\n      volume:\n        class_name: "fast-ssd"\n'
+      - notMatchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'glance:'
