@@ -18,6 +18,13 @@ spec:
     - horizon
   network:
     underlayMTU: __UNDERLAY_MTU__
+  # The node label the control-plane pods select on and the node-label precondition checks (values: openstack.controlPlaneNodeLabel;
+  # openstack >= 0.3.77). Without it the umbrella chart waits for a node labelled openstack-control-plane=enabled, which a platform on a
+  # virtual cluster or other machines it cannot label never has.
+  scheduling:
+    controlPlaneNodeLabel:
+      key: __CP_LABEL_KEY__
+      value: __CP_LABEL_VALUE__
   # The button that opens the console, in the portal: the instance publishes it as status.url and status.urlLabel (openstack >= 0.3.77), and
   # the portal's composition page shows "Open" with that address once the instance is up. The address is Keystone's own sign-in entry for the
   # platform's issuer, which sends the browser to the issuer (a user who is signed in there passes without typing anything) and then to Horizon,

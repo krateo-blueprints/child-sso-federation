@@ -139,6 +139,15 @@ openstack:
   # 0.3.74 refuses to start neutron's OVS agent when the node MTU is below it. An integer, 1280 to 9216. Before upgrading
   # from a version that defaulted it, set underlayMTU: 1460 to keep the old value.
   # underlayMTU:
+  # The node label that selects the nodes the OpenStack control plane runs on, written into the Openstack CR as
+  # spec.scheduling.controlPlaneNodeLabel (openstack >= 0.3.77). The umbrella chart's own default, openstack-control-plane=enabled,
+  # is on no node unless somebody labels it, and a platform that runs as a virtual cluster on machines it cannot label never can.
+  # kubernetes.io/os=linux is on every Linux node of every provider, so it works everywhere; set both key and value to select
+  # other nodes (a label that exists on at least one node). Both together, never empty. The job applies the object once and
+  # never changes an existing one: see the README ("Which nodes the OpenStack control plane runs on").
+  controlPlaneNodeLabel:
+    key: kubernetes.io/os
+    value: linux
   # The catalog interface the OpenStack operator auth bridges use (their OS_INTERFACE): public, internal or admin.
   # REQUIRED, NO default, wherever one of them is rendered (preflight.enabled, which installs the keystone one,
   # openstack.platformNeutron.enabled, openstack.tenantServiceUser.enabled). internal is right only where the OpenStack

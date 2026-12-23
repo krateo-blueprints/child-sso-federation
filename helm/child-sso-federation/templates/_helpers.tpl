@@ -63,6 +63,7 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
      CompositionDefinition the platform registers; nothing else in this chart carries an OpenStack version.
      Required, no default. Refused when below the floor of anything the CR sets. Floors (tags of krateo-blueprints/krateo-openstack-blueprint):
        0.3.74  the CR always sets network.underlayMTU, which the umbrella chart's values schema declares from 0.3.74 (first tag with it; below it the field is ignored)
+       0.3.77  the CR always sets scheduling.controlPlaneNodeLabel (umbrella chart schema, first tag with it)
        0.3.50  keystone.backchannelLogout.enabled sets conf.horizon.backchannel_logout and needs the Horizon receiver
                including the WebSSO token revoke; both are in 0.3.50 and later (0.3.48 has the receiver, 0.3.50 the revoke).
      The highest floor of what is enabled applies, so the back-channel floor is today below the base floor. */}}
@@ -75,6 +76,7 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- fail (printf "openstack.compositionVersion %q is not a release version X.Y.Z" $v) -}}
 {{- else -}}
 {{- $floors := list (dict "need" "the Openstack CR (network.underlayMTU)" "min" "0.3.74") -}}
+{{- $floors = append $floors (dict "need" "the Openstack CR (scheduling.controlPlaneNodeLabel, which the umbrella chart declares from 0.3.77; below it the field is ignored and the control plane waits for openstack-control-plane=enabled)" "min" "0.3.77") -}}
 {{- if or .Values.keystone.backchannelLogout.enabled (include "child-sso.external" .) -}}
 {{- $floors = append $floors (dict "need" "the Horizon back-channel receiver (keystone.backchannelLogout.enabled, or identityProvider.mode=external, which always sets it)" "min" "0.3.50") -}}
 {{- end -}}
@@ -126,6 +128,36 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- fail "openstack.underlayMTU is required when openstack.instantiate=true and has no default: set it to the tunnel NIC MTU of the nodes the OpenStack runs on (an integer, 1280 to 9216). To keep the behaviour of earlier versions set openstack.underlayMTU: 1460; or set openstack.instantiate=false" -}}
 {{- end -}}
 {{- int .Values.openstack.underlayMTU -}}
+{{- end -}}
+
+{{/* openstack.controlPlaneNodeLabel: the label that selects the nodes the OpenStack control plane runs on ({key, value}, both or neither). Default in values.yaml
+     kubernetes.io/os=linux: it is on every Linux node of every provider, whereas the umbrella chart's own default (openstack-control-plane=enabled) is on none.
+     Both must be non-empty strings that are valid Kubernetes label key / value (the patterns of the openstack chart's values.schema.json); the value is written
+     quoted, so yes, on, true and numbers stay strings. */}}
+{{- define "child-sso.openstack.controlPlaneNodeLabel.check" -}}
+{{- $l := .Values.openstack.controlPlaneNodeLabel | default dict -}}
+{{- $k := (get $l "key" | default "") | toString -}}
+{{- $v := (get $l "value" | default "") | toString -}}
+{{- if or (and $k (not $v)) (and $v (not $k)) -}}
+{{- fail (printf "openstack.controlPlaneNodeLabel: key and value are set together (key %q, value %q); set both, or neither to take the default in values.yaml" $k $v) -}}
+{{- end -}}
+{{- if not $k -}}
+{{- fail "openstack.controlPlaneNodeLabel: key and value must not be empty (they select the nodes the OpenStack control plane runs on)" -}}
+{{- end -}}
+{{- if not (regexMatch "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$" $k) -}}
+{{- fail (printf "openstack.controlPlaneNodeLabel.key %q is not a Kubernetes label key" $k) -}}
+{{- end -}}
+{{- if not (regexMatch "^[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$" $v) -}}
+{{- fail (printf "openstack.controlPlaneNodeLabel.value %q is not a Kubernetes label value (1 to 63 characters, letters, digits, '-', '_' and '.', starting and ending with a letter or digit)" $v) -}}
+{{- end -}}
+{{- end -}}
+{{- define "child-sso.openstack.controlPlaneNodeLabel.key" -}}
+{{- include "child-sso.openstack.controlPlaneNodeLabel.check" . -}}
+{{- .Values.openstack.controlPlaneNodeLabel.key | toString | quote -}}
+{{- end -}}
+{{- define "child-sso.openstack.controlPlaneNodeLabel.value" -}}
+{{- include "child-sso.openstack.controlPlaneNodeLabel.check" . -}}
+{{- .Values.openstack.controlPlaneNodeLabel.value | toString | quote -}}
 {{- end -}}
 
 {{/* storageClass: empty, or a StorageClass name (lower-case letters, digits, '-' and '.', 253 characters at most). Refused otherwise, at render. */}}

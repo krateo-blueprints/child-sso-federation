@@ -49,6 +49,7 @@ Run-specific values are inputs, never baked defaults. The render fails with a me
 | `openstack.compositionVersion` | `openstack.instantiate` (default true) | the OpenStack blueprint version, `X.Y.Z`: the chart version of the Openstack CompositionDefinition registered on the platform. Release versions only: a pre-release (`0.3.77-rc.1`) or a `v` prefix fails the render. The one OpenStack version of this chart; see below |
 | `openstack.underlayMTU` | `openstack.instantiate` (default true) | the tunnel NIC MTU of the nodes the OpenStack runs on, an integer from 1280 to 9216. It depends on the host network, so there is no default |
 | `storageClass` | always (default empty) | the StorageClass that the volumes of NEW objects take: the Openstack CR's MariaDB claim and, in `identityProvider.mode: own`, its glance-images claim (`componentValues.mariadb.volume.class_name`, `componentValues.glance.volume.class_name`), and the database of the Keycloak this chart creates. Empty: the cluster's default class, as before. The Openstack CR is created once and never re-patched, and a Keycloak CR that exists keeps the class it has (a volume's class cannot change in place), so setting or changing this on a running platform changes nothing there (the instantiate Job gets a new name because its content changed, runs once more, finds the CR and does nothing). Not covered: any other volume of the OpenStack release (RabbitMQ with a profile that selects it, Cinder, Swift) and anything outside this release. A name the cluster does not have leaves the claim Pending: the chart cannot look it up |
+| `openstack.controlPlaneNodeLabel` | `openstack.instantiate` (default true) | `{key, value}`, the label that selects the nodes the OpenStack control plane runs on. Default `kubernetes.io/os: linux`; see "Which nodes the OpenStack control plane runs on" |
 | `openstack.osInterface` | any OpenStack operator instance is rendered: `preflight.enabled` (default true, the keystone operator), `openstack.platformNeutron.enabled`, `openstack.tenantServiceUser.enabled` | the catalog interface the operator auth bridges use (`public`, `internal` or `admin`). `internal` is right only where the OpenStack internal endpoints are reachable from the child. One value for every instance this chart installs |
 | `mfa.username` | `mfa.enabled` (default true) | Keycloak user enrolled with password + TOTP |
 | `mfa.adminGroup` or `mfa.adminGroups` | `mfa.enabled` | Keycloak group(s) allowed to delete Compositions after step-up. `mfa.adminGroups` is a list (one RoleBinding subject per entry; list the bare and the full-path form, `[admins, /admins]`, while a platform moves between them) and takes precedence; `mfa.adminGroup` is its single-value alias |
@@ -61,6 +62,7 @@ Run-specific values are inputs, never baked defaults. The render fails with a me
 
 | floor | needed by | source (krateo-blueprints/krateo-openstack-blueprint) |
 |---|---|---|
+| 0.3.77 | the `Openstack` object, which always sets `scheduling.controlPlaneNodeLabel` | `scheduling.controlPlaneNodeLabel` first appears in the umbrella chart's `values.schema.json` at tag 0.3.77; below it the field is ignored and the control plane waits for `openstack-control-plane=enabled` |
 | 0.3.74 | the `Openstack` object, which always sets `network.underlayMTU` | `network.underlayMTU` first appears in the umbrella chart's `values.schema.json` at tag 0.3.74 (commit 5c561151); below it the field is ignored |
 | 0.3.50 | `keystone.backchannelLogout.enabled`, which sets `componentValues.horizon.conf.horizon.backchannel_logout` | the Horizon receiver is in tag 0.3.48 (commit 7be3842c), and the receiver revoking the browser's WebSSO token in 0.3.50 (commit ba8ffe32); the six keys this chart sets are in the horizon schema from 0.3.48 |
 
@@ -88,6 +90,28 @@ manage, create a Secret in `namespace` and set `tenantUser.passwordSecretRef: {n
 points at it at runtime and the chart never reads it. With no reference the chart still generates a random password,
 lookup-preserved in Secret `<username>-password` (the name is unchanged, so live Secrets carry over). The schema
 refuses the three removed keys, so a stale values file fails the render instead of being ignored.
+
+## Which nodes the OpenStack control plane runs on (`openstack.controlPlaneNodeLabel`)
+
+The OpenStack umbrella chart selects its control-plane pods by a node label and refuses to render when no node carries it. Its own default is `openstack-control-plane=enabled`, which is on no node of a platform that nobody labelled, and which a customer whose platform is a virtual cluster on machines it cannot label can never put there. This chart therefore always writes `spec.scheduling.controlPlaneNodeLabel` into the `Openstack` object (both modes, openstack 0.3.77 or later: the version floor is 0.3.77 for this reason), from `openstack.controlPlaneNodeLabel`:
+
+```yaml
+openstack:
+  controlPlaneNodeLabel:
+    key: kubernetes.io/os     # default
+    value: linux              # default
+```
+
+The default is visible in `values.yaml`: `kubernetes.io/os=linux` is on every Linux node of every provider. To select other nodes, set both key and value to a label that exists on at least one node. The value is written quoted, so `yes`, `true` and numbers stay strings. Both halves must be non-empty and valid label parts; removing one of them (`value: null`) or giving an empty string is refused at render with a sentence naming the key. (Setting only `key` leaves the default `value` in place: Helm merges maps, so a lone half cannot be told from the pair.) **If you had labelled dedicated nodes** with the umbrella chart's own label, set it here explicitly, both halves: `key: openstack-control-plane`, `value: enabled`; otherwise the default `kubernetes.io/os=linux` applies and the pods may land on other Linux nodes. Setting only `key` to a label that exists on no node together with the default `value` is not silent: the umbrella chart refuses the render with "node labels missing" and names the label it wanted. The compute, openvswitch and network-node labels are not changed.
+
+**Existing customers.** The instantiate job creates the object once and never changes an existing one, so upgrading this chart does not move a running control plane. For an `Openstack` object created before this value existed, the documented step is one merge patch, run by the platform operator when they want it:
+
+```sh
+kubectl -n <namespace> patch openstack openstack --type merge \
+  -p '{"spec":{"scheduling":{"controlPlaneNodeLabel":{"key":"kubernetes.io/os","value":"linux"}}}}'
+```
+
+On an object whose render was refused for the missing label (no control plane exists yet) the patch moves nothing: the next reconcile renders and installs. On a running control plane the change makes the umbrella chart roll the pods, so it belongs in a maintenance window.
 
 ## Platform defaults on an object (`platformDefaults`, off by default)
 

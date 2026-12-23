@@ -25,10 +25,10 @@ tests:
       - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'apiVersion: composition\.krateo\.io/v1-12-100\n'}
   - it: the floor itself is accepted
     set:
-      openstack.compositionVersion: "0.3.74"
+      openstack.compositionVersion: "0.3.77"
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
-      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'composition\.krateo\.io/v0-3-74\n'}
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'composition\.krateo\.io/v0-3-77\n'}
   - it: a version change changes the job (the Job name carries a hash of the CR)
     set:
       openstack.compositionVersion: "0.3.77"
@@ -65,7 +65,7 @@ tests:
       - hasDocuments: {count: 0}
   - it: with back-channel logout on, a version at the base floor is accepted
     set:
-      openstack.compositionVersion: "0.3.74"
+      openstack.compositionVersion: "0.3.77"
       keystone.backchannelLogout.enabled: true
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
