@@ -64,7 +64,7 @@ tests:
       - notMatchRegex:
           path: data["openstack.yaml"]
           pattern: 'glance:'
-  - it: the Job tells NotFound from any other failed read and fails when the class could not be set
+  - it: the Job tells NotFound from any other failed read and fails when the class did not get into the manifest
     template: templates/10-job-preflight-image-freshness.yaml
     documentSelector: {path: kind, value: ConfigMap}
     set:
@@ -78,11 +78,14 @@ tests:
           pattern: 'cannot tell whether the Keycloak CR exists'
       - matchRegex:
           path: data["run.sh"]
-          pattern: 'cmp -s /manifests/keycloak.yaml /tmp/keycloak.yaml'
-  - it: the Keycloak manifest carries exactly one size line at the indentation the Job matches
+          pattern: 'did not get into the Keycloak manifest'
+  - it: the class variant of the Keycloak manifest is rendered from it, with the marker under storage, and the plain one has no class
     template: templates/10-job-preflight-image-freshness.yaml
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
       - matchRegex:
+          path: data["keycloak-class.yaml"]
+          pattern: '\n      storage:\n        size: 2Gi\n        storageClass: __KCSC__\n'
+      - notMatchRegex:
           path: data["keycloak.yaml"]
-          pattern: '\n      storage:\n        size: 2Gi\n'
+          pattern: 'storageClass'

@@ -108,6 +108,11 @@ spec:
       create: false
       name: keycloak-initial-admin
 ` .Values.compositionApiVersions.keycloak $ns (include "child-sso.host.keycloak" .) }}
+{{- /* The same Keycloak CR with the database's storage class as a marker, for a storage class asked for or already on the CR. Made here, at render time,
+       from the manifest above: the render fails if the line it hangs on is not there, so the class cannot be silently left out. The Job only replaces the marker. */ -}}
+{{- $kcAnchor := "      storage:\n        size: 2Gi\n" }}
+{{- if ne (len (splitList $kcAnchor $keycloakCR)) 2 }}{{ fail "the Keycloak CR in the preflight Job must carry exactly one db.cloudnativepg.storage.size line, which the storage class hangs on" }}{{ end }}
+{{- $keycloakClassCR := $keycloakCR | replace $kcAnchor (printf "%s        storageClass: __KCSC__\n" $kcAnchor) }}
 {{- $configKogCR := printf `apiVersion: %s
 kind: KeycloakConfigKog
 metadata:
@@ -527,7 +532,7 @@ spec:
 {{- $kcWait := printf "wait_version keycloaks.composition.krateo.io \"%s\"\nwait_version keycloakconfigkogs.composition.krateo.io \"%s\"\n" (.Values.compositionApiVersions.keycloak | trimPrefix "composition.krateo.io/") (.Values.compositionApiVersions.keycloakConfigKog | trimPrefix "composition.krateo.io/") }}
 {{- $kcSC := include "child-sso.storageClass" . }}
 {{- /* The Keycloak CR is applied on every run (server-side), so the class is decided at run time: a Keycloak CR that exists keeps the class it has (a volume's class cannot change in place; naming another would be refused or ignored by the database operator, and dropping it would try to), and only a CR that does not exist yet gets storageClass. */ -}}
-{{- $kcApply := printf "KCSC=%s\nif kcout=$(kubectl -n \"$NS\" get keycloaks.composition.krateo.io keycloak -o name 2>&1); then\n  KCSC=$(kubectl -n \"$NS\" get keycloaks.composition.krateo.io keycloak -o jsonpath='{.spec.db.cloudnativepg.storage.storageClass}')\n  echo \"[preflight] the Keycloak CR exists: it keeps its storage class '${KCSC:-<none>}'\"\nelif echo \"$kcout\" | grep -q NotFound; then\n  echo \"[preflight] no Keycloak CR yet\"\nelse\n  echo \"[preflight] cannot tell whether the Keycloak CR exists: $kcout\" >&2; exit 1\nfi\nif [ -n \"$KCSC\" ]; then\n  awk -v c=\"$KCSC\" '{print} /^        size: 2Gi$/ {print \"        storageClass: \" c}' /manifests/keycloak.yaml > /tmp/keycloak.yaml\n  if cmp -s /manifests/keycloak.yaml /tmp/keycloak.yaml; then echo \"[preflight] the storage class could not be set: the Keycloak manifest has no size line to put it after\" >&2; exit 1; fi\nelse\n  cp /manifests/keycloak.yaml /tmp/keycloak.yaml\nfi\ncsso_apply_or_die kubectl apply --server-side --force-conflicts -f /tmp/keycloak.yaml\ncsso_apply_or_die kubectl apply --server-side --force-conflicts -f /manifests/config-kog.yaml\n" ($kcSC | quote) }}
+{{- $kcApply := printf "KCSC=%s\nif kcout=$(kubectl -n \"$NS\" get keycloaks.composition.krateo.io keycloak -o name 2>&1); then\n  KCSC=$(kubectl -n \"$NS\" get keycloaks.composition.krateo.io keycloak -o jsonpath='{.spec.db.cloudnativepg.storage.storageClass}')\n  echo \"[preflight] the Keycloak CR exists: it keeps its storage class '${KCSC:-<none>}'\"\nelif echo \"$kcout\" | grep -q NotFound; then\n  echo \"[preflight] no Keycloak CR yet\"\nelse\n  echo \"[preflight] cannot tell whether the Keycloak CR exists: $kcout\" >&2; exit 1\nfi\nKCFILE=/manifests/keycloak.yaml\nif [ -n \"$KCSC\" ]; then\n  case \"$KCSC\" in *[!a-z0-9.-]*) echo \"[preflight] the storage class of the Keycloak CR is not a valid name: $KCSC\" >&2; exit 1;; esac\n  sed \"s|__KCSC__|$KCSC|\" /manifests/keycloak-class.yaml > /tmp/keycloak.yaml\n  if ! grep -q \"^        storageClass: $KCSC$\" /tmp/keycloak.yaml || grep -q __KCSC__ /tmp/keycloak.yaml; then echo \"[preflight] the storage class $KCSC did not get into the Keycloak manifest\" >&2; exit 1; fi\n  KCFILE=/tmp/keycloak.yaml\nfi\ncsso_apply_or_die kubectl apply --server-side --force-conflicts -f \"$KCFILE\"\ncsso_apply_or_die kubectl apply --server-side --force-conflicts -f /manifests/config-kog.yaml\n" ($kcSC | quote) }}
 {{- if $external }}{{ $kcWait = "" }}{{ $kcApply = "" }}{{ end }}
 {{- $script := printf `set -eu
 NS="%[1]s"
@@ -565,7 +570,7 @@ echo "[preflight] declaring the Keystone federation objects"
 csso_apply_or_die kubectl apply --server-side --force-conflicts -f /manifests/keystone-identity.yaml
 echo "[preflight] done"
 ` $ns (join " " .Values.preflight.clearPendingCompositionDefinitions) (int .Values.waitTimeoutSeconds) (.Values.compositionApiVersions.keystoneKog | trimPrefix "composition.krateo.io/") $kcWait $kcApply (.Files.Get "files/lib-kube.sh") }}
-{{- $cmData := dict "keycloak.yaml" $keycloakCR "config-kog.yaml" $configKogCR "keystone-kog.yaml" $keystoneKogCR "keystone-identity.yaml" $identityCR "run.sh" $script }}
+{{- $cmData := dict "keycloak.yaml" $keycloakCR "keycloak-class.yaml" $keycloakClassCR "config-kog.yaml" $configKogCR "keystone-kog.yaml" $keystoneKogCR "keystone-identity.yaml" $identityCR "run.sh" $script }}
 {{- if $external }}{{ $cmData = dict "keystone-kog.yaml" $keystoneKogCR "keystone-identity.yaml" $identityCR "run.sh" $script }}{{ end }}
 {{- $suffix := ($cmData | toYaml | sha256sum | trunc 8) }}
 apiVersion: v1
