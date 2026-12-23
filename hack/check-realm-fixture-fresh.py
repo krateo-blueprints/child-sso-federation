@@ -49,7 +49,9 @@ def flow_hash(tok, version):
 
 def main():
     fixtures = sorted(glob.glob(os.path.join(ROOT, "hack/ci/main-keycloak-proof/fixtures/realm-flow-*.json")))
-    mine = json.load(open(fixtures[-1]))["_source"]["version"]
+    if len(fixtures) != 1:
+        sys.exit(f"exactly one realm fixture is allowed, found {len(fixtures)}")
+    mine = json.load(open(fixtures[0]))["_source"]["version"]
     tok = token()
     want = sys.argv[sys.argv.index("--version") + 1] if "--version" in sys.argv else newest(tok)
     a, b = flow_hash(tok, mine), flow_hash(tok, want)

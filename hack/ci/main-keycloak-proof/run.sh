@@ -23,7 +23,9 @@ export ISSUER='https://kc.proof.test:8443/realms/main'
 # REALM_FLOW=1: the proof's realm is created with the sign-in flows of the krateo-keycloak-realm chart (stepUpLadder.realmFlow: the realm's browser flow with
 # levels), from the checked-in fixture (fixtures/realm-flow-<chart version>.json, flows only; see reduce-realm-export.py). Unset: Keycloak's own flow.
 if [ "${REALM_FLOW:-0}" = 1 ]; then
-  REALM_EXPORT=$(ls "$HERE"/fixtures/realm-flow-*.json | sort -V | tail -1); export REALM_EXPORT
+  set -- "$HERE"/fixtures/realm-flow-*.json
+  [ "$#" = 1 ] && [ -f "$1" ] || { echo "exactly one fixtures/realm-flow-*.json is allowed, found: $*" >&2; exit 1; }
+  REALM_EXPORT=$1; export REALM_EXPORT
   echo "realm flows from $(basename "$REALM_EXPORT")"
 fi
 rm -rf "$W"; mkdir -p "$W/certs" "$W/ks" "$W/hz" "$W/creds"
