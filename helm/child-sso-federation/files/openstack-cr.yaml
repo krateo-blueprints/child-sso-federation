@@ -16,6 +16,13 @@ spec:
   # agent when the node MTU is below network.underlayMTU, whose own default is 1500.
   network:
     underlayMTU: __UNDERLAY_MTU__
+  # The node label the control-plane pods select on and the node-label precondition checks (values: openstack.controlPlaneNodeLabel;
+  # openstack >= 0.3.77). Without it the umbrella chart waits for a node labelled openstack-control-plane=enabled, which a platform on a
+  # virtual cluster or other machines it cannot label never has.
+  scheduling:
+    controlPlaneNodeLabel:
+      key: __CP_LABEL_KEY__
+      value: __CP_LABEL_VALUE__
   componentValues:
     keystone:
       # mod_auth_openidc's client secret and crypto passphrase come from the two generated

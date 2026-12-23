@@ -163,6 +163,16 @@
           "maximum": 9216,
           "description": "Required when instantiate is true; no default. Tunnel NIC MTU of the host nodes, set as the Openstack CR's network.underlayMTU."
         },
+        "controlPlaneNodeLabel": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["key", "value"],
+          "description": "The node label that selects the nodes the OpenStack control plane runs on (the Openstack CR's scheduling.controlPlaneNodeLabel, openstack >= 0.3.77). Default kubernetes.io/os=linux. Key and value are set together, never empty.",
+          "properties": {
+            "key": {"type": "string", "minLength": 1, "maxLength": 317, "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$"},
+            "value": {"type": "string", "minLength": 1, "maxLength": 63, "pattern": "^[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$"}
+          }
+        },
         "osInterface": {
           "type": "string",
           "enum": ["public", "internal", "admin"],

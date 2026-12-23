@@ -1,0 +1,102 @@
+# openstack.controlPlaneNodeLabel: the label that selects the OpenStack control-plane nodes, written into both Openstack CR files as
+# spec.scheduling.controlPlaneNodeLabel (openstack >= 0.3.77). Default kubernetes.io/os=linux; key and value together, never empty.
+suite: openstack.controlPlaneNodeLabel reaches the Openstack CR in both modes
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.compositionVersion: "0.3.77"
+  openstack.underlayMTU: 1500
+  openstack.osInterface: internal
+  mfa.username: u
+  mfa.adminGroup: g
+templates:
+  - templates/61-job-openstack-instantiate.yaml
+tests:
+  - it: own mode, unset, the default kubernetes.io/os=linux is in the object, quoted
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: '  scheduling:\n    controlPlaneNodeLabel:\n      key: "kubernetes.io/os"\n      value: "linux"\n'
+  - it: external mode, unset, the same default is in the object
+    documentSelector: {path: kind, value: ConfigMap}
+    set:
+      identityProvider.mode: external
+      identityProvider.external.issuer: https://sso.example.test/realms/main
+      identityProvider.external.clientId: child-acme.one-os
+      identityProvider.external.group: "/child:acme.one:member"
+      identityProvider.external.sessionSeconds: 1800
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: '  scheduling:\n    controlPlaneNodeLabel:\n      key: "kubernetes.io/os"\n      value: "linux"\n'
+  - it: a set value arrives, in both modes (a value that YAML would read as a boolean stays a string)
+    documentSelector: {path: kind, value: ConfigMap}
+    set:
+      openstack.controlPlaneNodeLabel.key: example.com/pool
+      openstack.controlPlaneNodeLabel.value: "yes"
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'controlPlaneNodeLabel:\n      key: "example.com/pool"\n      value: "yes"\n'
+  - it: external mode, a set value arrives
+    documentSelector: {path: kind, value: ConfigMap}
+    set:
+      openstack.controlPlaneNodeLabel.key: example.com/pool
+      openstack.controlPlaneNodeLabel.value: "12"
+      identityProvider.mode: external
+      identityProvider.external.issuer: https://sso.example.test/realms/main
+      identityProvider.external.clientId: child-acme.one-os
+      identityProvider.external.group: "/child:acme.one:member"
+      identityProvider.external.sessionSeconds: 1800
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: 'controlPlaneNodeLabel:\n      key: "example.com/pool"\n      value: "12"\n'
+  - it: the value is exactly once in the object (no leftover placeholder)
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex:
+          path: data["openstack.yaml"]
+          pattern: '__CP_LABEL'
+  - it: a key without a value is refused (the value removed)
+    set:
+      openstack.controlPlaneNodeLabel.key: example.com/pool
+      openstack.controlPlaneNodeLabel.value: null
+    asserts:
+      - failedTemplate:
+          errorPattern: 'openstack\.controlPlaneNodeLabel'
+  - it: a value without a key is refused
+    set:
+      openstack.controlPlaneNodeLabel.key: null
+      openstack.controlPlaneNodeLabel.value: pool
+    asserts:
+      - failedTemplate:
+          errorPattern: 'openstack\.controlPlaneNodeLabel'
+  - it: an empty value is refused
+    set:
+      openstack.controlPlaneNodeLabel.key: example.com/pool
+      openstack.controlPlaneNodeLabel.value: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: 'openstack\.controlPlaneNodeLabel'
+  - it: an empty pair is refused
+    set:
+      openstack.controlPlaneNodeLabel.key: ""
+      openstack.controlPlaneNodeLabel.value: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: 'openstack\.controlPlaneNodeLabel'
+  - it: a key that is not a label key is refused
+    set:
+      openstack.controlPlaneNodeLabel.key: "bad key"
+      openstack.controlPlaneNodeLabel.value: v
+    asserts:
+      - failedTemplate:
+          errorPattern: 'openstack\.controlPlaneNodeLabel'
+  - it: a version below 0.3.77 is refused naming the field and the floor
+    set:
+      openstack.compositionVersion: "0.3.76"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'openstack\.compositionVersion 0\.3\.76 is below 0\.3\.77.*scheduling\.controlPlaneNodeLabel'
