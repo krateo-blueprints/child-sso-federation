@@ -12,7 +12,7 @@ permissions:
   contents: read
 jobs:
   proof:
-    name: proof (token endpoint auth ${{ matrix.token_auth }}, groups claim full path ${{ matrix.full_path }}, configuration rendered by the charts ${{ matrix.rendered }})
+    name: proof (token endpoint auth ${{ matrix.token_auth }}, groups claim full path ${{ matrix.full_path }}, configuration rendered by the charts ${{ matrix.rendered }}${{ matrix.keycloak && ', previous upstream Keycloak' || '' }})
     strategy:
       fail-fast: false
       matrix:
@@ -24,6 +24,9 @@ jobs:
           # horizon charts render, instead of the hand-written files. The chart omits the token endpoint directive.
           - { token_auth: omit, full_path: false, rendered: "1" }
           - { token_auth: omit, full_path: true, rendered: "1" }
+          # The floor: the previous upstream Keycloak the proof ran on until 2026-12-22. Every other entry runs the image the platform runs (the
+          # default of run.sh, whose comment says where that number comes from).
+          - { token_auth: omit, full_path: false, rendered: "1", keycloak: "quay.io/keycloak/keycloak:26.6.3@sha256:9b0330756022422149aa6502eb2def8cd47c6e1b000c7c65cdb13e7c0133e992" }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -40,7 +43,7 @@ jobs:
           version: v3.19.0
       - name: proof
         shell: bash
-        run: RENDERED="${{ matrix.rendered }}" TOKEN_AUTH="${{ matrix.token_auth }}" FULL_PATH="${{ matrix.full_path }}" OSB_DIR="$PWD/osb" hack/ci/main-keycloak-proof/run.sh 2>&1 | tee proof.log
+        run: KEYCLOAK_IMAGE="${{ matrix.keycloak }}" RENDERED="${{ matrix.rendered }}" TOKEN_AUTH="${{ matrix.token_auth }}" FULL_PATH="${{ matrix.full_path }}" OSB_DIR="$PWD/osb" hack/ci/main-keycloak-proof/run.sh 2>&1 | tee proof.log
       - name: result lines
         if: always()
         run: grep -aE '^PROOF-' proof.log || true
