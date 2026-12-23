@@ -102,7 +102,7 @@ openstack:
     value: linux              # default
 ```
 
-The default is visible in `values.yaml`: `kubernetes.io/os=linux` is on every Linux node of every provider. To select other nodes, set both key and value to a label that exists on at least one node. The value is written quoted, so `yes`, `true` and numbers stay strings. Both halves must be non-empty and valid label parts; removing one of them (`value: null`) or giving an empty string is refused at render with a sentence naming the key. (Setting only `key` leaves the default `value` in place: Helm merges maps, so a lone half cannot be told from the pair.) The compute, openvswitch and network-node labels are not changed.
+The default is visible in `values.yaml`: `kubernetes.io/os=linux` is on every Linux node of every provider. To select other nodes, set both key and value to a label that exists on at least one node. The value is written quoted, so `yes`, `true` and numbers stay strings. Both halves must be non-empty and valid label parts; removing one of them (`value: null`) or giving an empty string is refused at render with a sentence naming the key. (Setting only `key` leaves the default `value` in place: Helm merges maps, so a lone half cannot be told from the pair.) **If you had labelled dedicated nodes** with the umbrella chart's own label, set it here explicitly, both halves: `key: openstack-control-plane`, `value: enabled`; otherwise the default `kubernetes.io/os=linux` applies and the pods may land on other Linux nodes. Setting only `key` to a label that exists on no node together with the default `value` is not silent: the umbrella chart refuses the render with "node labels missing" and names the label it wanted. The compute, openvswitch and network-node labels are not changed.
 
 **Existing customers.** The instantiate job creates the object once and never changes an existing one, so upgrading this chart does not move a running control plane. For an `Openstack` object created before this value existed, the documented step is one merge patch, run by the platform operator when they want it:
 
@@ -111,7 +111,7 @@ kubectl -n <namespace> patch openstack openstack --type merge \
   -p '{"spec":{"scheduling":{"controlPlaneNodeLabel":{"key":"kubernetes.io/os","value":"linux"}}}}'
 ```
 
-The control-plane pods are rescheduled by that change (the umbrella chart rolls them), so it belongs in a maintenance window.
+On an object whose render was refused for the missing label (no control plane exists yet) the patch moves nothing: the next reconcile renders and installs. On a running control plane the change makes the umbrella chart roll the pods, so it belongs in a maintenance window.
 
 ## Platform defaults on an object (`platformDefaults`, off by default)
 
