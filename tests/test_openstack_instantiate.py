@@ -91,7 +91,7 @@ class Instantiate(unittest.TestCase):
         r, calls, _ = self.run_job()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.read("label").strip(), "child-sso-federation")
-        self.assertTrue(calls[0].startswith("create -f"), calls)
+        self.assertTrue([c for c in calls if " get " not in c][0].startswith("create -f"), calls)
 
     def test_own_cr_is_untouched(self):
         r, calls, _ = self.run_job(spec="SPEC-BEFORE", label="child-sso-federation")
@@ -127,6 +127,22 @@ class Instantiate(unittest.TestCase):
             return role["rules"][0]["verbs"]
         self.assertNotIn("patch", verbs())
         self.assertIn("patch", verbs("--set", "openstack.adoptExisting=true"))
+
+class ExistingCustomer(Instantiate):
+    def test_existing_ours_without_the_switch_ends_at_once_without_waiting_for_the_crd(self):
+        # the stand-in answers "get crd" with nothing served, as a platform that has moved on would: the old behaviour (exit 0) must stay
+        k = os.path.join(self.dir, "bin", "kubectl")
+        txt = open(k).read().replace('case "$*" in *served*) echo true ;; *Established*) echo True ;; esac; exit 0', 'exit 0')
+        open(k, "w").write(txt)
+        r, calls, _ = self.run_job(spec="SPEC-BEFORE", label="child-sso-federation")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("nothing to do", r.stdout)
+        self.assertFalse([c for c in calls if c.startswith("create") or "apply" in c or "patch" in c], calls)
+
+    def test_existing_ours_with_the_switch_waits_for_the_crd(self):
+        r, calls, _ = self.run_job("--set", "openstack.reconcileOwnedFields=true", spec="SPEC-BEFORE", label="child-sso-federation")
+        self.assertNotIn("nothing to do", r.stdout)
+
 
 class OwnedFields(unittest.TestCase):
     """files/owned-fields.json is the second statement of the audit block the CR carries: the two must say the same."""

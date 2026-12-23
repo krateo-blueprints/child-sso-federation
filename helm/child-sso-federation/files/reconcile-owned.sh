@@ -47,33 +47,57 @@ csso_reconcile_owned() {
       if [ "$_present" = 0 ]; then echo "[reconcile] none of the owned fields is present, nothing to remove"; return 0; fi
       # The removal is by guarded JSON patch only. A server-side apply WITHOUT the paths would release them too, but it removes a whole map our manager
       # created, with whatever somebody else put inside it (measured on the real CRD): that is not ours to delete.
-      # Each path that is present is removed only when it still is what we declared
-      _i=0
+      # Only a failed `test` of the guard is "the value is somebody else's now" and is left alone; any other error (a missing right, a timeout, a
+      # refusing webhook) ends the Job with 1, because the audit records would go on being written while everybody believes they are off.
+      _bad=0; _removed=0; _i=0
       while [ "$_i" -lt "$_n" ]; do
         _p=$(jq -cS ".[$_i].path" "$_f"); _name=$(jq -r ".[$_i].path | .[4:] | map(tostring) | join(\".\")" "$_f")
         _want=$(jq -cS ".[$_i].value" "$_f"); _have=$(printf '%s' "$_cur" | jq -cS --argjson p "$_p" 'getpath($p)')
         if [ "$_have" = "null" ]; then echo "[reconcile] $_name: absent, nothing to remove"
         elif [ "$_have" = "$_want" ]; then
           _ptr=$(printf '%s' "$_p" | jq -r 'map(tostring | gsub("~"; "~0") | gsub("/"; "~1")) | "/" + join("/")')
-          if kubectl -n "$_ns" patch openstack "$_nm" --field-manager="$_mgr" --type=json -p "$(jq -nc --arg ptr "$_ptr" --argjson v "$_want" '[{op: "test", path: $ptr, value: $v}, {op: "remove", path: $ptr}]')" >/dev/null 2>&1
-          then echo "[reconcile] $_name: removed (it still was $_want)"
-          else echo "[reconcile] $_name: NOT removed, the guarded removal was refused (the value changed meanwhile); left alone" >&2; fi
+          if _o=$(kubectl -n "$_ns" patch openstack "$_nm" --field-manager="$_mgr" --type=json -p "$(jq -nc --arg ptr "$_ptr" --argjson v "$_want" '[{op: "test", path: $ptr, value: $v}, {op: "remove", path: $ptr}]')" 2>&1)
+          then echo "[reconcile] $_name: removed (it still was $_want)"; _removed=1
+          else
+            case "$_o" in
+              *"test failed"*)
+                _now=$(kubectl -n "$_ns" get openstack "$_nm" -o json | jq -cS --argjson p "$_p" 'getpath($p)')
+                echo "[reconcile] $_name: left alone, the value changed while the Job ran (declared $_want, now $_now)" ;;
+              *) echo "[reconcile] $_name: the removal FAILED, the field is still there: $_o" >&2; _bad=1 ;;
+            esac
+          fi
         else echo "[reconcile] $_name: left alone, it is $_have and not the declared $_want (somebody else's now)"; fi
         _i=$((_i + 1))
       done
-      # 3. parents the removal emptied, innermost first, each only when empty now
+      # parents the removal emptied, innermost first, each only when empty now
       _cur=$(kubectl -n "$_ns" get openstack "$_nm" -o json) || return 1
       for _pp in 'conf keystone DEFAULT' 'conf keystone oslo_messaging_notifications' 'conf logging loggers' 'conf logging'; do
         _pa=$(printf 'spec componentValues keystone %s' "$_pp" | jq -Rc 'split(" ")')
         if [ "$(printf '%s' "$_cur" | jq -cS --argjson p "$_pa" 'getpath($p)')" = "{}" ]; then
           _ptr=$(printf '%s' "$_pa" | jq -r '"/" + join("/")')
-          if kubectl -n "$_ns" patch openstack "$_nm" --field-manager="$_mgr" --type=json -p "[{\"op\":\"test\",\"path\":\"$_ptr\",\"value\":{}},{\"op\":\"remove\",\"path\":\"$_ptr\"}]" >/dev/null 2>&1
-          then echo "[reconcile] the map $_pp is empty now and was removed"; _cur=$(kubectl -n "$_ns" get openstack "$_nm" -o json) || return 1
-          else echo "[reconcile] the map $_pp is empty but could not be removed; left as it is" >&2; fi
+          if _o=$(kubectl -n "$_ns" patch openstack "$_nm" --field-manager="$_mgr" --type=json -p "[{\"op\":\"test\",\"path\":\"$_ptr\",\"value\":{}},{\"op\":\"remove\",\"path\":\"$_ptr\"}]" 2>&1)
+          then echo "[reconcile] the map $_pp is empty now and was removed"; _removed=1; _cur=$(kubectl -n "$_ns" get openstack "$_nm" -o json) || return 1
+          else
+            case "$_o" in
+              *"test failed"*) echo "[reconcile] the map $_pp was no longer empty when removing it; left as it is" ;;
+              *) echo "[reconcile] removing the empty map $_pp FAILED: $_o" >&2; _bad=1 ;;
+            esac
+          fi
         fi
       done
+      # Read the object once more: a path that still holds the DECLARED value means the records are still switched on.
+      _cur=$(kubectl -n "$_ns" get openstack "$_nm" -o json) || return 1
+      _i=0
+      while [ "$_i" -lt "$_n" ]; do
+        _p=$(jq -cS ".[$_i].path" "$_f"); _name=$(jq -r ".[$_i].path | .[4:] | map(tostring) | join(\".\")" "$_f")
+        _want=$(jq -cS ".[$_i].value" "$_f"); _have=$(printf '%s' "$_cur" | jq -cS --argjson p "$_p" 'getpath($p)')
+        if [ "$_have" = "$_want" ]; then echo "[reconcile] $_name still holds the declared value $_want after the removal: the audit records are NOT switched off" >&2; _bad=1; fi
+        _i=$((_i + 1))
+      done
       _rv1=$(kubectl -n "$_ns" get openstack "$_nm" -o jsonpath='{.metadata.resourceVersion}')
-      echo "[reconcile] the Openstack CR was changed (resourceVersion $_rv0 -> $_rv1): Keystone will roll one pod and the control plane restarts once"
+      if [ "$_rv0" = "$_rv1" ]; then echo "[reconcile] the Openstack CR was not changed (resourceVersion $_rv1): nothing of ours was left to remove"
+      else echo "[reconcile] the Openstack CR was changed (resourceVersion $_rv0 -> $_rv1): Keystone will roll one pod and the control plane restarts once"; fi
+      [ "$_bad" = 0 ] || { echo "[reconcile] the owned fields were NOT all removed; ending with an error" >&2; return 1; }
       ;;
     *) echo "[reconcile] unknown mode '$_w'" >&2; return 1 ;;
   esac

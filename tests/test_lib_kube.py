@@ -49,7 +49,8 @@ class Lib(unittest.TestCase):
     def test_type_unknown_for_a_while_then_succeeds(self):
         for msg in ('error: resource mapping not found for name: "o" namespace: "n" from "f": no matches for kind "Openstack" in version "composition.krateo.io/v0-3-77"',
                     'error: the server doesn\'t have a resource type "openstacks"',
-                    'Error from server (NotFound): the server could not find the requested resource'):
+                    'Error from server (NotFound): the server could not find the requested resource',
+                    'Error from server (ServiceUnavailable): error when creating "f": Resource kind composition.krateo.io/v0-3-77, Kind=Openstack not found'):
             self.setUp()
             r = self.sh('csso_first_apply kubectl create -f x; echo "rc=$? out=$CSSO_OUT"', UNKNOWN_TIMES=2, UNKNOWN_MSG=msg)
             self.assertIn("rc=0 out=ok", r.stdout, r.stderr)
@@ -84,7 +85,7 @@ class Lib(unittest.TestCase):
         # served, but never Established: the wait does not end early
         self.setUp()
         r = self.sh('csso_wait_crd c.example v1 3 || echo "rc=$?"', SERVED_AFTER=0, ESTABLISHED_AFTER=999)
-        self.assertIn("rc=1", r.stdout); self.assertIn("not Established", r.stderr)
+        self.assertIn("rc=1", r.stdout); self.assertIn("is not Established", r.stderr); self.assertNotIn("does not serve", r.stderr)
 
     def test_wait_times_out_when_the_version_never_appears(self):
         r = self.sh('csso_wait_crd c.example v9 3 || echo "rc=$?"', SERVED_AFTER=999)

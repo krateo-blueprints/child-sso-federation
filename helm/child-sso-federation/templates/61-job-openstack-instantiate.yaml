@@ -136,9 +136,16 @@ subjects:
 NS="%[1]s"
 ADOPT="%[2]s"
 WANT="%[5]s"
+WANT_RECONCILE="%[7]s"
 %[6]s
 KEY="krateo.io/created-by"
 VAL="child-sso-federation"
+# An object that is there and ours, with nothing to reconcile, ends the Job at once as it always did, without waiting for the platform to serve
+# the version this chart names (a platform that has moved on and no longer serves it must not turn that success into a timeout).
+if [ "$WANT_RECONCILE" != "true" ] && [ "$(kubectl -n "$NS" get openstack openstack -o jsonpath='{.metadata.labels.krateo\.io/created-by}' 2>/dev/null || true)" = "$VAL" ]; then
+  echo "[openstack-instantiate] Openstack CR already exists and carries $KEY=$VAL; openstack.reconcileOwnedFields is false: nothing to do"
+  exit 0
+fi
 # The CRD must serve the version the CR names AND be Established: on an upgrade core-provider serves the new version some time after this
 # Job starts, and the first create is repeated for a short limited time while the API server does not yet know the type (files/lib-kube.sh).
 csso_wait_crd openstacks.composition.krateo.io "%[3]s" %[4]d || exit 1
@@ -163,7 +170,7 @@ if [ -z "$have" ] && [ "$ADOPT" = "true" ]; then
 fi
 echo "[openstack-instantiate] an Openstack CR 'openstack' exists in $NS that this chart did not create ($KEY is '${have:-absent}'); the federation settings were NOT applied. Delete it so this job can create it, or, if an older version of this job created it, set openstack.adoptExisting=true to label it as ours (an assertion by the operator; the spec is not changed)" >&2
 exit 1
-` $ns (.Values.openstack.adoptExisting | default false | toString) (include "child-sso.openstack.compositionVersion" . | trimPrefix "composition.krateo.io/") (int .Values.waitTimeoutSeconds) (ternary "on" "off" (.Values.openstack.auditNotifications.enabled | default false)) $finish }}
+` $ns (.Values.openstack.adoptExisting | default false | toString) (include "child-sso.openstack.compositionVersion" . | trimPrefix "composition.krateo.io/") (int .Values.waitTimeoutSeconds) (ternary "on" "off" (.Values.openstack.auditNotifications.enabled | default false)) $finish ($reconcile | toString) }}
 {{- if $reconcile }}
 {{- $script = printf "%s\n%s\n%s" (.Files.Get "files/lib-kube.sh") (.Files.Get "files/reconcile-owned.sh") $script }}
 {{- else }}
