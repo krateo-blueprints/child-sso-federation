@@ -20,6 +20,12 @@ export MODULE_SESSION_SECONDS=${MODULE_SESSION_SECONDS:-15} SESSION_SECONDS=${SE
 export CLIENT_ID='child-acme.one-os' OTHER_CLIENT_ID='child-other.two-os'
 export GROUP='child:acme.one:member' OTHER_GROUP='child:other.two:member' READER_GROUP='child:acme.one:reader'
 export ISSUER='https://kc.proof.test:8443/realms/main'
+# REALM_FLOW=1: the proof's realm is created with the sign-in flows of the krateo-keycloak-realm chart (stepUpLadder.realmFlow: the realm's browser flow with
+# levels), from the checked-in fixture (fixtures/realm-flow-<chart version>.json, flows only; see reduce-realm-export.py). Unset: Keycloak's own flow.
+if [ "${REALM_FLOW:-0}" = 1 ]; then
+  REALM_EXPORT=$(ls "$HERE"/fixtures/realm-flow-*.json | sort -V | tail -1); export REALM_EXPORT
+  echo "realm flows from $(basename "$REALM_EXPORT")"
+fi
 rm -rf "$W"; mkdir -p "$W/certs" "$W/ks" "$W/hz" "$W/creds"
 
 rand() { head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24; }

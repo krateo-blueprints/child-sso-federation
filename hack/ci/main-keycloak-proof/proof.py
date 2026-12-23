@@ -155,9 +155,26 @@ def kc_client(cid, redirect, bcl=None):
 
 def setup_keycloak():
     tok = kc_admin()
-    r = requests.post(f"{KC}/admin/realms", headers={"Authorization": "Bearer " + tok}, verify=CA, timeout=30,
-                      json={"realm": REALM, "enabled": True})
+    rep = {"realm": REALM, "enabled": True}
+    # REALM_EXPORT: a partial export (flows, authenticator configs, realm attributes, the flow bindings) of a realm that the krateo-keycloak-realm chart
+    # built with stepUpLadder.realmFlow=true, so that the sign-ins below go through the platform's own sign-in steps (the realm's browser flow with levels).
+    # The export is of the chart's real result (hack/e2e/realm-flow.sh of krateo-keycloak-realm); no step of it is written by hand here.
+    exp = os.environ.get("REALM_EXPORT")
+    if exp:
+        x = json.load(open(exp))
+        for k in ("attributes", "authenticationFlows", "authenticatorConfig", "requiredActions", "browserFlow", "directGrantFlow", "registrationFlow",
+                  "resetCredentialsFlow", "clientAuthenticationFlow", "dockerAuthenticationFlow", "firstBrokerLoginFlow"):
+            if k in x:
+                rep[k] = x[k]
+    r = requests.post(f"{KC}/admin/realms", headers={"Authorization": "Bearer " + tok}, verify=CA, timeout=30, json=rep)
     assert r.status_code == 201, r.text
+    got = kca("GET", f"/{REALM}", tok).json()
+    if exp:
+        flows = kca("GET", f"/{REALM}/authentication/flows", tok).json()
+        result("realm-flow-bound", got.get("browserFlow") == "krateo-realm-levels" and any(f["alias"] == "krateo-realm-levels" for f in flows),
+               f"the realm's browser flow is {got.get('browserFlow')!r}; flows: {sorted(f['alias'] for f in flows if f['alias'].startswith('krateo'))}")
+    else:
+        print(f"PROOF-realm-browser-flow INFO {got.get('browserFlow')!r} (no realm export given: Keycloak's own flow)", flush=True)
     ids = {}
     for g in (GROUP, OTHER_GROUP, READER_GROUP):
         kca("POST", f"/{REALM}/groups", tok, json={"name": g})
