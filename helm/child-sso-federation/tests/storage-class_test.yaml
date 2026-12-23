@@ -64,3 +64,25 @@ tests:
       - notMatchRegex:
           path: data["openstack.yaml"]
           pattern: 'glance:'
+  - it: the Job tells NotFound from any other failed read and fails when the class could not be set
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    set:
+      storageClass: fast-ssd
+    asserts:
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: 'grep -q NotFound'
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: 'cannot tell whether the Keycloak CR exists'
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: 'cmp -s /manifests/keycloak.yaml /tmp/keycloak.yaml'
+  - it: the Keycloak manifest carries exactly one size line at the indentation the Job matches
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex:
+          path: data["keycloak.yaml"]
+          pattern: '\n      storage:\n        size: 2Gi\n'
