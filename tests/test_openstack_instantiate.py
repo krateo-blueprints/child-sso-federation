@@ -128,6 +128,35 @@ class Instantiate(unittest.TestCase):
         self.assertNotIn("patch", verbs())
         self.assertIn("patch", verbs("--set", "openstack.adoptExisting=true"))
 
+class OwnedFields(unittest.TestCase):
+    """files/owned-fields.json is the second statement of the audit block the CR carries: the two must say the same."""
+
+    def cr(self, *extra):
+        cm = next(d for d in render(*extra) if d["kind"] == "ConfigMap")
+        return yaml.safe_load(cm["data"]["openstack.yaml"])
+
+    def test_audit_block_equals_owned_fields_in_both_modes(self):
+        import copy
+        fields = json.load(open(os.path.join(CHART, "files", "owned-fields.json")))
+        for mode in ([], ["--set", "identityProvider.mode=external", "--set", "identityProvider.external.issuer=https://kc.example.com/realms/r",
+                          "--set", "identityProvider.external.clientId=c", "--set", "identityProvider.external.group=g"]):
+            off = self.cr(*mode)
+            on = self.cr(*mode, "--set", "openstack.auditNotifications.enabled=true")
+            rebuilt = copy.deepcopy(off)
+            for f in fields:
+                d = rebuilt
+                for k in f["path"][:-1]:
+                    d = d.setdefault(k, {})
+                d[f["path"][-1]] = f["value"]
+            self.assertEqual(rebuilt, on, mode)
+            # and nothing else differs between on and off
+            for f in fields:
+                d = off
+                for k in f["path"][:-1]:
+                    d = d.get(k, {})
+                self.assertNotIn(f["path"][-1], d, f["path"])
+
+
 
 if __name__ == "__main__":
     unittest.main()

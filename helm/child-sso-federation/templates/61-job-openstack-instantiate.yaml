@@ -75,7 +75,7 @@
 {{- $cr = $cr | replace $kconf $audit }}
 {{- end }}
 # W5 — openstack-instantiate: apply the Openstack CR with the FINAL federation
-# componentValues. GET-before-create -> applied ONCE, NEVER re-patched (this is
+# componentValues. GET-before-create -> applied ONCE, the spec is NEVER replaced or re-patched as a whole (this is
 # what dodges the fernet churn + umbrella Horizon-prune deadlock). The CR carries
 # no secret: keystone reads the generated pair from its Secrets (oidc.*Ref).
 ---
@@ -97,7 +97,7 @@ metadata:
 rules:
   - apiGroups: ["composition.krateo.io"]
     resources: ["openstacks"]
-    verbs: [{{ if .Values.openstack.adoptExisting }}"get", "list", "create", "patch"{{ else }}"get", "list", "create"{{ end }}]
+    verbs: [{{ if or .Values.openstack.adoptExisting .Values.openstack.reconcileOwnedFields }}"get", "list", "create", "patch"{{ else }}"get", "list", "create"{{ end }}]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -119,9 +119,24 @@ subjects:
        (atomic: no get-then-apply race) and never writes to an existing one. On AlreadyExists it reads the marker: ours -> untouched,
        exit 0; not ours -> exit 1, because the federation settings were then not applied. openstack.adoptExisting is the operator's
        assertion that a CR without the marker was made by an older version of this job: the job then adds the label only. */ -}}
+{{- /* The script never writes to an existing CR unless openstack.reconcileOwnedFields: then, and only then, it carries the reconcile function
+       and calls it after create, on a CR that is ours, and after the label-only adoption. */ -}}
+{{- $reconcile := .Values.openstack.reconcileOwnedFields | default false }}
+{{- $finish := `finish() {
+  echo "[openstack-instantiate] openstack.reconcileOwnedFields is false: the owned fields of the CR are not looked at"
+  exit 0
+}` }}
+{{- if $reconcile }}
+{{- $finish = `finish() {
+  csso_reconcile_owned "$WANT" /manifests/owned-fields.json "$NS" openstack || exit 1
+  exit 0
+}` }}
+{{- end }}
 {{- $script := printf `set -eu
 NS="%[1]s"
 ADOPT="%[2]s"
+WANT="%[5]s"
+%[6]s
 KEY="krateo.io/created-by"
 VAL="child-sso-federation"
 # The CRD must serve the version the CR names AND be Established: on an upgrade core-provider serves the new version some time after this
@@ -129,7 +144,7 @@ VAL="child-sso-federation"
 csso_wait_crd openstacks.composition.krateo.io "%[3]s" %[4]d || exit 1
 if csso_first_apply kubectl create -f /manifests/openstack.yaml; then
   echo "[openstack-instantiate] created the Openstack CR with FINAL federation componentValues (once)"
-  exit 0
+  finish
 fi
 out="$CSSO_OUT"
 case "$out" in
@@ -138,19 +153,23 @@ case "$out" in
 esac
 have=$(kubectl -n "$NS" get openstack openstack -o jsonpath='{.metadata.labels.krateo\.io/created-by}')
 if [ "$have" = "$VAL" ]; then
-  echo "[openstack-instantiate] Openstack CR already exists and carries $KEY=$VAL — leaving it UNTOUCHED (fernet-safe, never re-patch)"
-  exit 0
+  echo "[openstack-instantiate] Openstack CR already exists and carries $KEY=$VAL — its spec is not replaced (fernet-safe)"
+  finish
 fi
 if [ -z "$have" ] && [ "$ADOPT" = "true" ]; then
   echo "[openstack-instantiate] openstack.adoptExisting=true: the existing Openstack CR has no $KEY label; adding the label only (no spec change)"
   kubectl -n "$NS" label openstack openstack "$KEY=$VAL"
-  exit 0
+  finish
 fi
 echo "[openstack-instantiate] an Openstack CR 'openstack' exists in $NS that this chart did not create ($KEY is '${have:-absent}'); the federation settings were NOT applied. Delete it so this job can create it, or, if an older version of this job created it, set openstack.adoptExisting=true to label it as ours (an assertion by the operator; the spec is not changed)" >&2
 exit 1
-` $ns (.Values.openstack.adoptExisting | default false | toString) (include "child-sso.openstack.compositionVersion" . | trimPrefix "composition.krateo.io/") (int .Values.waitTimeoutSeconds) }}
+` $ns (.Values.openstack.adoptExisting | default false | toString) (include "child-sso.openstack.compositionVersion" . | trimPrefix "composition.krateo.io/") (int .Values.waitTimeoutSeconds) (ternary "on" "off" (.Values.openstack.auditNotifications.enabled | default false)) $finish }}
+{{- if $reconcile }}
+{{- $script = printf "%s\n%s\n%s" (.Files.Get "files/lib-kube.sh") (.Files.Get "files/reconcile-owned.sh") $script }}
+{{- else }}
 {{- $script = printf "%s\n%s" (.Files.Get "files/lib-kube.sh") $script }}
-{{- $suffix := (printf "%s%s" $cr $script | sha256sum | trunc 8) }}
+{{- end }}
+{{- $suffix := (printf "%s%s%s" $cr $script (.Files.Get "files/owned-fields.json") | sha256sum | trunc 8) }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -161,6 +180,10 @@ metadata:
 data:
   openstack.yaml: |-
 {{ $cr | indent 4 }}
+{{- if $reconcile }}
+  owned-fields.json: |-
+{{ .Files.Get "files/owned-fields.json" | indent 4 }}
+{{- end }}
   run.sh: |-
 {{ $script | indent 4 }}
 ---
@@ -205,4 +228,8 @@ spec:
             items:
               - key: openstack.yaml
                 path: openstack.yaml
+{{- if $reconcile }}
+              - key: owned-fields.json
+                path: owned-fields.json
+{{- end }}
 {{- end }}

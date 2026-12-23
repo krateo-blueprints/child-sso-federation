@@ -118,6 +118,14 @@ openstack:
   # "Audit records" first (personal data). Applies to an Openstack CR created from now on; an existing one is never re-patched.
   auditNotifications:
     enabled: false
+  # reconcileOwnedFields: keep an EXISTING Openstack CR (one this chart created) in step with the settings this chart declares in it, field by
+  # field. Today that is only the audit-record fields of auditNotifications (the five paths in files/owned-fields.json), set when enabled is
+  # true and removed when it is false. Default false: an existing CR is never touched (the old behaviour). When true the instantiate Job
+  # applies ONLY those paths, server-side, as the field manager `child-sso-federation-owned`, and only on a CR that carries
+  # krateo.io/created-by=child-sso-federation; every change and every skip is written to the Job's log. Any other field of the CR is left
+  # alone, also one that somebody else set next to ours. A change of these fields makes Keystone roll one pod (about two minutes) and
+  # restarts the customer's OpenStack control plane once; see the README section "Keeping an existing Openstack CR in step".
+  reconcileOwnedFields: false
   # The tunnel NIC MTU of the nodes the child's OpenStack runs on, set as the Openstack CR's network.underlayMTU. REQUIRED
   # when instantiate is true, NO default: it depends on the host network (some clouds use 1460, most use 1500). openstack
   # 0.3.74 refuses to start neutron's OVS agent when the node MTU is below it. An integer, 1280 to 9216. Before upgrading

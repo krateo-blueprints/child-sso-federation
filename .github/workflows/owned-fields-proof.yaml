@@ -1,0 +1,44 @@
+name: owned-fields-proof
+# The Openstack instantiate Job's reconcile of its owned fields (openstack.reconcileOwnedFields) and its wait for a late Openstack kind, proven
+# against the REAL core-provider (which generates the Openstack CRD from the openstack chart) on kind. Not run: oasgen-provider and the Keystone KOG
+# chain of Job 10 (see hack/ci/owned-fields/README in the pull request). About 10 minutes.
+on:
+  pull_request:
+    paths:
+      - "hack/ci/owned-fields/**"
+      - "helm/child-sso-federation/**"
+      - ".github/workflows/owned-fields-proof.yaml"
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - run: pip install --quiet pyyaml
+      - name: kind
+        run: |
+          sudo curl -fsSLo /usr/local/bin/kind "https://kind.sigs.k8s.io/dl/v0.32.0/kind-linux-amd64"
+          sudo chmod +x /usr/local/bin/kind
+      - name: real core-provider, owned fields
+        env:
+          OUT: ${{ runner.temp }}/out
+        run: |
+          set -o pipefail
+          hack/ci/owned-fields/kind-core-provider.sh 2>&1 | tee "$RUNNER_TEMP/kind.log"
+          hack/ci/owned-fields/proof.sh 2>&1 | tee "$RUNNER_TEMP/proof.log"
+      - name: real core-provider, the Openstack kind arrives late
+        env:
+          OUT: ${{ runner.temp }}/out
+        run: |
+          set -o pipefail
+          NO_CD=1 hack/ci/owned-fields/kind-core-provider.sh 2>&1 | tee "$RUNNER_TEMP/kind-late.log"
+          hack/ci/owned-fields/late.sh 2>&1 | tee "$RUNNER_TEMP/late.log"
+      - name: verdicts
+        if: always()
+        run: grep -hE '^(PASS|FAIL|==)' "$RUNNER_TEMP/proof.log" "$RUNNER_TEMP/late.log" || true

@@ -1,0 +1,7 @@
+[
+  {"path": ["spec","componentValues","keystone","conf","logging","loggers","keys"], "value": ["root","keystone","oslo_messaging_notification"]},
+  {"path": ["spec","componentValues","keystone","conf","logging","logger_oslo_messaging_notification"], "value": {"handlers":["stdout"],"level":"INFO","qualname":"oslo.messaging.notification","propagate":0}},
+  {"path": ["spec","componentValues","keystone","conf","keystone","oslo_messaging_notifications","driver"], "value": "log"},
+  {"path": ["spec","componentValues","keystone","conf","keystone","DEFAULT","notification_format"], "value": "cadf"},
+  {"path": ["spec","componentValues","keystone","conf","keystone","DEFAULT","notification_opt_out"], "value": ""}
+]
