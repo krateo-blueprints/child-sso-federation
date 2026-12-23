@@ -49,8 +49,9 @@ def problems(doc):
 
 def main():
     files = sorted(glob.glob(os.path.join(ROOT, "hack/ci/main-keycloak-proof/fixtures/realm-flow-*.json")))
-    if not files:
-        sys.exit("no realm fixture found")
+    if len(files) != 1:
+        sys.exit(f"exactly one realm fixture is allowed (run.sh, this check and the freshness check all use it), found {len(files)}: "
+                 + ", ".join(os.path.basename(f) for f in files))
     bad = 0
     for f in files:
         p = problems(json.load(open(f)))

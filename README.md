@@ -391,6 +391,8 @@ from `fixtures/realm-flow-<chart version>.json`, which holds flows only (made by
 else, and `hack/check-realm-fixture.py` fails the pull request on anything but flows). `hack/check-realm-fixture-fresh.py` warns on a pull request, and fails the
 weekly run, when the newest released chart defines other flows than the fixture's version.
 
+Exactly one fixture may exist (the proof, the fixture check and the freshness check all fail on two), so they cannot pick different files. **What this proof covers today:** a person *without* a code app (password, then the callback). A member *with* a code app through Keystone is not covered until that case is added.
+
 ## What CI checks of the objects this chart writes
 
 Every operator object (keycloak, keycloak-config-kog, keystone, neutron, cinder) and the Openstack object are checked, key by key, against the
