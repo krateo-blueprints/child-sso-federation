@@ -50,4 +50,4 @@ tests:
     template: templates/10-job-preflight-image-freshness.yaml
     documentSelector: {path: kind, value: Job}
     asserts:
-      - equal: {path: 'metadata.labels["csso.krateo.io/step"]', value: preflight}
+      - isSubset: {path: metadata.labels, content: {"csso.krateo.io/step": preflight}}
