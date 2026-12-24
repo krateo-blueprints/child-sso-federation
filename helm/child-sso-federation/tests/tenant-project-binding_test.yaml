@@ -32,4 +32,4 @@ tests:
       tenantProjectBinding.enabled: true
       tenantProjectBinding.tenantLabel: nolabel
     asserts:
-      - failedTemplate: {errorPattern: 'key=value'}
+      - failedTemplate: {errorPattern: 'does not match pattern'}
