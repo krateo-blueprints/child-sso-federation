@@ -37,7 +37,7 @@ EXT_SET = ["--set", "identityProvider.mode=external",
            "--set", "identityProvider.external.clientId=child-acme.one-os",
            "--set", "identityProvider.external.group=/child:acme.one:member",
            "--set", "identityProvider.external.sessionSeconds=1800"] if EXTERNAL else []
-r0 = subprocess.run(["helm", "template", "t", chart, "--set", "baseHost=acme-krateo.krateo.dev",
+r0 = subprocess.run(["helm", "template", "t", chart, "--set", "keycloakDatabase.imageName=ghcr.io/cloudnative-pg/postgresql:17.12-system-bookworm@sha256:dec0122a759c4b9d3d11d96e8ad6cb11f17e8d81ae2f303d82d4badd23c4277e", "--set", "baseHost=acme-krateo.krateo.dev",
                      "--set", "tenantUser.username=" + ("" if EXTERNAL else "example-user"), "--set", "openstack.project=example-project",
                      "--set", "mfa.username=example-user", "--set", "mfa.adminGroup=example-admins",
                      "--set", "openstack.compositionVersion=" + want_api.split("/v")[1].replace("-", "."),

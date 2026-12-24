@@ -2,6 +2,7 @@
 # and the Keycloak database. Empty = the CR is unchanged.
 suite: storageClass reaches the Openstack CR and the Keycloak database
 set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   baseHost: tenant.example.com
   openstack.project: p
   openstack.compositionVersion: "0.3.77"

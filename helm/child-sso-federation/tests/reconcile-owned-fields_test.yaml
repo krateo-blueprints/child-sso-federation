@@ -1,5 +1,6 @@
 suite: openstack.reconcileOwnedFields keeps an existing Openstack CR's owned fields in step, and is off by default
 set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   baseHost: tenant.example.com
   openstack.project: p
   openstack.osInterface: internal

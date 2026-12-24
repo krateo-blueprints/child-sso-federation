@@ -22,7 +22,7 @@ def render_own_mapping(chart):
     p = os.path.join(child, "Chart.yaml")
     text = open(p).read()
     open(p, "w").write(text.replace("CHART_VERSION", "0.0.0"))
-    vals = {"baseHost": "proof.test", "tenantUser": {"username": ""},
+    vals = {"keycloakDatabase": {"imageName": "ghcr.io/cloudnative-pg/postgresql:17.12-system-bookworm@sha256:dec0122a759c4b9d3d11d96e8ad6cb11f17e8d81ae2f303d82d4badd23c4277e"}, "baseHost": "proof.test", "tenantUser": {"username": ""},
             "openstack": {"compositionVersion": "0.3.77", "underlayMTU": 1460, "osInterface": "internal", "project": "tenant-project", "domain": "keycloak"},
             "mfa": {"username": "unused", "adminGroup": "unused"}, "inCluster": {"keystoneAuthUrl": "http://keystone:5000/v3"},
             "keystone": {"groups": {"member": "own-member", "reader": "own-reader"}}}

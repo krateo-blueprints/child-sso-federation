@@ -1,0 +1,18 @@
+suite: the preflight Job carries the label the realm gate looks for
+templates:
+  - templates/10-job-preflight-image-freshness.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+tests:
+  - it: the Job has the label
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - isSubset: {path: metadata.labels, content: {"csso.krateo.io/step": preflight}}

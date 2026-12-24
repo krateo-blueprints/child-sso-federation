@@ -39,6 +39,20 @@ rules:
   - apiGroups: [""]
     resources: ["secrets"]
     verbs: ["get", "list", "create", "update", "patch"]
+  # the gate (files/realm-gate.sh) reads what makes the token and says why it stops: reads only, plus an Event in this namespace
+  - apiGroups: ["core.krateo.io"]
+    resources: ["compositiondefinitions"]
+    verbs: ["get"]
+  - apiGroups: ["composition.krateo.io"]
+    resources: ["keycloakconfigkogs"]
+    verbs: ["get"]
+  # the preflight Job of this release (found by its label: its name carries a hash of its content), to tell "not applied yet" from "ended"
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -176,7 +190,8 @@ echo "[realm-apply] done"
 ` $kc $ns $realm (.Values.groupsFullPath | default false | toString) }}
 {{- $groupsJson := without (list $og.member $og.reader) "" | toJson }}
 {{- $groupsScript := .Files.Get "files/realm-keystone-groups.sh" }}
-{{- $suffix := (printf "%s%s%s%s" $manifests $script $groupsJson $groupsScript | sha256sum | trunc 8) }}
+{{- $gateScript := .Files.Get "files/realm-gate.sh" }}
+{{- $suffix := (printf "%s%s%s%s%s" $manifests $script $groupsJson $groupsScript $gateScript | sha256sum | trunc 8) }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -193,6 +208,8 @@ data:
 {{ $groupsScript | indent 4 }}
   groups.json: |-
 {{ $groupsJson | indent 4 }}
+  realm-gate.sh: |-
+{{ $gateScript | indent 4 }}
 ---
 apiVersion: batch/v1
 kind: Job
@@ -202,7 +219,7 @@ metadata:
   labels:
     {{- include "child-sso.labels" . | nindent 4 }}
 spec:
-  backoffLimit: 10
+  backoffLimit: 2
   template:
     metadata:
       labels:
@@ -211,7 +228,21 @@ spec:
       serviceAccountName: {{ $sa }}
       restartPolicy: Never
       initContainers:
-        {{- include "child-sso.waitloop" (dict "cmd" (printf "{ kubectl get crd keycloakclients.keycloak.ogen.krateo.io >/dev/null 2>&1 && [ -n \"$(kubectl -n %s get secret keycloak-admin-token -o jsonpath='{.data.token}' 2>/dev/null)\" ]; }" $ns) "msg" "KeycloakClient CRD + keycloak-admin-token populated" "onTimeout" "kubectl get crd keycloakclients.keycloak.ogen.krateo.io >/dev/null 2>&1 || echo 'CRD keycloakclients.keycloak.ogen.krateo.io not present: the Keycloak KOG has not generated it; check the oasgen provider and the keycloak composition' >&2" "root" .) | nindent 8 }}
+        # The gate says why it stops (termination message + Event) and does not hang for hours: see files/realm-gate.sh.
+        - name: wait
+          image: {{ .Values.images.tools | quote }}
+          imagePullPolicy: {{ .Values.images.toolsPullPolicy }}
+          command: ["/bin/sh", "/scripts/realm-gate.sh"]
+          env:
+            - {name: NS, value: {{ $ns | quote }}}
+            - {name: GRACE, value: {{ .Values.realmApply.graceSeconds | quote }}}
+            - {name: TIMEOUT, value: {{ .Values.waitTimeoutSeconds | quote }}}
+            - {name: PREFLIGHT_SELECTOR, value: "csso.krateo.io/step=preflight"}
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
       containers:
         - name: main
           image: {{ .Values.images.tools | quote }}
@@ -233,6 +264,8 @@ spec:
                 path: keystone-groups.sh
               - key: groups.json
                 path: groups.json
+              - key: realm-gate.sh
+                path: realm-gate.sh
         - name: manifests
           configMap:
             name: {{ $sa }}

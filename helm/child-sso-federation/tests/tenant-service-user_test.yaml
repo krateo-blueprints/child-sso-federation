@@ -5,6 +5,7 @@ templates:
   - templates/72-job-tenant-service-user.yaml
   - templates/73-job-tenant-kogs.yaml
 set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   baseHost: tenant.example.com
   openstack.project: acme
   openstack.osInterface: internal

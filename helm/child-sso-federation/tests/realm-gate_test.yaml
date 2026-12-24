@@ -1,0 +1,49 @@
+suite: realm-apply says why it stops
+templates:
+  - templates/50-job-realm-apply.yaml
+set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: the Job tries twice, and its gate is the realm gate with the grace period, the time limit and its own pod name
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - equal: {path: spec.backoffLimit, value: 2}
+      - equal: {path: 'spec.template.spec.initContainers[0].command', value: [/bin/sh, /scripts/realm-gate.sh]}
+      - contains: {path: 'spec.template.spec.initContainers[0].env', content: {name: GRACE, value: "300"}}
+      - contains: {path: 'spec.template.spec.initContainers[0].env', content: {name: TIMEOUT, value: "1800"}}
+      - contains: {path: 'spec.template.spec.initContainers[0].env', content: {name: PREFLIGHT_SELECTOR, value: "csso.krateo.io/step=preflight"}}
+      - contains: {path: 'spec.template.spec.initContainers[0].env', content: {name: POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}}
+  - it: the grace period can be set
+    set:
+      realmApply.graceSeconds: 60
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - contains: {path: 'spec.template.spec.initContainers[0].env', content: {name: GRACE, value: "60"}}
+  - it: the script reaches the pod and is part of the name hash
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["realm-gate.sh"]', pattern: "RealmApplyBlocked"}
+  - it: the account may read the definition and the instance and create Events, only in its namespace
+    documentSelector: {path: kind, value: Role}
+    asserts:
+      - contains: {path: rules, content: {apiGroups: [core.krateo.io], resources: [compositiondefinitions], verbs: [get]}}
+      - contains: {path: rules, content: {apiGroups: [composition.krateo.io], resources: [keycloakconfigkogs], verbs: [get]}}
+      - contains: {path: rules, content: {apiGroups: [""], resources: [events], verbs: [create]}}
+      - contains: {path: rules, content: {apiGroups: [batch], resources: [jobs], verbs: [get, list]}}
+  - it: nothing is rendered in the external identity mode
+    set:
+      identityProvider.mode: external
+      identityProvider.external.issuer: https://sso.example.test/realms/main
+      identityProvider.external.clientId: child-acme.one-os
+      identityProvider.external.group: /child:acme.one:member
+      identityProvider.external.sessionSeconds: 1800
+    asserts:
+      - hasDocuments: {count: 0}

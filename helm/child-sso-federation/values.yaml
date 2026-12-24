@@ -354,6 +354,11 @@ groupsFullPath: false
 # Per-Job wait-loop timeout (seconds) before the init-container gives up.
 waitTimeoutSeconds: 1800
 
+# realm-apply: how long (seconds) the CompositionDefinition keycloak-config-kog or the KeycloakConfigKog instance may be missing before the
+# job stops with the reason (the instance is applied by another Job of the release, so a first install may need a few minutes).
+realmApply:
+  graceSeconds: 300
+
 # -----------------------------------------------------------------------------
 # Platform defaults on an object (MutatingAdmissionPolicy), OFF by default.
 # Sets platform-owned values on every object of a target group/resources/versions at CREATE and UPDATE,
@@ -389,3 +394,8 @@ platformDefaults:
   #                 (leave the field out).
   #   emptyMessage: optional text added to the render failure.
   sets: []
+
+# The PostgreSQL image of the Keycloak database (CloudNativePG Cluster spec.imageName). REQUIRED, no default: pin it, with a digest.
+# On a platform that already runs a database, set exactly the image it runs now: a different major version is an upgrade of its data.
+keycloakDatabase:
+  imageName: ""
