@@ -7,10 +7,10 @@ L=helm/child-sso-federation/files/lib-kube.sh
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 cat > "$T/kubectl" <<'K'
 #!/bin/sh
-# FAKE_DEFS: lines name|url|release of `get compositiondefinition`; FAKE_VERS: served versions of the CRD, one per line (vacuum included);
+# FAKE_DEFS: lines name|url|release of `get compositiondefinitions.core.krateo.io`; FAKE_VERS: served versions of the CRD, one per line (vacuum included);
 # FAKE_APPS_<kind>: lines name|label of the objects (for every version); FAKE_FAIL=defs|apps makes that read fail; FAKE_EST: Established.
 case "$*" in
-  *"get compositiondefinition"*) [ "${FAKE_FAIL:-}" = defs ] && { echo "Error from server (Forbidden)" >&2; exit 1; }; printf '%s\n' "${FAKE_DEFS:-}" ;;
+  *"get compositiondefinitions.core.krateo.io"*) [ "${FAKE_FAIL:-}" = defs ] && { echo "Error from server (Forbidden)" >&2; exit 1; }; printf '%s\n' "${FAKE_DEFS:-}" ;;
   *"get crd"*"Established"*) printf '%s' "${FAKE_EST-True}" ;;
   *"get crd"*) printf '%s\n' "${FAKE_VERS:-}" ;;
   *"get keycloaks."*) [ "${FAKE_FAIL:-}" = apps ] && { echo "Error from server (Forbidden)" >&2; exit 1; }; printf '%s\n' "${FAKE_APPS_KC:-}" ;;

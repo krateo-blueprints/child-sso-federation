@@ -76,7 +76,7 @@ while :; do
     echo "[realm-gate] ready: KeycloakClient CRD and keycloak-admin-token"
     exit 0
   fi
-  def=$(state -n "$NS" get compositiondefinition keycloak-config-kog)
+  def=$(state -n "$NS" get compositiondefinitions.core.krateo.io keycloak-config-kog)
   inst=$(state -n "$NS" get keycloakconfigkogs.composition.krateo.io keycloak-config-kog)
   if [ "$def" = missing ]; then [ -n "$def_since" ] || def_since=$t; else def_since=""; fi
   PRE_STATE=absent; PRE_NAME=""

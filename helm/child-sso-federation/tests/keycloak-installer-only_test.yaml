@@ -684,3 +684,14 @@ tests:
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
       - notMatchRegex: {path: 'data["run.sh"]', pattern: 'v0-14-0'}
+  - it: "the Job's Role can LIST compositiondefinitions (the check reads them all; a forbidden answer would stop the Job, so the good path needs the right)"
+    documentSelector: {path: kind, value: Role}
+    asserts:
+      - contains:
+          path: rules
+          content: {apiGroups: ["core.krateo.io"], resources: ["compositiondefinitions"], verbs: ["get", "list", "patch", "update"]}
+  - it: "the Job reads definitions only by their full resource name (a short name can be shadowed by a category name)"
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: '(get|annotate) compositiondefinition[ \n]'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'get compositiondefinitions\.core\.krateo\.io -o jsonpath'}

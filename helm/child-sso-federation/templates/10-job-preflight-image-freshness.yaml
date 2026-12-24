@@ -506,8 +506,8 @@ spec:
 NS="%[1]s"
 %[8]secho "[preflight] clearing Crossplane external-create-pending guard on federation CDs"
 for cd in %[2]s; do
-  if kubectl -n "$NS" get compositiondefinition "$cd" >/dev/null 2>&1; then
-    kubectl -n "$NS" annotate compositiondefinition "$cd" krateo.io/external-create-pending- >/dev/null 2>&1 || true
+  if kubectl -n "$NS" get compositiondefinitions.core.krateo.io "$cd" >/dev/null 2>&1; then
+    kubectl -n "$NS" annotate compositiondefinitions.core.krateo.io "$cd" krateo.io/external-create-pending- >/dev/null 2>&1 || true
     echo "[preflight] cleared external-create-pending on $cd"
   else
     echo "[preflight] CD $cd not present (skipping annotation clear)"

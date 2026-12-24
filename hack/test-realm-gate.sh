@@ -18,7 +18,7 @@ case "$args" in
       echo "{\"items\":[{\"metadata\":{\"name\":\"csso-preflight-abc12345\",\"creationTimestamp\":\"2026-12-24T00:00:00Z\"},\"status\":{\"conditions\":[$c]}}]}"
     else echo '{"items":[]}'; fi; exit 0 ;;
   *"get crd "*) [ -e "$FAKE/crdunreadable" ] && { echo 'Error from server (Forbidden): forbidden' >&2; exit 1; }; [ -e "$FAKE/crd" ] && { echo "customresourcedefinition/x"; exit 0; }; echo 'Error from server (NotFound): customresourcedefinitions "x" not found' >&2; exit 1 ;;
-  *"get compositiondefinition "*) [ -e "$FAKE/defunreadable" ] && { echo 'Error from server (Forbidden): forbidden' >&2; exit 1; }; [ -e "$FAKE/def" ] && { echo "compositiondefinition/x"; exit 0; }; echo 'Error from server (NotFound): compositiondefinitions.core.krateo.io "x" not found' >&2; exit 1 ;;
+  *"get compositiondefinitions.core.krateo.io "*) [ -e "$FAKE/defunreadable" ] && { echo 'Error from server (Forbidden): forbidden' >&2; exit 1; }; [ -e "$FAKE/def" ] && { echo "compositiondefinition/x"; exit 0; }; echo 'Error from server (NotFound): compositiondefinitions.core.krateo.io "x" not found' >&2; exit 1 ;;
   *"get keycloakconfigkogs.composition.krateo.io "*) [ -e "$FAKE/inst" ] && { echo "keycloakconfigkog/x"; exit 0; }; [ -e "$FAKE/unreadable" ] && { echo 'Error from server (Forbidden): forbidden' >&2; exit 1; }; echo 'Error from server (NotFound): not found' >&2; exit 1 ;;
   *"get secret keycloak-admin-token"*) [ -e "$FAKE/token" ] && { printf 'dG9rZW4='; exit 0; }; exit 1 ;;
 esac
