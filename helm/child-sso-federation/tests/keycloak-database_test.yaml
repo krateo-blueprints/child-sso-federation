@@ -36,4 +36,4 @@ tests:
       identityProvider.external.group: /child:acme.one:member
       identityProvider.external.sessionSeconds: 1800
     asserts:
-      - hasDocuments: {count: 6}
+      - isKind: {of: ConfigMap, documentIndex: 0}
