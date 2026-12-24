@@ -215,7 +215,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["cinder-kog.yaml"]
-          pattern: 'volume:\n      enabled: true\n      resourceGroup: tenant\.blockstorage\.openstack\.krateo\.io\n    volume_metadata_item:\n      enabled: true\n      resourceGroup: tenant\.blockstorage\.openstack\.krateo\.io\n'
+          pattern: 'volume:\n      enabled: true\n      resourceGroup: tenant\.blockstorage\.openstack\.krateo\.io\n    volume_metadata_item:\n      enabled: true\n      resourceGroup: tenant\.blockstorage\.openstack\.krateo\.io'
       - notMatchRegex:
           path: data["cinder-kog.yaml"]
           pattern: 'resourceGroup: blockstorage\.openstack'
