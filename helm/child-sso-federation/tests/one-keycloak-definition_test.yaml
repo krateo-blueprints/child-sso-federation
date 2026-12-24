@@ -1,0 +1,134 @@
+suite: one definition for the kind Keycloak, a render without a cluster
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+tests:
+  - it: this release registers the config KOG and the Keystone KOG, and no definition of its own for the kind Keycloak
+    asserts:
+      - hasDocuments: {count: 2}
+      - documentIndex: 0
+        equal: {path: metadata.name, value: keycloak-config-kog}
+      - documentIndex: 1
+        equal: {path: metadata.name, value: openstack-keystone-operator-kog}
+  - it: nothing is checked without a cluster
+    asserts:
+      - notFailedTemplate: {}
+---
+suite: one definition for the kind Keycloak, the installer's definition exists
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+capabilities:
+  apiVersions: ["core.krateo.io/v1alpha1/CompositionDefinition"]
+kubernetesProvider:
+  scheme:
+    "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+  objects:
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "1.0.0"}}
+tests:
+  - it: the render passes
+    asserts:
+      - notFailedTemplate: {}
+---
+suite: one definition for the kind Keycloak, none for the kind
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+capabilities:
+  apiVersions: ["core.krateo.io/v1alpha1/CompositionDefinition"]
+kubernetesProvider:
+  scheme:
+    "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+  objects:
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-config-kog, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak-config-kog", version: "1.0.0"}}
+tests:
+  - it: refused with a sentence naming what is missing (a definition of another chart does not count)
+    asserts:
+      - failedTemplate:
+          errorPattern: "needs the platform installer's CompositionDefinition for the kind Keycloak.*none is installed in this cluster"
+---
+suite: one definition for the kind Keycloak, no definition at all
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+capabilities:
+  apiVersions: ["core.krateo.io/v1alpha1/CompositionDefinition"]
+kubernetesProvider:
+  scheme:
+    "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+  objects: []
+tests:
+  - it: refused with the same sentence
+    asserts:
+      - failedTemplate:
+          errorPattern: "needs the platform installer's CompositionDefinition for the kind Keycloak"
+---
+suite: one definition for the kind Keycloak, outside identity provider
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  identityProvider.mode: external
+  identityProvider.external.issuer: https://sso.example.test/realms/main
+  identityProvider.external.clientId: child-acme.one-os
+  identityProvider.external.group: /child:acme.one:member
+  identityProvider.external.sessionSeconds: 1800
+capabilities:
+  apiVersions: ["core.krateo.io/v1alpha1/CompositionDefinition"]
+kubernetesProvider:
+  scheme:
+    "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+  objects: []
+tests:
+  - it: no Keycloak of its own, so nothing is checked
+    asserts:
+      - notFailedTemplate: {}

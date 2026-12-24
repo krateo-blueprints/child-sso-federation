@@ -23,11 +23,11 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
-  - it: flag off registers only the three federation CompositionDefinitions
+  - it: flag off registers only the two federation CompositionDefinitions (the definition for the kind Keycloak is the installer's)
     template: templates/00-compositiondefinitions.yaml
     asserts:
       - hasDocuments:
-          count: 3
+          count: 2
   - it: flag off leaves the CRD reader binding without the tenant service accounts
     template: templates/01-rbac-crd-reader.yaml
     documentIndex: 1
@@ -44,14 +44,14 @@ tests:
       openstack.tenantServiceUser.enabled: true
     asserts:
       - hasDocuments:
-          count: 5
-      - documentIndex: 3
+          count: 4
+      - documentIndex: 2
         equal:
           path: spec.chart
           value:
             url: oci://ghcr.io/krateo-blueprints/charts/openstack-neutron-operator-kog
             version: "0.4.1"
-      - documentIndex: 4
+      - documentIndex: 3
         equal:
           path: spec.chart
           value:

@@ -144,6 +144,10 @@ remove them, which the policy then sets again. Either keep the same values in Gi
 policy sets (Argo CD `ignoreDifferences` with `jsonPointers`, Flux `ignore` rules for the same paths, or server-side apply
 with the policy's fields left unmanaged).
 
+## One definition for the kind Keycloak
+
+With its own Keycloak (`identityProvider.mode` own, the default) this chart does not register a CompositionDefinition for the Keycloak operator chart: the platform installer's `keycloak` feature brings the one definition for the kind `Keycloak` (chart `oci://ghcr.io/krateo-blueprints/charts/keycloak`, 0.14.0 or later). The Keycloak object the preflight Job applies is of the version that definition serves (`compositionApiVersions.keycloak`, `composition.krateo.io/v0-14-0`). On a cluster that serves `CompositionDefinition` and lists none for that chart, the install is refused with a sentence saying so; a render without a cluster checks nothing. The definition `keycloak-config-kog` is still registered by this chart.
+
 ## core-provider belongs to the installer
 
 This chart never changes the child's core-provider: not its image, not its pull policy, and it never restarts it. The

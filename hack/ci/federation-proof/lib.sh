@@ -81,7 +81,7 @@ spec:
   scope: Namespaced
   names: {plural: $1, kind: $2, singular: $(echo "$2" | tr 'A-Z' 'a-z')}
   versions:
-$(for v in v0-1-3 v0-2-3 v0-4-3 v0-4-4 v0-5-0; do printf '  - {name: %s, served: true, storage: %s, schema: {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}}\n' "$v" "$([ "$v" = v0-5-0 ] && echo true || echo false)"; done)
+$(for v in v0-1-3 v0-2-3 v0-4-3 v0-4-4 v0-5-0 v0-14-0; do printf '  - {name: %s, served: true, storage: %s, schema: {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}}\n' "$v" "$([ "$v" = v0-5-0 ] && echo true || echo false)"; done)
 CRD
   done
   # Keystone's Service. No Endpoints until Keystone runs: until then a call gets "connection refused".

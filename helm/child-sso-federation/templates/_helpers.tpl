@@ -363,6 +363,28 @@ before the timeout exit; use it to print a named cause (for example a CRD that i
 {{- dict "issuer" $issuer "jwksUri" $jwks "clientId" $client "group" $group "readerGroup" $reader "sessionSeconds" $ttl "moduleSessionSeconds" $mod | toJson -}}
 {{- end -}}
 
+{{/*
+One definition for the kind Keycloak. The platform's installer brings the CompositionDefinition of the chart
+oci://ghcr.io/krateo-blueprints/charts/keycloak (its `keycloak` feature); this release no longer registers a second one, because two
+definitions for one kind keep setting the served version against each other. So with an own Keycloak (identityProvider.mode own) this
+release needs that definition to exist: the Keycloak object the preflight Job applies is of the kind and version it serves
+(compositionApiVersions.keycloak). A cluster that serves CompositionDefinition and lists none whose chart is .../keycloak refuses the
+render with a sentence; a render without a cluster (helm template, the CI renders), or on a cluster that does not serve the kind,
+checks nothing. The check reads the cluster, never the release's own objects.
+*/}}
+{{- define "child-sso.keycloakDefinition.guard" -}}
+{{- if and (not (include "child-sso.external" .)) (.Capabilities.APIVersions.Has "core.krateo.io/v1alpha1/CompositionDefinition") -}}
+{{-   $found := false -}}
+{{-   $list := lookup "core.krateo.io/v1alpha1" "CompositionDefinition" "" "" -}}
+{{-   range $cd := (dig "items" (list) $list) -}}
+{{-     if hasSuffix "/keycloak" (dig "spec" "chart" "url" "" $cd) -}}{{- $found = true -}}{{- end -}}
+{{-   end -}}
+{{-   if not $found -}}
+{{-     fail "child-sso-federation with its own Keycloak needs the platform installer's CompositionDefinition for the kind Keycloak (chart oci://ghcr.io/krateo-blueprints/charts/keycloak, 0.14.0 or later), and none is installed in this cluster: this release does not register one of its own. Turn on the installer's keycloak feature (or install that definition), then install this release again." -}}
+{{-   end -}}
+{{- end -}}
+{{- end -}}
+
 {{/* Refusals that apply only in identityProvider.mode external: settings of the own-Keycloak mode that would be silently ignored. */}}
 {{- define "child-sso.external.guards" -}}
 {{- if include "child-sso.external" . -}}
