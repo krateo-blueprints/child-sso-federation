@@ -16,6 +16,8 @@ import base64, json, os, shutil, subprocess, sys, tempfile
 import yaml
 
 chart, osb, out = sys.argv[1:4]
+# the database image comes from the chart's own CI values: the one place it is written for tests and proofs
+PIN = yaml.safe_load(open(os.path.join(chart, "ci", "render-values.yaml")))["keycloakDatabase"]["imageName"]
 E = os.environ
 
 
@@ -64,7 +66,7 @@ for c in ("keystone", "horizon"):
 
 # 1. the child chart, external mode. Only chart INPUTS are chosen here.
 vals = {
-    "keycloakDatabase": {"imageName": "ghcr.io/cloudnative-pg/postgresql:17.12-system-bookworm@sha256:dec0122a759c4b9d3d11d96e8ad6cb11f17e8d81ae2f303d82d4badd23c4277e"},
+    "keycloakDatabase": {"imageName": PIN},
     "baseHost": "proof.test",
     "tenantUser": {"username": ""},
     "openstack": {"compositionVersion": "0.3.77", "underlayMTU": 1460, "osInterface": "internal",
@@ -108,7 +110,7 @@ identity["console_label"] = spec["console"]["label"]
 # 1b. the same chart in identityProvider.mode own: the mapping Keystone gets for the child's own Keycloak (README, "Roles"). Only its rules and
 # schema_version are kept: the proof runs them through Keystone's own mapping engine.
 ovals = {
-    "keycloakDatabase": {"imageName": "ghcr.io/cloudnative-pg/postgresql:17.12-system-bookworm@sha256:dec0122a759c4b9d3d11d96e8ad6cb11f17e8d81ae2f303d82d4badd23c4277e"},
+    "keycloakDatabase": {"imageName": PIN},
     "baseHost": "proof.test",
     "tenantUser": {"username": ""},
     "openstack": {"compositionVersion": "0.3.77", "underlayMTU": 1460, "osInterface": "internal",

@@ -28,6 +28,8 @@ import jsonschema, yaml
 EXTERNAL = os.environ.get("CSSO_MODE") == "external"
 
 chart, schema_path, want_api = sys.argv[1:4]
+# the database image comes from the chart's own CI values: the one place it is written for tests and proofs
+PIN = yaml.safe_load(open(os.path.join(chart, "ci", "render-values.yaml")))["keycloakDatabase"]["imageName"]
 umbrella = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] != "-" else None
 horizon_schema_path = sys.argv[5] if len(sys.argv) > 5 else None
 schema = json.load(open(schema_path))
@@ -37,7 +39,7 @@ EXT_SET = ["--set", "identityProvider.mode=external",
            "--set", "identityProvider.external.clientId=child-acme.one-os",
            "--set", "identityProvider.external.group=/child:acme.one:member",
            "--set", "identityProvider.external.sessionSeconds=1800"] if EXTERNAL else []
-r0 = subprocess.run(["helm", "template", "t", chart, "--set", "keycloakDatabase.imageName=ghcr.io/cloudnative-pg/postgresql:17.12-system-bookworm@sha256:dec0122a759c4b9d3d11d96e8ad6cb11f17e8d81ae2f303d82d4badd23c4277e", "--set", "baseHost=acme-krateo.krateo.dev",
+r0 = subprocess.run(["helm", "template", "t", chart, "--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=acme-krateo.krateo.dev",
                      "--set", "tenantUser.username=" + ("" if EXTERNAL else "example-user"), "--set", "openstack.project=example-project",
                      "--set", "mfa.username=example-user", "--set", "mfa.adminGroup=example-admins",
                      "--set", "openstack.compositionVersion=" + want_api.split("/v")[1].replace("-", "."),
