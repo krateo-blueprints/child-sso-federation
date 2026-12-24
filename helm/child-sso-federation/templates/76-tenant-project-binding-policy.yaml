@@ -1,0 +1,78 @@
+{{- with .Values.tenantProjectBinding }}
+{{- if .enabled }}
+{{- $parts := regexSplit "=" .tenantLabel 2 }}
+{{- if ne (len $parts) 2 }}{{ fail "tenantProjectBinding.tenantLabel must be key=value" }}{{ end }}
+{{- $labelKey := index $parts 0 }}
+{{- $labelValue := index $parts 1 }}
+{{- $ns := include "child-sso.namespace" $ }}
+{{- /* One object per tenant namespace, in the platform's own namespace, written only by this policy (tenants hold no verbs there):
+       ConfigMap project-binding-<tenant namespace>. The blueprints read it by that exact name with .Release.Namespace, which tells them which
+       provider configuration to use; a person cannot name another. The data comes from this chart's values, never from the namespace. One
+       trigger per tenant (its namespace), applied in place, synchronize off, no delete verb: nothing is ever removed. */ -}}
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
+metadata:
+  name: tenant-project-binding
+  labels:
+    {{- include "child-sso.labels" $ | nindent 4 }}
+  annotations:
+    policies.kyverno.io/title: Project binding of a tenant namespace
+    policies.kyverno.io/description: >-
+      When a tenant namespace appears, writes ConfigMap project-binding-<namespace> in {{ $ns }} naming the provider configurations of its project.
+spec:
+  useServerSideApply: true
+  evaluation:
+    generateExisting:
+      enabled: true
+    synchronize:
+      enabled: false
+    orphanDownstreamOnPolicyDelete:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [namespaces]
+  matchConditions:
+    - name: is-tenant-namespace
+      expression: >-
+        object.?metadata.labels[?{{ $labelKey | quote }}].orValue("") == {{ $labelValue | quote }}
+  variables:
+    - name: binding
+      expression: >-
+        {
+          "apiVersion": dyn("v1"),
+          "kind": dyn("ConfigMap"),
+          "metadata": dyn({
+            "name": "project-binding-" + object.metadata.name,
+            "namespace": {{ $ns | quote }},
+            "labels": {"app.kubernetes.io/managed-by": "child-sso-federation", "app.kubernetes.io/component": "project-binding"}
+          }),
+          "data": dyn({
+            "neutronConfiguration": {{ .neutronConfiguration | quote }},
+            "cinderConfiguration": {{ .cinderConfiguration | quote }},
+            "configurationNamespace": {{ .configurationNamespace | quote }}
+          })
+        }
+  generate:
+    - expression: >-
+        generator.Apply({{ $ns | quote }}, [variables.binding])
+{{- if .rbac.aggregateToKyverno }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tenant-project-binding:kyverno-background
+  labels:
+    rbac.kyverno.io/aggregate-to-background-controller: "true"
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, watch, create, update, patch]
+{{- end }}
+{{- end }}
+{{- end }}

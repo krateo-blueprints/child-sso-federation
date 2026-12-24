@@ -1,0 +1,35 @@
+suite: the project binding of tenant namespaces
+templates:
+  - templates/76-tenant-project-binding-policy.yaml
+set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  baseHost: tenant.example.com
+  openstack.project: p
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: off by default, nothing is rendered
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: on, one GeneratingPolicy that writes one ConfigMap per tenant namespace, in place, never deleting
+    set:
+      tenantProjectBinding.enabled: true
+    documentSelector: {path: kind, value: GeneratingPolicy}
+    asserts:
+      - equal: {path: spec.evaluation.synchronize.enabled, value: false}
+      - equal: {path: spec.useServerSideApply, value: true}
+      - matchRegex: {path: 'spec.variables[0].expression', pattern: '"name": "project-binding-" \+ object\.metadata\.name'}
+      - matchRegex: {path: 'spec.variables[0].expression', pattern: '"neutronConfiguration": "neutron-config"'}
+      - matchRegex: {path: 'spec.matchConditions[0].expression', pattern: 'labels\[\?"krateo\.io/tenant"\]\.orValue\(""\) == "true"'}
+  - it: on, the background controller may read namespaces and write ConfigMaps, and has no delete verb
+    set:
+      tenantProjectBinding.enabled: true
+    documentSelector: {path: kind, value: ClusterRole}
+    asserts:
+      - notContains: {path: 'rules[1].verbs', content: delete}
+  - it: a label without = stops the render
+    set:
+      tenantProjectBinding.enabled: true
+      tenantProjectBinding.tenantLabel: nolabel
+    asserts:
+      - failedTemplate: {errorPattern: 'key=value'}
