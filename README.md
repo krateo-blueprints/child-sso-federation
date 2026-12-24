@@ -148,6 +148,8 @@ with the policy's fields left unmanaged).
 
 With its own Keycloak (`identityProvider.mode` own, the default) this chart does not register a CompositionDefinition for the Keycloak operator chart: the platform installer's `keycloak` feature brings the one definition for the kind `Keycloak` (chart `oci://ghcr.io/krateo-blueprints/charts/keycloak`, 0.14.0 or later). The Keycloak object the preflight Job applies is of the version that definition serves (`compositionApiVersions.keycloak`, `composition.krateo.io/v0-14-0`). On a cluster that serves `CompositionDefinition` and lists none for that chart, the install is refused with a sentence saying so; a render without a cluster checks nothing. The definition `keycloak-config-kog` is still registered by this chart.
 
+Who applies the Keycloak object is `keycloak.source`. `profile` (the default) keeps today's behaviour: the preflight Job applies it. `installer` (what selfservice-krateo passes with `childKrateo.keycloak.source: installer`) leaves it to the platform installer's `keycloak` feature: the Job applies no Keycloak object and the ConfigMap carries none, because a second writer would fight the installer and, once the kind serves more than one version, a server-side apply of the object is refused by the API server. The Job still compares the database image with the running database and still applies the config KOG object. When the installer's definition replaces this chart's, core-provider upgrades the existing object's release by itself.
+
 ## core-provider belongs to the installer
 
 This chart never changes the child's core-provider: not its image, not its pull policy, and it never restarts it. The

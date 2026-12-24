@@ -243,6 +243,14 @@ keystone:
 # Published charts registered as CompositionDefinitions / instantiated.
 # Each pinned operator chart declares authBridge.osInterface in its values.schema.json and uses it as OS_INTERFACE: keystone 0.5.0
 # (helm/.../values.schema.json, auth-bridge-deployment.yaml:51), neutron 0.4.1 and cinder 0.1.0. A pin older than those would drop the key.
+# Who applies the Keycloak object of an own Keycloak (identityProvider.mode own). The definition for the kind Keycloak is always the platform
+# installer's (README, "One definition for the kind Keycloak").
+#   profile    (default) this release's preflight Job applies the Keycloak object.
+#   installer  the platform installer's keycloak feature applies it (selfservice-krateo passes this with childKrateo.keycloak.source installer); the
+#              Job applies no Keycloak object, only compares the database image and applies the config KOG object.
+keycloak:
+  source: profile
+
 charts:
   # NOT registered by this release: the definition for the kind Keycloak is the platform installer's (see the README). This is the chart that
   # definition brings and the version the Keycloak object is written for (compositionApiVersions.keycloak is derived from it in CI): the
