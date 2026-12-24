@@ -10,7 +10,9 @@ import yaml
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHART = os.path.join(ROOT, "helm", "child-sso-federation")
-BASE = ["--set", "keycloakDatabase.imageName=ghcr.io/cloudnative-pg/postgresql:17.12-system-bookworm@sha256:dec0122a759c4b9d3d11d96e8ad6cb11f17e8d81ae2f303d82d4badd23c4277e", "--set", "baseHost=tenant.example.com", "--set", "openstack.project=p", "--set", "mfa.username=u",
+# the database image comes from the chart's own CI values: the one place it is written for tests and proofs
+PIN = yaml.safe_load(open(os.path.join(CHART, "ci", "render-values.yaml")))["keycloakDatabase"]["imageName"]
+BASE = ["--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=tenant.example.com", "--set", "openstack.project=p", "--set", "mfa.username=u",
         "--set", "mfa.adminGroup=g", "--set", "openstack.compositionVersion=0.3.77",
         "--set", "openstack.osInterface=internal", "--set", "openstack.underlayMTU=1460"]
 

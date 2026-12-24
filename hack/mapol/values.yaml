@@ -1,6 +1,5 @@
 # Chart values for the spike: the generic policy pointed at the test CRD, with the values under test.
 baseHost: tenant.example.com
-keycloakDatabase: {imageName: "ghcr.io/cloudnative-pg/postgresql:17.12-system-bookworm@sha256:dec0122a759c4b9d3d11d96e8ad6cb11f17e8d81ae2f303d82d4badd23c4277e"}
 tenantUser: {username: example-user}
 openstack: {project: example-project, compositionVersion: "0.3.77", underlayMTU: 1460, osInterface: internal}
 mfa: {username: example-user, adminGroup: example-admins}

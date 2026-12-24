@@ -9,9 +9,10 @@ HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../.." && pwd)
 OUT=${OUT:-./out}; mkdir -p "$OUT"; W=$(mktemp -d)
 NS=krateo-system; FAILS=0
 VER=${OPENSTACK_VERSION:-0.3.77}
+PIN=$(sed -n 's/^  imageName: "\(.*\)"$/\1/p' "$ROOT/helm/child-sso-federation/ci/render-values.yaml")  # the one place the database image is written
 pass() { echo "PASS  $*"; }; fail() { echo "FAIL  $*"; FAILS=$((FAILS+1)); }
 rm -rf "$W/chart"; cp -R "$ROOT/helm/child-sso-federation" "$W/chart"; sed -i.bak 's/CHART_VERSION/0.0.0/' "$W/chart/Chart.yaml"; rm -f "$W/chart/Chart.yaml.bak"
-BASE=(--set keycloakDatabase.imageName=ghcr.io/cloudnative-pg/postgresql:17.12-system-bookworm@sha256:dec0122a759c4b9d3d11d96e8ad6cb11f17e8d81ae2f303d82d4badd23c4277e --set baseHost=tenant.example.com --set openstack.project=p --set mfa.username=u --set mfa.adminGroup=g --set openstack.compositionVersion="$VER"
+BASE=(--set keycloakDatabase.imageName="$PIN" --set baseHost=tenant.example.com --set openstack.project=p --set mfa.username=u --set mfa.adminGroup=g --set openstack.compositionVersion="$VER"
       --set openstack.osInterface=internal --set openstack.underlayMTU=1460)
 
 # render NAME AUDIT RECONCILE -> $W/NAME/{openstack.yaml,run.sh,owned-fields.json,cr.json}
