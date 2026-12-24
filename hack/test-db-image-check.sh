@@ -23,7 +23,10 @@ c() { # c <expect rc> <FAKE_GET> <FAKE_SPEC> <FAKE_STATUS> <target> <what>
   if [ "$rc" = "$1" ]; then echo "PASS  $6"; else echo "FAIL  $6 (exit $rc, expected $1)"; fails=$((fails+1)); fi
 }
 c 0 ""                              "$R:17.12-system-bookworm$D" ""                 "$R:17.12-system-bookworm$D" "same image"
-c 0 ""                              "$R:17.9-system-trixie$D"    ""                 "$R:17.12-system-bookworm$D" "newer patch of the same major"
+c 0 ""                              "$R:17.9-system-bookworm$D"  ""                 "$R:17.12-system-bookworm$D" "newer patch of the same major, same OS variant"
+c 1 ""                              "$R:17.9-system-trixie$D"    ""                 "$R:17.12-system-bookworm$D" "another OS variant (trixie to bookworm), newer patch"
+c 1 ""                              "$R:17.12-system-bookworm$D" ""                 "$R:17.12-system-trixie$D"   "another OS variant, same patch"
+c 0 ""                              "$R:17.5$D"                  ""                 "$R:17.12-system-bookworm$D" "running tag names no variant: let through"
 c 0 ""                              ""                           "$R:17.5"          "$R:17.12-system-bookworm$D" "no spec image: the image the Cluster reports"
 c 1 ""                              "$R:17.12-system-bookworm$D" ""                 "$R:17.9-system-bookworm$D"  "older patch"
 c 1 ""                              "$R:17.12-system-bookworm$D" ""                 "$R:18.1-system-bookworm$D"  "another major version, newer"
@@ -35,5 +38,7 @@ c 0 'Error from server (NotFound): clusters.postgresql.cnpg.io "keycloak-db" not
 c 0 "error: the server doesn't have a resource type \"clusters\"" "" "" "$R:17.12-system-bookworm$D" "no Cluster kind yet: nothing to compare"
 c 1 'Error from server (Forbidden): clusters.postgresql.cnpg.io is forbidden' "" "" "$R:17.12-system-bookworm$D" "unreadable: refused, never assumed absent"
 c 0 ""                              "$R:17.2$D"                  ""                 "$R:17.10$D"                 "2 then 10 (numeric order)"
+out=$(PATH="$T:$PATH" FAKE_GET="" FAKE_SPEC="$R:17.5$D" FAKE_STATUS="" /bin/sh -c ". $F; csso_db_image_check ns keycloak-db '$R:17.12-system-bookworm$D'" 2>&1)
+if echo "$out" | grep -q "OS variant of the running image unknown, not compared"; then echo "PASS  unknown variant is said in the log"; else echo "FAIL  unknown variant is not said"; fails=$((fails+1)); fi
 echo "== database image check: $fails failing"
 exit "$fails"
