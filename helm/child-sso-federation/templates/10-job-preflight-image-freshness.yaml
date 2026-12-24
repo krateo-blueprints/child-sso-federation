@@ -31,6 +31,13 @@ rules:
   - apiGroups: ["composition.krateo.io"]
     resources: ["keycloaks", "keycloakconfigkogs", "openstackkeystoneoperatorkogs"]
     verbs: ["get", "create", "patch", "update"]
+{{- if not (include "child-sso.external" .) }}
+  # the database that already runs, read before its image is changed (files/db-image-check.sh): read only
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    resourceNames: ["keycloak-db"]
+    verbs: ["get"]
+{{- end }}
   # the Keystone federation objects, declared as the keystone KOG's resources, and the placeholder
   # bearer token their Configurations reference.
   - apiGroups: ["identity.openstack.krateo.io"]
@@ -539,6 +546,9 @@ spec:
 {{- $kcSC := include "child-sso.storageClass" . }}
 {{- /* The Keycloak CR is applied on every run (server-side), so the class is decided at run time: a Keycloak CR that exists keeps the class it has (a volume's class cannot change in place; naming another would be refused or ignored by the database operator, and dropping it would try to), and only a CR that does not exist yet gets storageClass. */ -}}
 {{- $kcApply := printf "KCSC=%s\nif kcout=$(kubectl -n \"$NS\" get keycloaks.composition.krateo.io keycloak -o name 2>&1); then\n  KCSC=$(kubectl -n \"$NS\" get keycloaks.composition.krateo.io keycloak -o jsonpath='{.spec.db.cloudnativepg.storage.storageClass}')\n  echo \"[preflight] the Keycloak CR exists: it keeps its storage class '${KCSC:-<none>}'\"\nelif echo \"$kcout\" | grep -q NotFound; then\n  echo \"[preflight] no Keycloak CR yet\"\nelse\n  echo \"[preflight] cannot tell whether the Keycloak CR exists: $kcout\" >&2; exit 1\nfi\nKCFILE=/manifests/keycloak.yaml\nif [ -n \"$KCSC\" ]; then\n  case \"$KCSC\" in *[!a-z0-9.-]*) echo \"[preflight] the storage class of the Keycloak CR is not a valid name: $KCSC\" >&2; exit 1;; esac\n  sed \"s|__KCSC__|$KCSC|\" /manifests/keycloak-class.yaml > /tmp/keycloak.yaml\n  if ! grep -q \"^        storageClass: $KCSC$\" /tmp/keycloak.yaml || grep -q __KCSC__ /tmp/keycloak.yaml; then echo \"[preflight] the storage class $KCSC did not get into the Keycloak manifest\" >&2; exit 1; fi\n  KCFILE=/tmp/keycloak.yaml\nfi\ncsso_apply_or_die kubectl apply --server-side --force-conflicts -f \"$KCFILE\"\ncsso_apply_or_die kubectl apply --server-side --force-conflicts -f /manifests/config-kog.yaml\n" ($kcSC | quote) }}
+{{- /* Own Keycloak: before the Keycloak CR carries the database image, it is compared with the database that already runs (files/db-image-check.sh): a higher major version would start an in-place major upgrade in CloudNativePG, an older patch or a lower major is refused. The check precedes the apply and ends the Job when it refuses. */ -}}
+{{- $dbCheck := printf "%s\ncsso_db_image_check \"$NS\" keycloak-db %s || exit 1\n" (.Files.Get "files/db-image-check.sh") $dbImage }}
+{{- if not $external }}{{ $kcApply = printf "%s%s" $dbCheck $kcApply }}{{ end }}
 {{- if $external }}{{ $kcWait = "" }}{{ $kcApply = "" }}{{ end }}
 {{- $script := printf `set -eu
 NS="%[1]s"

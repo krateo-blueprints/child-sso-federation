@@ -1,0 +1,39 @@
+suite: the database image is compared with the database that already runs, before the Keycloak object is applied
+templates:
+  - templates/10-job-preflight-image-freshness.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+tests:
+  - it: the Job script defines the check and runs it, with the pinned image, before it applies the Keycloak object
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_db_image_check\(\)'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_db_image_check "\$NS" keycloak-db "registry.example.test/postgresql:17.12-system-bookworm@sha256:0{64}" \|\| exit 1\n(.*\n)*.*csso_apply_or_die kubectl apply --server-side --force-conflicts -f "\$KCFILE"'}
+  - it: the Job may read the database Cluster, only that one, and only read
+    documentSelector: {path: kind, value: Role}
+    asserts:
+      - contains:
+          path: rules
+          content:
+            apiGroups: ["postgresql.cnpg.io"]
+            resources: ["clusters"]
+            resourceNames: ["keycloak-db"]
+            verbs: ["get"]
+  - it: "the external identity mode has no database, so no check runs"
+    set:
+      identityProvider.mode: external
+      identityProvider.external.issuer: https://sso.example.test/realms/main
+      identityProvider.external.clientId: child-acme.one-os
+      identityProvider.external.group: /child:acme.one:member
+      identityProvider.external.sessionSeconds: 1800
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'csso_db_image_check'}
