@@ -9,7 +9,7 @@ HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../.." && pwd)
 OUT=${OUT:-./out}; mkdir -p "$OUT"; W=$(mktemp -d); NS=krateo-system; FAILS=0; VER=${OPENSTACK_VERSION:-0.3.77}
 pass() { echo "PASS  $*"; }; fail() { echo "FAIL  $*"; FAILS=$((FAILS+1)); }
 cp -R "$ROOT/helm/child-sso-federation" "$W/chart"; sed -i.bak 's/CHART_VERSION/0.0.0/' "$W/chart/Chart.yaml"; rm -f "$W/chart/Chart.yaml.bak"
-helm template t "$W/chart" --set baseHost=tenant.example.com --set openstack.project=p --set mfa.username=u --set mfa.adminGroup=g \
+helm template t "$W/chart" --set keycloakDatabase.imageName=ghcr.io/cloudnative-pg/postgresql:17.12-system-bookworm@sha256:dec0122a759c4b9d3d11d96e8ad6cb11f17e8d81ae2f303d82d4badd23c4277e --set baseHost=tenant.example.com --set openstack.project=p --set mfa.username=u --set mfa.adminGroup=g \
   --set openstack.compositionVersion="$VER" --set openstack.osInterface=internal --set openstack.underlayMTU=1460 \
   --set openstack.auditNotifications.enabled=true --set openstack.reconcileOwnedFields=true -s templates/61-job-openstack-instantiate.yaml > "$W/r.yaml" || { fail "render"; exit 1; }
 python3 - "$W" <<'PY'

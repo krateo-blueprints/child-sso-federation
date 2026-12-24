@@ -41,7 +41,7 @@ run("helm", "pull", ref, "-d", str(tmp))
 tgz = next(tmp.glob("*.tgz"))
 check(True, f"chart {k['url']} {k['version']} pulled by version and digest {k['digest']}")
 
-base = ["--set", "baseHost=tenant.example.com", "--set", "tenantUser.username=u", "--set", "openstack.project=p",
+base = ["--set", "keycloakDatabase.imageName=ghcr.io/cloudnative-pg/postgresql:17.12-system-bookworm@sha256:dec0122a759c4b9d3d11d96e8ad6cb11f17e8d81ae2f303d82d4badd23c4277e", "--set", "baseHost=tenant.example.com", "--set", "tenantUser.username=u", "--set", "openstack.project=p",
         "--set", "mfa.username=u", "--set", "mfa.adminGroup=g",
         "--set", "openstack.compositionVersion=0.3.77",
         "--set", "openstack.osInterface=internal", "--set", "openstack.underlayMTU=1460"]
