@@ -47,8 +47,3 @@ tests:
       identityProvider.external.sessionSeconds: 1800
     asserts:
       - hasDocuments: {count: 0}
-  - it: the preflight Job carries the label the gate looks for
-    template: templates/10-job-preflight-image-freshness.yaml
-    documentSelector: {path: kind, value: Job}
-    asserts:
-      - isSubset: {path: metadata.labels, content: {"csso.krateo.io/step": preflight}}

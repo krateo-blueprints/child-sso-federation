@@ -35,5 +35,6 @@ tests:
       identityProvider.external.clientId: child-acme.one-os
       identityProvider.external.group: /child:acme.one:member
       identityProvider.external.sessionSeconds: 1800
+    documentSelector: {path: kind, value: ConfigMap}
     asserts:
-      - isKind: {of: ConfigMap, documentIndex: 0}
+      - notExists: {path: 'data["keycloak.yaml"]'}
