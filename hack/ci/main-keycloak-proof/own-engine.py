@@ -18,11 +18,13 @@ def result(case, ok, note=""):
 def render_own_mapping(chart):
     tmp = tempfile.mkdtemp()
     child = os.path.join(tmp, "child")
+# the database image comes from the chart's own CI values: the one place it is written for tests and proofs
+    PIN = yaml.safe_load(open(os.path.join(chart, "ci", "render-values.yaml")))["keycloakDatabase"]["imageName"]
     shutil.copytree(chart, child)
     p = os.path.join(child, "Chart.yaml")
     text = open(p).read()
     open(p, "w").write(text.replace("CHART_VERSION", "0.0.0"))
-    vals = {"keycloakDatabase": {"imageName": "ghcr.io/cloudnative-pg/postgresql:17.12-system-bookworm@sha256:dec0122a759c4b9d3d11d96e8ad6cb11f17e8d81ae2f303d82d4badd23c4277e"}, "baseHost": "proof.test", "tenantUser": {"username": ""},
+    vals = {"keycloakDatabase": {"imageName": PIN}, "baseHost": "proof.test", "tenantUser": {"username": ""},
             "openstack": {"compositionVersion": "0.3.77", "underlayMTU": 1460, "osInterface": "internal", "project": "tenant-project", "domain": "keycloak"},
             "mfa": {"username": "unused", "adminGroup": "unused"}, "inCluster": {"keystoneAuthUrl": "http://keystone:5000/v3"},
             "keystone": {"groups": {"member": "own-member", "reader": "own-reader"}}}
