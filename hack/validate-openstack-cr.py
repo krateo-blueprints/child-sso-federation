@@ -39,7 +39,7 @@ EXT_SET = ["--set", "identityProvider.mode=external",
            "--set", "identityProvider.external.clientId=child-acme.one-os",
            "--set", "identityProvider.external.group=/child:acme.one:member",
            "--set", "identityProvider.external.sessionSeconds=1800"] if EXTERNAL else []
-r0 = subprocess.run(["helm", "template", "t", chart, "--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=acme-krateo.krateo.dev",
+r0 = subprocess.run(["helm", "template", "t", chart, "--set", "keycloak.source=installer", "--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=acme-krateo.krateo.dev",
                      "--set", "tenantUser.username=" + ("" if EXTERNAL else "example-user"), "--set", "openstack.project=example-project",
                      "--set", "mfa.username=example-user", "--set", "mfa.adminGroup=example-admins",
                      "--set", "openstack.compositionVersion=" + want_api.split("/v")[1].replace("-", "."),

@@ -2,6 +2,7 @@ suite: the preflight Job carries the label the realm gate looks for
 templates:
   - templates/10-job-preflight-image-freshness.yaml
 set:
+  keycloak.source: installer
   baseHost: tenant.example.com
   openstack.project: p
   openstack.osInterface: internal

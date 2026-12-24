@@ -13,7 +13,7 @@ chart, horizon = sys.argv[1:3]
 PIN = yaml.safe_load(open(os.path.join(chart, "ci", "render-values.yaml")))["keycloakDatabase"]["imageName"]
 # The one OpenStack version this chart is given: the reference version CI renders with.
 VERSION = re.search(r'compositionVersion: "([0-9.]+)"', open(os.path.join(chart, "ci", "render-values.yaml")).read()).group(1)
-BASE = ["--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=tenant.example.com", "--set", "tenantUser.username=example-user",
+BASE = ["--set", "keycloak.source=installer", "--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=tenant.example.com", "--set", "tenantUser.username=example-user",
         "--set", "openstack.project=example-project", "--set", "mfa.username=example-user",
         "--set", "mfa.adminGroup=example-admins",
         "--set", "openstack.compositionVersion=" + VERSION,

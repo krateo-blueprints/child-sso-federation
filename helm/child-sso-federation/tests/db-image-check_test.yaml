@@ -2,6 +2,7 @@ suite: the database image is compared with the database that already runs, befor
 templates:
   - templates/10-job-preflight-image-freshness.yaml
 set:
+  keycloak.source: installer
   baseHost: tenant.example.com
   openstack.project: p
   openstack.osInterface: internal
@@ -12,11 +13,11 @@ set:
   mfa.adminGroup: g
   keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
 tests:
-  - it: the Job script defines the check and runs it, with the pinned image, before it applies the Keycloak object
+  - it: the Job script defines the check and runs it, with the pinned image, before the Keystone objects are applied (this release applies no Keycloak object)
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
       - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_db_image_check\(\)'}
-      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_db_image_check "\$NS" keycloak-db "registry.example.test/postgresql:17.12-system-bookworm@sha256:0{64}" \|\| exit 1\n(.*\n)*.*csso_apply_or_die kubectl apply --server-side --force-conflicts -f "\$KCFILE"'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_db_image_check "\$NS" keycloak-db "registry.example.test/postgresql:17.12-system-bookworm@sha256:0{64}" \|\| exit 1\n(.*\n)*.*csso_apply_or_die kubectl apply --server-side --force-conflicts -f /manifests/keystone-kog.yaml'}
   - it: the Job may read the database Cluster, only that one, and only read
     documentSelector: {path: kind, value: Role}
     asserts:

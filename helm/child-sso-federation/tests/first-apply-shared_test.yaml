@@ -1,5 +1,6 @@
 suite: jobs 10 and 61 share one wait and one repeated first apply
 set:
+  keycloak.source: installer
   keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   baseHost: tenant.example.com
   openstack.project: p

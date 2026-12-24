@@ -266,14 +266,3 @@ tests:
       - failedTemplate:
           errorPattern: 'tenantUser\.username is set but identityProvider\.mode=external'
         template: templates/00-compositiondefinitions.yaml
-  - it: the default mode is own and still renders the Keycloak objects
-    set:
-      identityProvider.mode: own
-    template: templates/50-job-realm-apply.yaml
-    documentSelector:
-      path: kind
-      value: ConfigMap
-    asserts:
-      - matchRegex:
-          path: data["realm.yaml"]
-          pattern: 'clientId: keystone'

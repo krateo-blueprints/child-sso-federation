@@ -1,0 +1,686 @@
+suite: "installer-only, a render without a cluster"
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  keycloak.source: installer
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+tests:
+  - it: "this release registers the Keystone definition and no other (not Keycloak, not the config KOG)"
+    asserts:
+      - hasDocuments: {count: 1}
+      - equal: {path: metadata.name, value: openstack-keystone-operator-kog}
+  - it: "nothing is checked without a cluster"
+    asserts:
+      - notFailedTemplate: {}
+---
+suite: "installer-only, source not installer is refused"
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+tests:
+  - it: "refused with the value to set"
+    asserts:
+      - failedTemplate:
+          errorPattern: "Set keycloak.source to installer"
+  - it: "a value outside the enum is refused by the schema"
+    set:
+      keycloak.source: both
+    asserts:
+      - failedTemplate: {}
+---
+suite: "installer-only, a fresh customer: the installer's definitions at 0.16.0 and 0.32.0 (any served version, no old definition)"
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  keycloak.source: installer
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+capabilities:
+  apiVersions: ["core.krateo.io/v1alpha1/CompositionDefinition", "composition.krateo.io/v0-16-0/Keycloak", "composition.krateo.io/v0-32-0/KeycloakConfigKog"]
+kubernetesProvider:
+  scheme:
+    "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+    "apiextensions.k8s.io/v1/CustomResourceDefinition": {gvr: {group: apiextensions.k8s.io, version: v1, resource: customresourcedefinitions}, namespaced: false}
+    "composition.krateo.io/v0-16-0/Keycloak": {gvr: {group: composition.krateo.io, version: v0-16-0, resource: keycloaks}, namespaced: true}
+    "composition.krateo.io/v0-32-0/KeycloakConfigKog": {gvr: {group: composition.krateo.io, version: v0-32-0, resource: keycloakconfigkogs}, namespaced: true}
+  objects:
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.16.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-config-kog, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak-config-kog", version: "0.32.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: apiextensions.k8s.io/v1
+      kind: CustomResourceDefinition
+      metadata: {name: keycloaks.composition.krateo.io}
+      spec: {versions: [{name: v0-16-0, served: true, storage: false}, {name: vacuum, served: false, storage: true}]}
+tests:
+  - it: "the render passes"
+    release: {name: csso, namespace: krateo-system}
+    asserts:
+      - notFailedTemplate: {}
+---
+suite: "installer-only, 0.100.0 is later than 0.14.0 (compared as versions)"
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  keycloak.source: installer
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+capabilities:
+  apiVersions: ["core.krateo.io/v1alpha1/CompositionDefinition"]
+kubernetesProvider:
+  scheme:
+    "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+    "apiextensions.k8s.io/v1/CustomResourceDefinition": {gvr: {group: apiextensions.k8s.io, version: v1, resource: customresourcedefinitions}, namespaced: false}
+  objects:
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.100.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-config-kog, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak-config-kog", version: "0.32.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+tests:
+  - it: "the render passes"
+    release: {name: csso, namespace: krateo-system}
+    asserts:
+      - notFailedTemplate: {}
+---
+suite: "installer-only, a lower version"
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  keycloak.source: installer
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+capabilities:
+  apiVersions: ["core.krateo.io/v1alpha1/CompositionDefinition"]
+kubernetesProvider:
+  scheme:
+    "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+    "apiextensions.k8s.io/v1/CustomResourceDefinition": {gvr: {group: apiextensions.k8s.io, version: v1, resource: customresourcedefinitions}, namespaced: false}
+  objects:
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.13.9"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-config-kog, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak-config-kog", version: "0.32.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+tests:
+  - it: "refused, naming the version"
+    release: {name: csso, namespace: krateo-system}
+    asserts:
+      - failedTemplate:
+          errorPattern: "keycloak is at version 0.13.9"
+---
+suite: "installer-only, not Ready"
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  keycloak.source: installer
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+capabilities:
+  apiVersions: ["core.krateo.io/v1alpha1/CompositionDefinition"]
+kubernetesProvider:
+  scheme:
+    "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+    "apiextensions.k8s.io/v1/CustomResourceDefinition": {gvr: {group: apiextensions.k8s.io, version: v1, resource: customresourcedefinitions}, namespaced: false}
+  objects:
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.16.0"}}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-config-kog, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak-config-kog", version: "0.32.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+tests:
+  - it: "refused, saying it is not Ready"
+    release: {name: csso, namespace: krateo-system}
+    asserts:
+      - failedTemplate:
+          errorPattern: "keycloak \\(version 0.16.0\\) is not Ready"
+---
+suite: "installer-only, the installer's config KOG definition is missing"
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  keycloak.source: installer
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+capabilities:
+  apiVersions: ["core.krateo.io/v1alpha1/CompositionDefinition"]
+kubernetesProvider:
+  scheme:
+    "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+    "apiextensions.k8s.io/v1/CustomResourceDefinition": {gvr: {group: apiextensions.k8s.io, version: v1, resource: customresourcedefinitions}, namespaced: false}
+  objects:
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.16.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+tests:
+  - it: "refused naming the kind"
+    release: {name: csso, namespace: krateo-system}
+    asserts:
+      - failedTemplate:
+          errorPattern: "KeycloakConfigKog: false"
+---
+suite: "installer-only, only the old definitions of this release (planted counterpart of a fresh customer)"
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  keycloak.source: installer
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+capabilities:
+  apiVersions: ["core.krateo.io/v1alpha1/CompositionDefinition"]
+kubernetesProvider:
+  scheme:
+    "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+    "apiextensions.k8s.io/v1/CustomResourceDefinition": {gvr: {group: apiextensions.k8s.io, version: v1, resource: customresourcedefinitions}, namespaced: false}
+  objects:
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-operator-blueprint, namespace: krateo-system, annotations: {meta.helm.sh/release-name: csso, meta.helm.sh/release-namespace: krateo-system}}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.1.3"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-config-kog, namespace: krateo-system, annotations: {meta.helm.sh/release-name: csso, meta.helm.sh/release-namespace: krateo-system}}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak-config-kog", version: "0.4.3"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+tests:
+  - it: "they do not count as the installer's"
+    release: {name: csso, namespace: krateo-system}
+    asserts:
+      - failedTemplate:
+          errorPattern: "none is installed in this cluster"
+---
+suite: "installer-only, installer's definitions and the old ones, an application of the old name at the installer's version"
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  keycloak.source: installer
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+capabilities:
+  apiVersions: ["core.krateo.io/v1alpha1/CompositionDefinition", "composition.krateo.io/v0-16-0/Keycloak", "composition.krateo.io/v0-1-3/Keycloak"]
+kubernetesProvider:
+  scheme:
+    "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+    "apiextensions.k8s.io/v1/CustomResourceDefinition": {gvr: {group: apiextensions.k8s.io, version: v1, resource: customresourcedefinitions}, namespaced: false}
+    "composition.krateo.io/v0-16-0/Keycloak": {gvr: {group: composition.krateo.io, version: v0-16-0, resource: keycloaks}, namespaced: true}
+    "composition.krateo.io/v0-1-3/Keycloak": {gvr: {group: composition.krateo.io, version: v0-1-3, resource: keycloaks}, namespaced: true}
+  objects:
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.16.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: kog-installer, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak-config-kog", version: "0.32.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-operator-blueprint, namespace: krateo-system, annotations: {meta.helm.sh/release-name: csso, meta.helm.sh/release-namespace: krateo-system}}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.1.3"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: apiextensions.k8s.io/v1
+      kind: CustomResourceDefinition
+      metadata: {name: keycloaks.composition.krateo.io}
+      spec: {versions: [{name: v0-1-3, served: true, storage: false}, {name: v0-16-0, served: true, storage: false}, {name: vacuum, served: false, storage: true}]}
+    - apiVersion: composition.krateo.io/v0-16-0
+      kind: Keycloak
+      metadata: {name: keycloak, namespace: krateo-system, labels: {krateo.io/composition-definition-name: keycloak-operator-blueprint}}
+    - apiVersion: composition.krateo.io/v0-1-3
+      kind: Keycloak
+      metadata: {name: unrelated, namespace: krateo-system, labels: {krateo.io/composition-definition-name: keycloak}}
+tests:
+  - it: "refused naming the object and the handover step"
+    release: {name: csso, namespace: krateo-system}
+    asserts:
+      - failedTemplate:
+          errorPattern: "Keycloak krateo-system/keycloak \\(v0-16-0\\) still belongs to the definition keycloak-operator-blueprint"
+---
+suite: "installer-only, planted counterpart: the same application carries the installer's definition name"
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  keycloak.source: installer
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+capabilities:
+  apiVersions: ["core.krateo.io/v1alpha1/CompositionDefinition", "composition.krateo.io/v0-16-0/Keycloak", "composition.krateo.io/v0-1-3/Keycloak"]
+kubernetesProvider:
+  scheme:
+    "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+    "apiextensions.k8s.io/v1/CustomResourceDefinition": {gvr: {group: apiextensions.k8s.io, version: v1, resource: customresourcedefinitions}, namespaced: false}
+    "composition.krateo.io/v0-16-0/Keycloak": {gvr: {group: composition.krateo.io, version: v0-16-0, resource: keycloaks}, namespaced: true}
+    "composition.krateo.io/v0-1-3/Keycloak": {gvr: {group: composition.krateo.io, version: v0-1-3, resource: keycloaks}, namespaced: true}
+  objects:
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.16.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: kog-installer, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak-config-kog", version: "0.32.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-operator-blueprint, namespace: krateo-system, annotations: {meta.helm.sh/release-name: csso, meta.helm.sh/release-namespace: krateo-system}}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.1.3"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: apiextensions.k8s.io/v1
+      kind: CustomResourceDefinition
+      metadata: {name: keycloaks.composition.krateo.io}
+      spec: {versions: [{name: v0-1-3, served: true, storage: false}, {name: v0-16-0, served: true, storage: false}, {name: vacuum, served: false, storage: true}]}
+    - apiVersion: composition.krateo.io/v0-16-0
+      kind: Keycloak
+      metadata: {name: keycloak, namespace: krateo-system, labels: {krateo.io/composition-definition-name: keycloak}}
+    - apiVersion: composition.krateo.io/v0-1-3
+      kind: Keycloak
+      metadata: {name: unrelated, namespace: krateo-system, labels: {krateo.io/composition-definition-name: keycloak}}
+tests:
+  - it: "the render passes (nothing belongs to the old definition)"
+    release: {name: csso, namespace: krateo-system}
+    asserts:
+      - notFailedTemplate: {}
+---
+suite: "installer-only, an application of the old name in ANOTHER namespace"
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  keycloak.source: installer
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+capabilities:
+  apiVersions: ["core.krateo.io/v1alpha1/CompositionDefinition", "composition.krateo.io/v0-16-0/Keycloak", "composition.krateo.io/v0-1-3/Keycloak"]
+kubernetesProvider:
+  scheme:
+    "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+    "apiextensions.k8s.io/v1/CustomResourceDefinition": {gvr: {group: apiextensions.k8s.io, version: v1, resource: customresourcedefinitions}, namespaced: false}
+    "composition.krateo.io/v0-16-0/Keycloak": {gvr: {group: composition.krateo.io, version: v0-16-0, resource: keycloaks}, namespaced: true}
+    "composition.krateo.io/v0-1-3/Keycloak": {gvr: {group: composition.krateo.io, version: v0-1-3, resource: keycloaks}, namespaced: true}
+  objects:
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.16.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-config-kog, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak-config-kog", version: "0.32.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-operator-blueprint, namespace: krateo-system, annotations: {meta.helm.sh/release-name: csso, meta.helm.sh/release-namespace: krateo-system}}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.1.3"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: apiextensions.k8s.io/v1
+      kind: CustomResourceDefinition
+      metadata: {name: keycloaks.composition.krateo.io}
+      spec: {versions: [{name: v0-1-3, served: true, storage: false}, {name: v0-16-0, served: true, storage: false}, {name: vacuum, served: false, storage: true}]}
+    - apiVersion: composition.krateo.io/v0-1-3
+      kind: Keycloak
+      metadata: {name: other, namespace: elsewhere, labels: {krateo.io/composition-definition-name: keycloak-operator-blueprint}}
+tests:
+  - it: "refused"
+    release: {name: csso, namespace: krateo-system}
+    asserts:
+      - failedTemplate:
+          errorPattern: "Keycloak elsewhere/other \\(v0-1-3\\) still belongs"
+---
+suite: "installer-only, old definition present and the kind served nowhere"
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  keycloak.source: installer
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+capabilities:
+  apiVersions: ["core.krateo.io/v1alpha1/CompositionDefinition"]
+kubernetesProvider:
+  scheme:
+    "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+    "apiextensions.k8s.io/v1/CustomResourceDefinition": {gvr: {group: apiextensions.k8s.io, version: v1, resource: customresourcedefinitions}, namespaced: false}
+  objects:
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.16.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-config-kog, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak-config-kog", version: "0.32.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-operator-blueprint, namespace: krateo-system, annotations: {meta.helm.sh/release-name: csso, meta.helm.sh/release-namespace: krateo-system}}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.1.3"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+tests:
+  - it: "refused: can't tell"
+    release: {name: csso, namespace: krateo-system}
+    asserts:
+      - failedTemplate:
+          errorPattern: "kind Keycloak is served at no version this render can read"
+---
+suite: "installer-only, a KeycloakConfigKog still belongs to the old config KOG definition of this release"
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  keycloak.source: installer
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+capabilities:
+  apiVersions: ["core.krateo.io/v1alpha1/CompositionDefinition", "composition.krateo.io/v0-16-0/Keycloak", "composition.krateo.io/v0-4-3/KeycloakConfigKog"]
+kubernetesProvider:
+  scheme:
+    "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+    "apiextensions.k8s.io/v1/CustomResourceDefinition": {gvr: {group: apiextensions.k8s.io, version: v1, resource: customresourcedefinitions}, namespaced: false}
+    "composition.krateo.io/v0-16-0/Keycloak": {gvr: {group: composition.krateo.io, version: v0-16-0, resource: keycloaks}, namespaced: true}
+    "composition.krateo.io/v0-4-3/KeycloakConfigKog": {gvr: {group: composition.krateo.io, version: v0-4-3, resource: keycloakconfigkogs}, namespaced: true}
+  objects:
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.16.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-config-kog, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak-config-kog", version: "0.32.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-operator-blueprint, namespace: krateo-system, annotations: {meta.helm.sh/release-name: csso, meta.helm.sh/release-namespace: krateo-system}}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.1.3"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: apiextensions.k8s.io/v1
+      kind: CustomResourceDefinition
+      metadata: {name: keycloaks.composition.krateo.io}
+      spec: {versions: [{name: v0-1-3, served: true, storage: false}, {name: v0-16-0, served: true, storage: false}, {name: vacuum, served: false, storage: true}]}
+    - apiVersion: apiextensions.k8s.io/v1
+      kind: CustomResourceDefinition
+      metadata: {name: keycloakconfigkogs.composition.krateo.io}
+      spec: {versions: [{name: v0-4-3, served: true, storage: false}]}
+    - apiVersion: composition.krateo.io/v0-4-3
+      kind: KeycloakConfigKog
+      metadata: {name: keycloak-config-kog, namespace: krateo-system, labels: {krateo.io/composition-definition-name: keycloak-config-kog}}
+    - apiVersion: composition.krateo.io/v0-16-0
+      kind: Keycloak
+      metadata: {name: unrelated, namespace: krateo-system, labels: {krateo.io/composition-definition-name: keycloak}}
+tests:
+  - it: "the installer's definition of the same name is Ready and not annotated by this release, so the old KOG definition is not there: nothing to refuse (counterpart)"
+    release: {name: csso, namespace: krateo-system}
+    asserts:
+      - notFailedTemplate: {}
+---
+suite: "installer-only, the config KOG definition of the same name still annotated by this release, with its object"
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  keycloak.source: installer
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+capabilities:
+  apiVersions: ["core.krateo.io/v1alpha1/CompositionDefinition", "composition.krateo.io/v0-16-0/Keycloak", "composition.krateo.io/v0-4-3/KeycloakConfigKog"]
+kubernetesProvider:
+  scheme:
+    "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+    "apiextensions.k8s.io/v1/CustomResourceDefinition": {gvr: {group: apiextensions.k8s.io, version: v1, resource: customresourcedefinitions}, namespaced: false}
+    "composition.krateo.io/v0-16-0/Keycloak": {gvr: {group: composition.krateo.io, version: v0-16-0, resource: keycloaks}, namespaced: true}
+    "composition.krateo.io/v0-4-3/KeycloakConfigKog": {gvr: {group: composition.krateo.io, version: v0-4-3, resource: keycloakconfigkogs}, namespaced: true}
+  objects:
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.16.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-config-kog, namespace: krateo-system, annotations: {meta.helm.sh/release-name: csso, meta.helm.sh/release-namespace: krateo-system}}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak-config-kog", version: "0.4.3"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-operator-blueprint, namespace: krateo-system, annotations: {meta.helm.sh/release-name: csso, meta.helm.sh/release-namespace: krateo-system}}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.1.3"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: apiextensions.k8s.io/v1
+      kind: CustomResourceDefinition
+      metadata: {name: keycloaks.composition.krateo.io}
+      spec: {versions: [{name: v0-1-3, served: true, storage: false}, {name: v0-16-0, served: true, storage: false}, {name: vacuum, served: false, storage: true}]}
+    - apiVersion: apiextensions.k8s.io/v1
+      kind: CustomResourceDefinition
+      metadata: {name: keycloakconfigkogs.composition.krateo.io}
+      spec: {versions: [{name: v0-4-3, served: true, storage: false}]}
+    - apiVersion: composition.krateo.io/v0-4-3
+      kind: KeycloakConfigKog
+      metadata: {name: keycloak-config-kog, namespace: krateo-system, labels: {krateo.io/composition-definition-name: keycloak-config-kog}}
+    - apiVersion: composition.krateo.io/v0-16-0
+      kind: Keycloak
+      metadata: {name: unrelated, namespace: krateo-system, labels: {krateo.io/composition-definition-name: keycloak}}
+tests:
+  - it: "refused (the same-named definition is still this release's, so it does not count as the installer's)"
+    release: {name: csso, namespace: krateo-system}
+    asserts:
+      - failedTemplate:
+          errorPattern: "KeycloakConfigKog: false"
+---
+suite: "installer-only, a KeycloakConfigKog still belongs to the old config KOG definition of this release (the installer's definition has another name)"
+templates:
+  - templates/00-compositiondefinitions.yaml
+set:
+  keycloak.source: installer
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+capabilities:
+  apiVersions: ["core.krateo.io/v1alpha1/CompositionDefinition", "composition.krateo.io/v0-16-0/Keycloak", "composition.krateo.io/v0-4-3/KeycloakConfigKog"]
+kubernetesProvider:
+  scheme:
+    "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+    "apiextensions.k8s.io/v1/CustomResourceDefinition": {gvr: {group: apiextensions.k8s.io, version: v1, resource: customresourcedefinitions}, namespaced: false}
+    "composition.krateo.io/v0-16-0/Keycloak": {gvr: {group: composition.krateo.io, version: v0-16-0, resource: keycloaks}, namespaced: true}
+    "composition.krateo.io/v0-4-3/KeycloakConfigKog": {gvr: {group: composition.krateo.io, version: v0-4-3, resource: keycloakconfigkogs}, namespaced: true}
+  objects:
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak", version: "0.16.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: kog-installer, namespace: krateo-system}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak-config-kog", version: "0.32.0"}}
+      status: {conditions: [{type: Ready, status: "True"}]}
+    - apiVersion: core.krateo.io/v1alpha1
+      kind: CompositionDefinition
+      metadata: {name: keycloak-config-kog, namespace: krateo-system, annotations: {meta.helm.sh/release-name: csso, meta.helm.sh/release-namespace: krateo-system}}
+      spec: {chart: {url: "oci://ghcr.io/krateo-blueprints/charts/keycloak-config-kog", version: "0.4.3"}}
+    - apiVersion: apiextensions.k8s.io/v1
+      kind: CustomResourceDefinition
+      metadata: {name: keycloakconfigkogs.composition.krateo.io}
+      spec: {versions: [{name: v0-4-3, served: true, storage: true}]}
+    - apiVersion: composition.krateo.io/v0-4-3
+      kind: KeycloakConfigKog
+      metadata: {name: keycloak-config-kog, namespace: krateo-system, labels: {krateo.io/composition-definition-name: keycloak-config-kog}}
+    - apiVersion: composition.krateo.io/v0-16-0
+      kind: Keycloak
+      metadata: {name: unrelated, namespace: krateo-system, labels: {krateo.io/composition-definition-name: keycloak}}
+tests:
+  - it: "refused naming the KeycloakConfigKog"
+    release: {name: csso, namespace: krateo-system}
+    asserts:
+      - failedTemplate:
+          errorPattern: "KeycloakConfigKog krateo-system/keycloak-config-kog \\(v0-4-3\\) still belongs to the definition keycloak-config-kog"
+---
+suite: "installer-only, the preflight Job checks first and waits for any served version"
+templates:
+  - templates/10-job-preflight-image-freshness.yaml
+set:
+  keycloak.source: installer
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+tests:
+  - it: "the check of the earlier definitions runs before the Job changes anything (before it clears the annotations)"
+    documentSelector: {path: kind, value: ConfigMap}
+    release: {name: csso, namespace: krateo-system}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_old_definition_check "\$NS" "csso" \|\| exit 1\necho "\[preflight\] clearing Crossplane'}
+  - it: "it waits for the kinds at any served version, with no version of its own"
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_wait_kind keycloaks\.composition\.krateo\.io \$WAIT'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_wait_kind keycloakconfigkogs\.composition\.krateo\.io \$WAIT'}
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'wait_version keycloak'}
+  - it: "the Job's rights over the Keycloak objects are read only"
+    documentSelector: {path: kind, value: Role}
+    asserts:
+      - contains:
+          path: rules
+          content: {apiGroups: ["composition.krateo.io"], resources: ["keycloaks", "keycloakconfigkogs"], verbs: ["get", "list"]}
+  - it: "the compositionApiVersions of the two kinds are gone from the values"
+    set:
+      compositionApiVersions.keycloak: "composition.krateo.io/v0-14-0"
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'v0-14-0'}

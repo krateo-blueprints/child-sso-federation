@@ -2,6 +2,7 @@ suite: platform defaults policy on a cluster without MutatingAdmissionPolicy v1
 templates:
   - templates/98-platform-defaults-policy.yaml
 set:
+  keycloak.source: installer
   keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   baseHost: tenant.example.com
   tenantUser.username: u

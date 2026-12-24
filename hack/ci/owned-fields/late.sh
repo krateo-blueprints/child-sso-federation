@@ -10,7 +10,7 @@ PIN=$(sed -n 's/^  imageName: "\(.*\)"$/\1/p' "$ROOT/helm/child-sso-federation/c
 OUT=${OUT:-./out}; mkdir -p "$OUT"; W=$(mktemp -d); NS=krateo-system; FAILS=0; VER=${OPENSTACK_VERSION:-0.3.77}
 pass() { echo "PASS  $*"; }; fail() { echo "FAIL  $*"; FAILS=$((FAILS+1)); }
 cp -R "$ROOT/helm/child-sso-federation" "$W/chart"; sed -i.bak 's/CHART_VERSION/0.0.0/' "$W/chart/Chart.yaml"; rm -f "$W/chart/Chart.yaml.bak"
-helm template t "$W/chart" --set keycloakDatabase.imageName="$PIN" --set baseHost=tenant.example.com --set openstack.project=p --set mfa.username=u --set mfa.adminGroup=g \
+helm template t "$W/chart" --set keycloak.source=installer --set keycloakDatabase.imageName="$PIN" --set baseHost=tenant.example.com --set openstack.project=p --set mfa.username=u --set mfa.adminGroup=g \
   --set openstack.compositionVersion="$VER" --set openstack.osInterface=internal --set openstack.underlayMTU=1460 \
   --set openstack.auditNotifications.enabled=true --set openstack.reconcileOwnedFields=true -s templates/61-job-openstack-instantiate.yaml > "$W/r.yaml" || { fail "render"; exit 1; }
 python3 - "$W" <<'PY'

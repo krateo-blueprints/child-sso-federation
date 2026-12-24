@@ -66,7 +66,7 @@ for c in ("keystone", "horizon"):
 
 # 1. the child chart, external mode. Only chart INPUTS are chosen here.
 vals = {
-    "keycloakDatabase": {"imageName": PIN},
+    "keycloak": {"source": "installer"}, "keycloakDatabase": {"imageName": PIN},
     "baseHost": "proof.test",
     "tenantUser": {"username": ""},
     "openstack": {"compositionVersion": "0.3.77", "underlayMTU": 1460, "osInterface": "internal",
@@ -110,7 +110,7 @@ identity["console_label"] = spec["console"]["label"]
 # 1b. the same chart in identityProvider.mode own: the mapping Keystone gets for the child's own Keycloak (README, "Roles"). Only its rules and
 # schema_version are kept: the proof runs them through Keystone's own mapping engine.
 ovals = {
-    "keycloakDatabase": {"imageName": PIN},
+    "keycloak": {"source": "installer"}, "keycloakDatabase": {"imageName": PIN},
     "baseHost": "proof.test",
     "tenantUser": {"username": ""},
     "openstack": {"compositionVersion": "0.3.77", "underlayMTU": 1460, "osInterface": "internal",

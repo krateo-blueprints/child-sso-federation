@@ -2,6 +2,7 @@ suite: realm-apply says why it stops
 templates:
   - templates/50-job-realm-apply.yaml
 set:
+  keycloak.source: installer
   keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   baseHost: tenant.example.com
   openstack.project: p

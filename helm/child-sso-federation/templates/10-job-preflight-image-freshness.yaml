@@ -29,8 +29,14 @@ rules:
     resources: ["deployments"]
     verbs: ["get"]
   - apiGroups: ["composition.krateo.io"]
-    resources: ["keycloaks", "keycloakconfigkogs", "openstackkeystoneoperatorkogs"]
+    resources: ["openstackkeystoneoperatorkogs"]
     verbs: ["get", "create", "patch", "update"]
+{{- if not (include "child-sso.external" .) }}
+  # the Keycloak objects are the platform installer's: read only, to see that none still belongs to an earlier definition of this release
+  - apiGroups: ["composition.krateo.io"]
+    resources: ["keycloaks", "keycloakconfigkogs"]
+    verbs: ["get", "list"]
+{{- end }}
 {{- if not (include "child-sso.external" .) }}
   # the database that already runs, read before its image is changed (files/db-image-check.sh): read only
   - apiGroups: ["postgresql.cnpg.io"]
@@ -85,64 +91,6 @@ subjects:
 {{- if not (include "child-sso.external" .) }}
 {{- $dbImage = (required "keycloakDatabase.imageName is required: the PostgreSQL image of the Keycloak database, pinned (name:tag@sha256:digest), the same in every chart that creates a CloudNativePG cluster" .Values.keycloakDatabase.imageName | quote) }}
 {{- end }}
-{{- $keycloakCR := printf `apiVersion: %s
-kind: Keycloak
-metadata:
-  name: keycloak
-  namespace: %s
-spec:
-  keycloak:
-    name: keycloak
-    instances: 1
-    hostname: "https://%s"
-    http:
-      httpEnabled: true
-      tlsSecretName: ""
-    ingress:
-      enabled: false
-    proxyHeaders: "xforwarded"
-    additionalOptions:
-      - name: hostname-strict
-        value: "false"
-  db:
-    vendor: postgres
-    database: keycloak
-    provider: cloudnativepg
-    cloudnativepg:
-      clusterName: keycloak-db
-      instances: 1
-      imageName: %s
-      owner: keycloak
-      storage:
-        size: 2Gi
-  bootstrapAdmin:
-    enabled: true
-    secret:
-      create: false
-      name: keycloak-initial-admin
-` .Values.compositionApiVersions.keycloak $ns (include "child-sso.host.keycloak" .) $dbImage }}
-{{- /* The same Keycloak CR with the database's storage class as a marker, for a storage class asked for or already on the CR. Made here, at render time,
-       from the manifest above: the render fails if the line it hangs on is not there, so the class cannot be silently left out. The Job only replaces the marker. */ -}}
-{{- $kcAnchor := "      storage:\n        size: 2Gi\n" }}
-{{- if ne (len (splitList $kcAnchor $keycloakCR)) 2 }}{{ fail "the Keycloak CR in the preflight Job must carry exactly one db.cloudnativepg.storage.size line, which the storage class hangs on" }}{{ end }}
-{{- $keycloakClassCR := $keycloakCR | replace $kcAnchor (printf "%s        storageClass: __KCSC__\n" $kcAnchor) }}
-{{- $configKogCR := printf `apiVersion: %s
-kind: KeycloakConfigKog
-metadata:
-  name: keycloak-config-kog
-  namespace: %s
-spec:
-  keycloak:
-    baseUrl: "%s"
-  auth:
-    secretName: keycloak-admin-token
-    secretKey: token
-    externalSecret:
-      enabled: true
-      refreshInterval: "60s"
-      tokenEndpoint: "%s/realms/master/protocol/openid-connect/token"
-      clientId: "krateo-kog"
-` .Values.compositionApiVersions.keycloakConfigKog $ns .Values.inCluster.keycloakBaseUrl .Values.inCluster.keycloakBaseUrl }}
 {{- $keystoneKogCR := printf `apiVersion: %s
 kind: OpenstackKeystoneOperatorKog
 metadata:
@@ -542,22 +490,21 @@ spec:
 ` $ns .Values.compositionApiVersions.keystoneIdentity $domain $project $issuer .Values.compositionApiVersions.keystoneIdentityConfiguration ($ext.group | toJson) $readerRule }}
 {{- end }}
 {{- /* external: the child holds no Keycloak and no Keycloak config KOG, so nothing waits for or applies them */ -}}
-{{- $kcWait := printf "wait_version keycloaks.composition.krateo.io \"%s\"\nwait_version keycloakconfigkogs.composition.krateo.io \"%s\"\n" (.Values.compositionApiVersions.keycloak | trimPrefix "composition.krateo.io/") (.Values.compositionApiVersions.keycloakConfigKog | trimPrefix "composition.krateo.io/") }}
-{{- $kcSC := include "child-sso.storageClass" . }}
-{{- /* The Keycloak CR is applied on every run (server-side), so the class is decided at run time: a Keycloak CR that exists keeps the class it has (a volume's class cannot change in place; naming another would be refused or ignored by the database operator, and dropping it would try to), and only a CR that does not exist yet gets storageClass. */ -}}
-{{- $kcApply := printf "KCSC=%s\nif kcout=$(kubectl -n \"$NS\" get keycloaks.composition.krateo.io keycloak -o name 2>&1); then\n  KCSC=$(kubectl -n \"$NS\" get keycloaks.composition.krateo.io keycloak -o jsonpath='{.spec.db.cloudnativepg.storage.storageClass}')\n  echo \"[preflight] the Keycloak CR exists: it keeps its storage class '${KCSC:-<none>}'\"\nelif echo \"$kcout\" | grep -q NotFound; then\n  echo \"[preflight] no Keycloak CR yet\"\nelse\n  echo \"[preflight] cannot tell whether the Keycloak CR exists: $kcout\" >&2; exit 1\nfi\nKCFILE=/manifests/keycloak.yaml\nif [ -n \"$KCSC\" ]; then\n  case \"$KCSC\" in *[!a-z0-9.-]*) echo \"[preflight] the storage class of the Keycloak CR is not a valid name: $KCSC\" >&2; exit 1;; esac\n  sed \"s|__KCSC__|$KCSC|\" /manifests/keycloak-class.yaml > /tmp/keycloak.yaml\n  if ! grep -q \"^        storageClass: $KCSC$\" /tmp/keycloak.yaml || grep -q __KCSC__ /tmp/keycloak.yaml; then echo \"[preflight] the storage class $KCSC did not get into the Keycloak manifest\" >&2; exit 1; fi\n  KCFILE=/tmp/keycloak.yaml\nfi\ncsso_apply_or_die kubectl apply --server-side --force-conflicts -f \"$KCFILE\"\ncsso_apply_or_die kubectl apply --server-side --force-conflicts -f /manifests/config-kog.yaml\n" ($kcSC | quote) }}
+{{- $kcWait := "csso_wait_kind keycloaks.composition.krateo.io $WAIT || exit 1\ncsso_wait_kind keycloakconfigkogs.composition.krateo.io $WAIT || exit 1\n" }}
+{{- $kcApply := "" }}
 {{- /* Own Keycloak: before the Keycloak CR carries the database image, it is compared with the database that already runs (files/db-image-check.sh): a higher major version would start an in-place major upgrade in CloudNativePG, an older patch or a lower major is refused. The check precedes the apply and ends the Job when it refuses. */ -}}
 {{- $dbCheck := printf "%s\ncsso_db_image_check \"$NS\" keycloak-db %s || exit 1\n" (.Files.Get "files/db-image-check.sh") $dbImage }}
-{{- if not $external }}{{ $kcApply = printf "%s%s" $dbCheck $kcApply }}{{ end }}
 {{- if $external }}{{ $kcWait = "" }}{{ $kcApply = "" }}{{ end }}
-{{- /* keycloak.source installer: the platform installer applies the Keycloak object (its keycloak feature carries the same values), so this Job does not:
-       a second writer would fight it, and since the kind has more than one served version a server-side apply of the object fails (measured with core-provider 2.13.186).
-       The database image is still compared with the running database, and the config KOG object is still applied. */ -}}
-{{- $kcFromInstaller := eq ((.Values.keycloak | default dict).source | default "profile") "installer" }}
-{{- if and (not $external) $kcFromInstaller }}{{ $kcApply = printf "%scsso_apply_or_die kubectl apply --server-side --force-conflicts -f /manifests/config-kog.yaml\n" $dbCheck }}{{ end }}
+{{- /* The platform installer is the only writer of the Keycloak object and of the KeycloakConfigKog object (child-sso.keycloakDefinition.guard): this
+       Job applies neither, and the ConfigMap carries neither. It still waits for the kinds, compares the database image with the running database,
+       and applies the Keystone objects. (A second server-side apply of the Keycloak object is refused by the API server once the kind serves
+       more than one version, measured with core-provider 2.13.186 and 2.13.190.) */ -}}
+{{- $oldCheckOn := printf "%s\ncsso_old_definition_check \"$NS\" %s || exit 1\n" (.Files.Get "files/old-definition-check.sh") (.Release.Name | quote) }}
+{{- $oldCheck := "" }}
+{{- if not $external }}{{ $oldCheck = $oldCheckOn }}{{ $kcApply = $dbCheck }}{{ end }}
 {{- $script := printf `set -eu
 NS="%[1]s"
-echo "[preflight] clearing Crossplane external-create-pending guard on federation CDs"
+%[8]secho "[preflight] clearing Crossplane external-create-pending guard on federation CDs"
 for cd in %[2]s; do
   if kubectl -n "$NS" get compositiondefinition "$cd" >/dev/null 2>&1; then
     kubectl -n "$NS" annotate compositiondefinition "$cd" krateo.io/external-create-pending- >/dev/null 2>&1 || true
@@ -571,6 +518,7 @@ done
 # (the shared functions csso_wait_crd, csso_first_apply and csso_apply_or_die come from files/lib-kube.sh, below)
 %[7]s
 wait_version() { csso_wait_crd "$1" "$2" %[3]d || exit 1; }
+WAIT=%[3]d
 echo "[preflight] waiting for Composition CRDs generated by the fresh controllers"
 %[5]swait_version openstackkeystoneoperatorkogs.composition.krateo.io "%[4]s"
 echo "[preflight] instantiating operator Composition CRs (server-side apply, idempotent)"
@@ -590,10 +538,9 @@ done
 echo "[preflight] declaring the Keystone federation objects"
 csso_apply_or_die kubectl apply --server-side --force-conflicts -f /manifests/keystone-identity.yaml
 echo "[preflight] done"
-` $ns (join " " .Values.preflight.clearPendingCompositionDefinitions) (int .Values.waitTimeoutSeconds) (.Values.compositionApiVersions.keystoneKog | trimPrefix "composition.krateo.io/") $kcWait $kcApply (.Files.Get "files/lib-kube.sh") }}
-{{- $cmData := dict "keycloak.yaml" $keycloakCR "keycloak-class.yaml" $keycloakClassCR "config-kog.yaml" $configKogCR "keystone-kog.yaml" $keystoneKogCR "keystone-identity.yaml" $identityCR "run.sh" $script }}
+` $ns (join " " .Values.preflight.clearPendingCompositionDefinitions) (int .Values.waitTimeoutSeconds) (.Values.compositionApiVersions.keystoneKog | trimPrefix "composition.krateo.io/") $kcWait $kcApply (.Files.Get "files/lib-kube.sh") $oldCheck }}
+{{- $cmData := dict "keystone-kog.yaml" $keystoneKogCR "keystone-identity.yaml" $identityCR "run.sh" $script }}
 {{- if $external }}{{ $cmData = dict "keystone-kog.yaml" $keystoneKogCR "keystone-identity.yaml" $identityCR "run.sh" $script }}{{ end }}
-{{- if and (not $external) $kcFromInstaller }}{{ $cmData = omit $cmData "keycloak.yaml" "keycloak-class.yaml" }}{{ end }}
 {{- $suffix := ($cmData | toYaml | sha256sum | trunc 8) }}
 apiVersion: v1
 kind: ConfigMap

@@ -364,23 +364,87 @@ before the timeout exit; use it to print a named cause (for example a CRD that i
 {{- end -}}
 
 {{/*
-One definition for the kind Keycloak. The platform's installer brings the CompositionDefinition of the chart
-oci://ghcr.io/krateo-blueprints/charts/keycloak (its `keycloak` feature); this release no longer registers a second one, because two
-definitions for one kind keep setting the served version against each other. So with an own Keycloak (identityProvider.mode own) this
-release needs that definition to exist: the Keycloak object the preflight Job applies is of the kind and version it serves
-(compositionApiVersions.keycloak). A cluster that serves CompositionDefinition and lists none whose chart is .../keycloak refuses the
-render with a sentence; a render without a cluster (helm template, the CI renders), or on a cluster that does not serve the kind,
-checks nothing. The check reads the cluster, never the release's own objects.
+One writer for the Keycloak of an own sign-in (identityProvider.mode own), the platform installer. From 0.6.0 this release creates none of: the
+CompositionDefinition for the kind Keycloak, the CompositionDefinition for the kind KeycloakConfigKog, the Keycloak object, the KeycloakConfigKog
+object. The platform installer's `keycloak` feature brings all four. An earlier release of this chart registered the two definitions (names
+keycloak-operator-blueprint and keycloak-config-kog; the second has the SAME name and namespace as the installer's) and applied the two objects.
+Removing a definition makes core-provider remove what belongs to it, so this guard refuses to render, and so to remove anything, unless it can
+show that nothing still belongs to a definition this release is about to remove:
+ - keycloak.source must be `installer`; with its own Keycloak and any other value the render is refused, saying what to set.
+ - on a cluster that serves CompositionDefinition (a render without one checks nothing):
+   * an "own old definition" is one named keycloak-operator-blueprint, or one for the chart .../keycloak or .../keycloak-config-kog that carries
+     the Helm release annotations of THIS release. It never counts as the installer's.
+   * the installer's definition for .../keycloak must exist, at 0.14.0 or later (compared as versions), and be Ready; the installer's definition
+     for .../keycloak-config-kog must exist and be Ready.
+   * while an own old definition exists, every application of its kind is looked at, in ALL namespaces and at EVERY version the cluster serves
+     for the kind (from the CRD, from every definition of the kind, and the own versions); any carrying the old definition's name in the label
+     krateo.io/composition-definition-name refuses the render, naming it. If the kind is served at no version at all, or an application can't be
+     read, the render is refused as well: not being able to tell is not the same as none.
 */}}
 {{- define "child-sso.keycloakDefinition.guard" -}}
-{{- if and (not (include "child-sso.external" .)) (.Capabilities.APIVersions.Has "core.krateo.io/v1alpha1/CompositionDefinition") -}}
-{{-   $found := false -}}
-{{-   $list := lookup "core.krateo.io/v1alpha1" "CompositionDefinition" "" "" -}}
-{{-   range $cd := (dig "items" (list) $list) -}}
-{{-     if hasSuffix "/keycloak" (dig "spec" "chart" "url" "" $cd) -}}{{- $found = true -}}{{- end -}}
+{{- if not (include "child-sso.external" .) -}}
+{{-   if ne ((.Values.keycloak | default dict).source | default "profile") "installer" -}}
+{{-     fail "child-sso-federation 0.6.0 does not run a Keycloak of its own: with identityProvider.mode own the Keycloak is the platform installer's (its keycloak feature). Set keycloak.source to installer, and turn the installer's keycloak feature on. (The platform's selfservice-krateo passes this with childKrateo.keycloak.source installer.)" -}}
 {{-   end -}}
-{{-   if not $found -}}
-{{-     fail "child-sso-federation with its own Keycloak needs the platform installer's CompositionDefinition for the kind Keycloak (chart oci://ghcr.io/krateo-blueprints/charts/keycloak, 0.14.0 or later), and none is installed in this cluster: this release does not register one of its own. Turn on the installer's keycloak feature (or install that definition), then install this release again." -}}
+{{-   if .Capabilities.APIVersions.Has "core.krateo.io/v1alpha1/CompositionDefinition" -}}
+{{-     $list := lookup "core.krateo.io/v1alpha1" "CompositionDefinition" "" "" -}}
+{{-     $items := dig "items" (list) $list -}}
+{{-     $oldDefs := dict -}}
+{{-     $kcOk := false -}}
+{{-     $kogOk := false -}}
+{{-     $bad := "" -}}
+{{-     $vers := dict "Keycloak" (dict) "KeycloakConfigKog" (dict) -}}
+{{-     range $cd := $items -}}
+{{-       $name := dig "metadata" "name" "" $cd -}}
+{{-       $url := dig "spec" "chart" "url" "" $cd -}}
+{{-       $ver := dig "spec" "chart" "version" "" $cd -}}
+{{-       $kind := "" -}}
+{{-       if hasSuffix "/keycloak-config-kog" $url -}}{{- $kind = "KeycloakConfigKog" -}}{{- else if hasSuffix "/keycloak" $url -}}{{- $kind = "Keycloak" -}}{{- end -}}
+{{-       if $kind -}}
+{{-         $mine := and (eq (dig "metadata" "annotations" "meta.helm.sh/release-name" "" $cd) $.Release.Name) (eq (dig "metadata" "annotations" "meta.helm.sh/release-namespace" "" $cd) $.Release.Namespace) -}}
+{{-         if regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+" $ver -}}{{- $_ := set (index $vers $kind) (printf "v%s" ($ver | replace "." "-")) true -}}{{- end -}}
+{{-         if or $mine (and (eq $kind "Keycloak") (eq $name "keycloak-operator-blueprint")) -}}
+{{-           $_ := set $oldDefs $name $kind -}}
+{{-         else -}}
+{{-           $ready := false -}}
+{{-           range $c := (dig "status" "conditions" (list) $cd) -}}{{- if and (eq (dig "type" "" $c) "Ready") (eq (dig "status" "" $c) "True") -}}{{- $ready = true -}}{{- end -}}{{- end -}}
+{{-           if eq $kind "KeycloakConfigKog" -}}
+{{-             if $ready -}}{{- $kogOk = true -}}{{- else -}}{{- $bad = printf "%s (KeycloakConfigKog, version %s) is not Ready" $name $ver -}}{{- end -}}
+{{-           else if not (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+" $ver) -}}{{- $bad = printf "%s has the version %q, which is not a version" $name $ver -}}
+{{-           else if semverCompare "<0.14.0" $ver -}}{{- $bad = printf "%s is at version %s" $name $ver -}}
+{{-           else if not $ready -}}{{- $bad = printf "%s (version %s) is not Ready" $name $ver -}}
+{{-           else -}}{{- $kcOk = true -}}{{- end -}}
+{{-         end -}}
+{{-       end -}}
+{{-     end -}}
+{{-     if not (and $kcOk $kogOk) -}}
+{{-       $what := "none is installed in this cluster" -}}
+{{-       if $bad -}}{{- $what = $bad -}}{{- end -}}
+{{-       fail (printf "child-sso-federation with its own Keycloak needs the platform installer's CompositionDefinitions for the kinds Keycloak (chart .../keycloak, 0.14.0 or later) and KeycloakConfigKog (chart .../keycloak-config-kog), both Ready, and this release does not register either: %s (Keycloak: %v, KeycloakConfigKog: %v). Turn on the installer's keycloak feature at a release that pins them, wait until both are Ready, then install this release again." $what $kcOk $kogOk) -}}
+{{-     end -}}
+{{-     range $oldName, $kind := $oldDefs -}}
+{{-       $crd := lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" (printf "%ss.composition.krateo.io" ($kind | lower)) -}}
+{{-       range $v := (dig "spec" "versions" (list) $crd) -}}{{- if and (eq (dig "served" false $v) true) (ne (dig "name" "" $v) "vacuum") -}}{{- $_ := set (index $vers $kind) (dig "name" "" $v) true -}}{{- end -}}
+{{-       end -}}
+{{-       $served := list -}}
+{{-       range $v, $_ := (index $vers $kind) -}}
+{{-         if $.Capabilities.APIVersions.Has (printf "composition.krateo.io/%s/%s" $v $kind) -}}{{- $served = append $served $v -}}{{- end -}}
+{{-       end -}}
+{{-       if not $served -}}
+{{-         fail (printf "the earlier definition %s of this release still exists and the kind %s is served at no version this render can read, so it can't tell whether an application still belongs to that definition. Nothing is removed. Move the %s application to the platform installer's definition with the selfservice handover step first, then install this release again." $oldName $kind $kind) -}}
+{{-       end -}}
+{{-       range $v := $served -}}
+{{-         $apps := lookup (printf "composition.krateo.io/%s" $v) $kind "" "" -}}
+{{-         if not $apps -}}
+{{-           fail (printf "the earlier definition %s of this release still exists and the %s objects at %s can't be read, so it can't tell whether an application still belongs to that definition. Nothing is removed." $oldName $kind $v) -}}
+{{-         end -}}
+{{-         range $a := (dig "items" (list) $apps) -}}
+{{-           if eq (dig "metadata" "labels" "krateo.io/composition-definition-name" "" $a) $oldName -}}
+{{-             fail (printf "the %s %s/%s (%s) still belongs to the definition %s of an earlier release of this chart; removing that definition would make core-provider remove it and what it owns. It has to be moved to the platform installer's definition by the selfservice handover step first (the verified copy of the database is taken before anything moves); this release removes nothing before that." $kind (dig "metadata" "namespace" "" $a) (dig "metadata" "name" "" $a) $v $oldName) -}}
+{{-           end -}}
+{{-         end -}}
+{{-       end -}}
+{{-     end -}}
 {{-   end -}}
 {{- end -}}
 {{- end -}}

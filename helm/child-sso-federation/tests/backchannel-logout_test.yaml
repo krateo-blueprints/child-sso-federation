@@ -4,6 +4,7 @@ templates:
   - templates/10-job-preflight-image-freshness.yaml
   - templates/61-job-openstack-instantiate.yaml
 set:
+  keycloak.source: installer
   keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   baseHost: tenant.example.com
   openstack.project: p

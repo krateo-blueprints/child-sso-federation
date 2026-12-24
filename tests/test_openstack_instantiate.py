@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHART = os.path.join(ROOT, "helm", "child-sso-federation")
 # the database image comes from the chart's own CI values: the one place it is written for tests and proofs
 PIN = yaml.safe_load(open(os.path.join(CHART, "ci", "render-values.yaml")))["keycloakDatabase"]["imageName"]
-BASE = ["--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=tenant.example.com", "--set", "openstack.project=p", "--set", "mfa.username=u",
+BASE = ["--set", "keycloak.source=installer", "--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=tenant.example.com", "--set", "openstack.project=p", "--set", "mfa.username=u",
         "--set", "mfa.adminGroup=g", "--set", "openstack.compositionVersion=0.3.77",
         "--set", "openstack.osInterface=internal", "--set", "openstack.underlayMTU=1460"]
 

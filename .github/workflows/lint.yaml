@@ -53,7 +53,7 @@ jobs:
             sed -i "s/CHART_VERSION/0.0.0/g" "$cf"
             helm lint "$dir"
             if [ "$(basename "$dir")" = child-sso-federation ]; then
-              base="--set baseHost=tenant.example.com --set tenantUser.username=example-user --set keycloakDatabase.imageName=$pin"
+              base="--set baseHost=tenant.example.com --set tenantUser.username=example-user --set keycloak.source=installer --set keycloakDatabase.imageName=$pin"
               full="$base --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set openstack.osInterface=internal --set openstack.underlayMTU=1460 --set mfa.username=example-user --set mfa.adminGroup=example-admins"
               helm template t "$dir" $full >/dev/null
               # mfa enabled (default) with the keys missing must fail, naming the key
@@ -78,7 +78,7 @@ jobs:
               if out=$(helm template t "$dir" $base --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set openstack.osInterface=internal --set openstack.underlayMTU=1460 --set mfa.enabled=false 2>&1); then echo "::error::render succeeded with mfa off and no member group"; exit 1; fi
               echo "$out" | grep -q "nobody would be let in" || { echo "::error::failure does not say nobody would be let in: $out"; exit 1; }
             else
-              helm template t "$dir" --set baseHost=tenant.example.com --set tenantUser.username=example-user --set keycloakDatabase.imageName=$pin >/dev/null
+              helm template t "$dir" --set baseHost=tenant.example.com --set tenantUser.username=example-user --set keycloak.source=installer --set keycloakDatabase.imageName=$pin >/dev/null
             fi
             echo "::endgroup::"
           done
@@ -104,7 +104,7 @@ jobs:
           render() { # render <chart dir> <out dir>
             mkdir -p "$2" "$RUNNER_TEMP/c-$$"; rm -rf "$RUNNER_TEMP/c-$$/c"; cp -R "$1" "$RUNNER_TEMP/c-$$/c"
             sed -i "s/CHART_VERSION/0.0.0/g" "$RUNNER_TEMP/c-$$/c/Chart.yaml"
-            common=(--set baseHost=tenant.example.com --set keycloakDatabase.imageName=$pin --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set openstack.osInterface=internal --set openstack.underlayMTU=1460 --set mfa.username=example-user --set mfa.adminGroup=example-admins)
+            common=(--set baseHost=tenant.example.com --set keycloak.source=installer --set keycloakDatabase.imageName=$pin --set openstack.project=example-project --set openstack.compositionVersion=0.3.77 --set openstack.osInterface=internal --set openstack.underlayMTU=1460 --set mfa.username=example-user --set mfa.adminGroup=example-admins)
             helm template t "$RUNNER_TEMP/c-$$/c" "${common[@]}" --set tenantUser.username=example-user > "$2/own.yaml"
             helm template t "$RUNNER_TEMP/c-$$/c" "${common[@]}" --set identityProvider.mode=external \
               --set identityProvider.external.issuer=https://sso.example.test/realms/main --set identityProvider.external.clientId=child-example \
@@ -243,7 +243,7 @@ jobs:
           sed -i "s/CHART_VERSION/0.0.0/g" helm/child-sso-federation/Chart.yaml
           python3 -I hack/validate-neutron-kog.py helm/child-sso-federation
 
-  # Every operator object this chart writes (keycloak, keycloak-config-kog, keystone, neutron twice, cinder) is checked,
+  # Every operator object this chart writes (keystone, neutron twice, cinder; the Keycloak objects are the installer's) is checked,
   # key by key, against the values.schema.json of the operator chart pinned for it. core-provider builds each object's CRD
   # from that schema, and the API server refuses an object with an undeclared key ("field not declared in schema"), which
   # stops the bootstrap job. The Keystone object as 0.3.0 wrote it (four undeclared keys) is the planted control.
