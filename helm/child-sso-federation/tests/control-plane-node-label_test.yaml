@@ -3,6 +3,7 @@
 # The refusals come from values.schema.json (the message names the path /openstack/controlPlaneNodeLabel); the render-time check in _helpers.tpl is the second line.
 suite: openstack.controlPlaneNodeLabel reaches the Openstack CR in both modes
 set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   baseHost: tenant.example.com
   openstack.project: p
   openstack.compositionVersion: "0.3.77"

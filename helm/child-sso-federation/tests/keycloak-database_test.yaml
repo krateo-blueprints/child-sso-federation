@@ -1,0 +1,39 @@
+suite: the Keycloak database image is pinned and there is no render without the pin
+templates:
+  - templates/10-job-preflight-image-freshness.yaml
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: a render without the pin is refused
+    asserts:
+      - failedTemplate:
+          errorPattern: "keycloakDatabase.imageName is required"
+  - it: a tag without a digest is refused by the schema
+    set:
+      keycloakDatabase.imageName: "registry.example.test/postgresql:17"
+    asserts:
+      - failedTemplate: {}
+  - it: the pinned image reaches the Keycloak object
+    set:
+      keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex:
+          path: data["keycloak.yaml"]
+          pattern: 'imageName: "registry.example.test/postgresql:17@sha256:0{64}"'
+  - it: the external identity mode has no database and needs no pin
+    set:
+      identityProvider.mode: external
+      identityProvider.external.issuer: https://sso.example.test/realms/main
+      identityProvider.external.clientId: child-acme.one-os
+      identityProvider.external.group: /child:acme.one:member
+      identityProvider.external.sessionSeconds: 1800
+    asserts:
+      - hasDocuments: {count: 6}

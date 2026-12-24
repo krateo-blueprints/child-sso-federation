@@ -73,6 +73,11 @@ subjects:
 # NB: cluster-scoped CRD read (for the `kubectl get crd` wait-loops) is granted to
 # EVERY csso Job SA by templates/01-rbac-crd-reader.yaml (shared ClusterRole).
 ---
+{{- /* The database image is PINNED: with none, CloudNativePG uses its own default, which changes with the operator, so a new customer could get another PostgreSQL major version and a copy of an older database could not be restored into it. No default here: a render without keycloakDatabase.imageName is refused (the external identity mode has no database and needs none). */ -}}
+{{- $dbImage := "\"\"" }}
+{{- if not (include "child-sso.external" .) }}
+{{- $dbImage = (required "keycloakDatabase.imageName is required: the PostgreSQL image of the Keycloak database, pinned (name:tag@sha256:digest), the same in every chart that creates a CloudNativePG cluster" .Values.keycloakDatabase.imageName | quote) }}
+{{- end }}
 {{- $keycloakCR := printf `apiVersion: %s
 kind: Keycloak
 metadata:
@@ -99,6 +104,7 @@ spec:
     cloudnativepg:
       clusterName: keycloak-db
       instances: 1
+      imageName: %s
       owner: keycloak
       storage:
         size: 2Gi
@@ -107,7 +113,7 @@ spec:
     secret:
       create: false
       name: keycloak-initial-admin
-` .Values.compositionApiVersions.keycloak $ns (include "child-sso.host.keycloak" .) }}
+` .Values.compositionApiVersions.keycloak $ns (include "child-sso.host.keycloak" .) $dbImage }}
 {{- /* The same Keycloak CR with the database's storage class as a marker, for a storage class asked for or already on the CR. Made here, at render time,
        from the manifest above: the render fails if the line it hangs on is not there, so the class cannot be silently left out. The Job only replaces the marker. */ -}}
 {{- $kcAnchor := "      storage:\n        size: 2Gi\n" }}

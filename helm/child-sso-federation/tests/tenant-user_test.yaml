@@ -2,6 +2,7 @@ suite: tenant user
 templates:
   - templates/07-basic-user.yaml
 set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   baseHost: tenant.example.com
   openstack.project: p
   mfa.username: u

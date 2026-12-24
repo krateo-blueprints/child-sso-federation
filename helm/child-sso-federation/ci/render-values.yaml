@@ -14,3 +14,5 @@ openstack:
 mfa:
   username: example-user
   adminGroup: example-admins
+keycloakDatabase:
+  imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"

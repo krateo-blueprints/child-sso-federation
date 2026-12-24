@@ -5,6 +5,7 @@ capabilities:
   apiVersions:
     - admissionregistration.k8s.io/v1/MutatingAdmissionPolicy
 set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   baseHost: tenant.example.com
   tenantUser.username: u
   openstack.project: p

@@ -2,6 +2,7 @@
 # and refused only where the feature that needs it is on. The suite sets neither; each case sets what it tests.
 suite: openstack.osInterface and openstack.underlayMTU are required, no default
 set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   baseHost: tenant.example.com
   openstack.project: p
   openstack.compositionVersion: "0.3.77"

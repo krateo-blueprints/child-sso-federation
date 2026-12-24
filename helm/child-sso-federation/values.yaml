@@ -394,3 +394,8 @@ platformDefaults:
   #                 (leave the field out).
   #   emptyMessage: optional text added to the render failure.
   sets: []
+
+# The PostgreSQL image of the Keycloak database (CloudNativePG Cluster spec.imageName). REQUIRED, no default: pin it, with a digest.
+# On a platform that already runs a database, set exactly the image it runs now: a different major version is an upgrade of its data.
+keycloakDatabase:
+  imageName: ""

@@ -4,6 +4,7 @@ suite: openstack version, one source
 templates:
   - templates/61-job-openstack-instantiate.yaml
 set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   baseHost: tenant.example.com
   openstack.project: p
   openstack.osInterface: internal

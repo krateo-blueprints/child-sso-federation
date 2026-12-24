@@ -2,6 +2,7 @@ suite: a wait that times out on an absent CRD names it
 templates:
   - templates/60-job-authn-oidcconfig.yaml
 set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   baseHost: tenant.example.com
   tenantUser.username: u
   openstack.project: p
