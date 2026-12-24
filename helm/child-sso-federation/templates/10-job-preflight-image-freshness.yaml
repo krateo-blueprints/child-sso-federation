@@ -592,6 +592,7 @@ metadata:
   name: csso-preflight-{{ $suffix }}
   namespace: {{ $ns }}
   labels:
+    csso.krateo.io/step: preflight
     {{- include "child-sso.labels" . | nindent 4 }}
 spec:
   backoffLimit: 6

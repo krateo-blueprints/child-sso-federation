@@ -18,6 +18,7 @@ tests:
       - equal: {path: 'spec.template.spec.initContainers[0].command', value: [/bin/sh, /scripts/realm-gate.sh]}
       - contains: {path: 'spec.template.spec.initContainers[0].env', content: {name: GRACE, value: "300"}}
       - contains: {path: 'spec.template.spec.initContainers[0].env', content: {name: TIMEOUT, value: "1800"}}
+      - contains: {path: 'spec.template.spec.initContainers[0].env', content: {name: PREFLIGHT_SELECTOR, value: "csso.krateo.io/step=preflight"}}
       - contains: {path: 'spec.template.spec.initContainers[0].env', content: {name: POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}}
   - it: the grace period can be set
     set:
@@ -35,6 +36,7 @@ tests:
       - contains: {path: rules, content: {apiGroups: [core.krateo.io], resources: [compositiondefinitions], verbs: [get]}}
       - contains: {path: rules, content: {apiGroups: [composition.krateo.io], resources: [keycloakconfigkogs], verbs: [get]}}
       - contains: {path: rules, content: {apiGroups: [""], resources: [events], verbs: [create]}}
+      - contains: {path: rules, content: {apiGroups: [batch], resources: [jobs], verbs: [get, list]}}
   - it: nothing is rendered in the external identity mode
     set:
       identityProvider.mode: external
@@ -44,3 +46,8 @@ tests:
       identityProvider.external.sessionSeconds: 1800
     asserts:
       - hasDocuments: {count: 0}
+  - it: the preflight Job carries the label the gate looks for
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - equal: {path: 'metadata.labels["csso.krateo.io/step"]', value: preflight}

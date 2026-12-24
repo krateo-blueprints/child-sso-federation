@@ -46,6 +46,10 @@ rules:
   - apiGroups: ["composition.krateo.io"]
     resources: ["keycloakconfigkogs"]
     verbs: ["get"]
+  # the preflight Job of this release (found by its label: its name carries a hash of its content), to tell "not applied yet" from "ended"
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list"]
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["create"]
@@ -233,6 +237,7 @@ spec:
             - {name: NS, value: {{ $ns | quote }}}
             - {name: GRACE, value: {{ .Values.realmApply.graceSeconds | quote }}}
             - {name: TIMEOUT, value: {{ .Values.waitTimeoutSeconds | quote }}}
+            - {name: PREFLIGHT_SELECTOR, value: "csso.krateo.io/step=preflight"}
             - name: POD_NAME
               valueFrom: {fieldRef: {fieldPath: metadata.name}}
           volumeMounts:

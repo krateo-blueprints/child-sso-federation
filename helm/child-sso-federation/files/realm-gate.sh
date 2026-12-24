@@ -1,10 +1,12 @@
 # realm-apply gate: waits for the KeycloakClient CRD and for the Secret keycloak-admin-token (made by the KeycloakConfigKog composition),
 # and says WHY it stopped instead of waiting silently.
-#   A missing CompositionDefinition keycloak-config-kog or a missing KeycloakConfigKog instance fails after GRACE seconds of being
-#   missing without a break (the instance is applied by another Job of the same release and can come later on a first install).
+#   A missing CompositionDefinition keycloak-config-kog fails after GRACE seconds of being missing without a break (it is part of the release).
+#   The KeycloakConfigKog instance is applied by the preflight Job of the same release, which first waits (up to the whole time limit) for
+#   core-provider and the generated CRDs. So the instance counts as missing only once that Job has ENDED: Complete starts the grace period,
+#   Failed stops at once and names the Job, active or not there yet or unreadable waits (up to TIMEOUT) and says so.
 #   Everything else (CRD, token) is waited for up to TIMEOUT seconds, then the gate fails naming what is missing.
 # The reason goes to the container's termination message and to an Event in this namespace.
-# Environment: NS, GRACE, TIMEOUT, POD_NAME (optional, for the Event), INTERVAL (default 5), KUBECTL (default kubectl; the test replaces it).
+# Environment: NS, GRACE, TIMEOUT, PREFLIGHT_SELECTOR (label selector of the preflight Job), POD_NAME (optional, for the Event), INTERVAL (default 5), KUBECTL (default kubectl; the test replaces it).
 set -eu
 K="${KUBECTL:-kubectl}"
 INTERVAL="${INTERVAL:-5}"
@@ -21,6 +23,16 @@ state() {
     *NotFound*|*"not found"*|*"doesn't have a resource type"*|*"no matches for kind"*) echo missing ;;
     *) echo unreadable ;;
   esac
+}
+
+# the preflight Job of this release, the newest one: sets PRE_STATE (absent | active | complete | failed | unreadable) and PRE_NAME
+preflight() {
+  PRE_STATE=unreadable; PRE_NAME=""
+  out=$("$K" -n "$NS" get jobs -l "$PREFLIGHT_SELECTOR" -o json 2>&1) || return 0
+  row=$(printf '%s' "$out" | jq -r '[.items[]?] | sort_by(.metadata.creationTimestamp) | last | if . == null then "absent" else (.metadata.name + " " + (if ([.status.conditions[]? | select(.type=="Complete" and .status=="True")] | length) > 0 then "complete" elif ([.status.conditions[]? | select(.type=="Failed" and .status=="True")] | length) > 0 then "failed" else "active" end)) end' 2>/dev/null) || return 0
+  [ -n "$row" ] || return 0
+  if [ "$row" = absent ]; then PRE_STATE=absent; return 0; fi
+  PRE_NAME="${row% *}"; PRE_STATE="${row##* }"
 }
 
 event() {
@@ -67,21 +79,40 @@ while :; do
   def=$(state -n "$NS" get compositiondefinition keycloak-config-kog)
   inst=$(state -n "$NS" get keycloakconfigkogs.composition.krateo.io keycloak-config-kog)
   if [ "$def" = missing ]; then [ -n "$def_since" ] || def_since=$t; else def_since=""; fi
-  if [ "$inst" = missing ]; then [ -n "$inst_since" ] || inst_since=$t; else inst_since=""; fi
+  PRE_STATE=absent; PRE_NAME=""
+  if [ "$inst" = missing ]; then
+    preflight
+    if [ "$PRE_STATE" = complete ]; then [ -n "$inst_since" ] || inst_since=$t; else inst_since=""; fi
+  else
+    inst_since=""
+  fi
+  if [ -z "$token" ] && [ "$inst" = missing ] && [ "$PRE_STATE" = failed ]; then
+    fail "the preflight Job ${PRE_NAME} failed, so the KeycloakConfigKog keycloak-config-kog was never applied and the Secret keycloak-admin-token cannot be produced: read the log of that Job"
+  fi
   if [ -z "$token" ]; then
     if [ -n "$def_since" ] && [ $((t - def_since)) -ge "$GRACE" ]; then
       fail "the CompositionDefinition keycloak-config-kog is missing in namespace ${NS} for ${GRACE}s, so the Secret keycloak-admin-token cannot be produced; it comes with the release that applies the definition"
     fi
     if [ -n "$inst_since" ] && [ $((t - inst_since)) -ge "$GRACE" ]; then
-      fail "the KeycloakConfigKog keycloak-config-kog is missing in namespace ${NS} for ${GRACE}s, so the Secret keycloak-admin-token cannot be produced; the preflight Job applies it"
+      fail "the KeycloakConfigKog keycloak-config-kog is still missing in namespace ${NS} ${GRACE}s after the preflight Job ${PRE_NAME} completed, so the Secret keycloak-admin-token cannot be produced"
     fi
   fi
   if [ "$t" -ge "$deadline" ]; then
+    if [ "$crd" = unreadable ]; then
+      fail "CRD ${CRD} is unreadable after ${TIMEOUT}s: the account of this job cannot read it"
+    fi
     if [ "$crd" != present ]; then
       fail "CRD ${CRD} is ${crd} after ${TIMEOUT}s: the Keycloak config provider has not generated it"
     fi
+    if [ "$inst" = missing ]; then
+      fail "the KeycloakConfigKog keycloak-config-kog is still missing after ${TIMEOUT}s and the preflight Job is ${PRE_STATE}${PRE_NAME:+ (${PRE_NAME})}: the Secret keycloak-admin-token cannot be produced"
+    fi
     fail "the Secret keycloak-admin-token in namespace ${NS} has no token after ${TIMEOUT}s although keycloak-config-kog exists: read the status of the KeycloakConfigKog keycloak-config-kog"
   fi
-  echo "[realm-gate] not ready (crd ${crd}, definition ${def}, instance ${inst}, token $([ -n "$token" ] && echo present || echo missing)); retrying in ${INTERVAL}s"
+  case "$inst:$PRE_STATE" in
+    missing:absent|missing:active|missing:unreadable) why="; the instance comes from the preflight Job (${PRE_STATE}${PRE_NAME:+: $PRE_NAME}), waiting for it, ${TIMEOUT}s in all" ;;
+    *) why="" ;;
+  esac
+  echo "[realm-gate] not ready (crd ${crd}, definition ${def}, instance ${inst}${why}, token $([ -n "$token" ] && echo present || echo missing)); retrying in ${INTERVAL}s"
   sleep "$INTERVAL"
 done
