@@ -106,6 +106,8 @@ spec:
       enabled: false
     router_tags:
       enabled: false
+    tag:
+      enabled: false
 ` .Values.compositionApiVersions.neutronKog $p.name $ns .Values.keystone.adminSecret (include "child-sso.openstack.osInterface" . | quote) ($p.upstreamEndpoint | quote) }}
 {{- $script := printf `set -eu
 NS="%[1]s"

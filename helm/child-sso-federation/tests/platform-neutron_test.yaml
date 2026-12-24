@@ -39,7 +39,7 @@ tests:
           path: spec.chart
           value:
             url: oci://ghcr.io/krateo-blueprints/charts/openstack-neutron-operator-kog
-            version: "0.4.1"
+            version: "0.6.0"
   - it: both flags on still register ONE neutron CompositionDefinition (the instances share it)
     template: templates/00-compositiondefinitions.yaml
     set:
@@ -66,7 +66,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["neutron-kog.yaml"]
-          pattern: 'apiVersion: composition\.krateo\.io/v0-4-1\nkind: OpenstackNeutronOperatorKog\nmetadata:\n  name: platform-neutron-kog\n  namespace: krateo-system\n'
+          pattern: 'apiVersion: composition\.krateo\.io/v0-6-0\nkind: OpenstackNeutronOperatorKog\nmetadata:\n  name: platform-neutron-kog\n  namespace: krateo-system\n'
       - matchRegex:
           path: data["neutron-kog.yaml"]
           pattern: 'authBridge:\n    enabled: true\n    openrcSecret: keystone-keystone-admin\n'
@@ -75,7 +75,7 @@ tests:
           pattern: 'cloudsSecret|osCloud'
       - matchRegex:
           path: data["neutron-kog.yaml"]
-          pattern: 'restdefinitions:\n    network_tags:\n      enabled: false\n    subnet_tags:\n      enabled: false\n    router_tags:\n      enabled: false'
+          pattern: 'restdefinitions:\n    network_tags:\n      enabled: false\n    subnet_tags:\n      enabled: false\n    router_tags:\n      enabled: false\n    tag:\n      enabled: false'
       - notMatchRegex:
           path: data["neutron-kog.yaml"]
           pattern: 'credentialRetrySeconds'
