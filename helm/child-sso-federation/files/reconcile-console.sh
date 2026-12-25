@@ -65,7 +65,8 @@ csso_reconcile_console() {
     else
       case "$_o" in
         *"test failed"*|*"the server rejected our request"*)
-          _now=$(kubectl -n "$_ns" get "$_res" "$_nm" -o json | jq -r '.spec.console.requiresAcr // ""')
+          _re=$(kubectl -n "$_ns" get "$_res" "$_nm" -o json 2>/dev/null) && [ -n "$_re" ] || { echo "[console] removing spec.console.requiresAcr FAILED: the server refused and the object could not be read again: $_o" >&2; return 1; }
+          _now=$(printf '%s' "$_re" | jq -r '.spec.console.requiresAcr // ""')
           if [ "$_now" = "$_scur" ]; then echo "[console] removing spec.console.requiresAcr FAILED: the server refused and the value is still ours: $_o" >&2; return 1; fi
           echo "[console] spec.console.requiresAcr: left alone, the value changed while the Job ran" ;;
         *) echo "[console] removing spec.console.requiresAcr FAILED: $_o" >&2; return 1 ;;
@@ -80,7 +81,8 @@ csso_reconcile_console() {
       else
         case "$_o" in
           *"test failed"*|*"the server rejected our request"*)
-            _now=$(kubectl -n "$_ns" get "$_res" "$_nm" -o json | jq -cS '.spec.componentValues.horizon.conf.horizon.local_settings.config.raw.AUTHENTICATION_PLUGINS // null')
+            _re=$(kubectl -n "$_ns" get "$_res" "$_nm" -o json 2>/dev/null) && [ -n "$_re" ] || { echo "[console] removing AUTHENTICATION_PLUGINS FAILED: the server refused and the object could not be read again: $_o" >&2; return 1; }
+            _now=$(printf '%s' "$_re" | jq -cS '.spec.componentValues.horizon.conf.horizon.local_settings.config.raw.AUTHENTICATION_PLUGINS // null')
             if [ "$_now" = "$_tok" ]; then echo "[console] removing AUTHENTICATION_PLUGINS FAILED, the server refused and the value is still the token plugin only: $_o" >&2; return 1; fi
             echo "[console] AUTHENTICATION_PLUGINS: left alone, the value changed while the Job ran" ;;
           *) echo "[console] removing AUTHENTICATION_PLUGINS FAILED, Horizon still accepts only the token: $_o" >&2; return 1 ;;

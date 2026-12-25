@@ -30,13 +30,20 @@ def merge(dst, src):
     for k, v in src.items():
         if isinstance(v, dict) and isinstance(dst.get(k), dict): merge(dst[k], v)
         else: dst[k] = v
-if a[0] == "patch" and os.environ.get("FAIL_PATCH"):
+def _pass_first():
+    n = int(open(st + ".n").read()) if os.path.exists(st + ".n") else 0
+    open(st + ".n", "w").write(str(n + 1))
+    return n >= int(os.environ.get("PASS_FIRST", "0"))
+if a[0] == "patch" and os.environ.get("FAIL_PATCH") and _pass_first():
     ops = json.loads(a[a.index("-p") + 1]); keys = [k.replace("~1", "/").replace("~0", "~") for k in ops[0]["path"].split("/")[1:]]
     if os.environ["FAIL_PATCH"] == "reject_changed":
         d = obj
         for k in keys[:-1]: d = d[k]
         d[keys[-1]] = "somebody-else"; save()
+    if os.environ.get("REREAD_FAIL"): open(st + ".rej", "w").write("x")
     print("The request is invalid: the server rejected our request: testing value failed", file=sys.stderr); sys.exit(1)
+if a[0] == "get" and os.path.exists(st + ".rej"):
+    print("Unable to connect to the server: the second read fails", file=sys.stderr); sys.exit(1)
 if a[0] == "get":
     if "jsonpath={.metadata.resourceVersion}" in a: print(obj["metadata"]["resourceVersion"], end=""); sys.exit(0)
     print(json.dumps(obj)); sys.exit(0)
@@ -154,6 +161,17 @@ class Websso(unittest.TestCase):
         r, a = self.run_ws(base_obj(JSON_FORM, url=PREFIX + "abc123/"), False, FAIL_PATCH="reject_changed")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("changed while this Job ran: left alone", r.stdout)
+
+    def test_a_refused_removal_whose_second_read_fails_is_a_failure_not_a_change_by_somebody_else(self):
+        r, a = self.run_ws(base_obj(JSON_FORM, url=PREFIX + "abc123/"), False, FAIL_PATCH="reject", REREAD_FAIL="1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("could not be read again", r.stderr)
+        self.assertNotIn("left alone", r.stdout)
+
+    def test_a_setting_removal_whose_second_read_fails_is_a_failure(self):
+        r, a = self.run_ws(base_obj(JSON_FORM, url="https://other.example/"), False, FAIL_PATCH="reject", REREAD_FAIL="1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("removing WEBSSO_DEFAULT", r.stderr); self.assertIn("could not be read again", r.stderr)
 
 
 LINK_KUBECTL = r'''#!/bin/sh

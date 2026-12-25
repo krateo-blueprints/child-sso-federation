@@ -31,7 +31,8 @@ csso_reconcile_websso() {
       else
         case "$_o" in
           *"test failed"*|*"the server rejected our request"*)
-            _now=$(kubectl -n "$_ns" get "$OS_RES" "$_nm" -o json | jq -r '.spec.console.url // ""')
+            _re=$(kubectl -n "$_ns" get "$OS_RES" "$_nm" -o json 2>/dev/null) && [ -n "$_re" ] || { echo "[console-link] putting console.url back FAILED: the server refused and the object could not be read again: $_o" >&2; return 1; }
+            _now=$(printf '%s' "$_re" | jq -r '.spec.console.url // ""')
             if [ "$_now" = "$_url" ]; then echo "[console-link] putting console.url back FAILED: the server refused and the value is still ours: $_o" >&2; return 1; fi
             echo "[console-link] console.url changed while this Job ran: left alone" ;;
           *) echo "[console-link] putting console.url back FAILED: $_o" >&2; return 1 ;;
@@ -49,7 +50,8 @@ csso_reconcile_websso() {
     else
       case "$_o" in
         *"test failed"*|*"the server rejected our request"*)
-          _now=$(kubectl -n "$_ns" get "$OS_RES" "$_nm" -o json | jq -c --arg k "$_k" '.spec.componentValues.horizon.conf.horizon.local_settings.config.raw[$k] // null')
+          _re=$(kubectl -n "$_ns" get "$OS_RES" "$_nm" -o json 2>/dev/null) && [ -n "$_re" ] || { echo "[console-link] removing $_k FAILED: the server refused and the object could not be read again: $_o" >&2; return 1; }
+          _now=$(printf '%s' "$_re" | jq -c --arg k "$_k" '.spec.componentValues.horizon.conf.horizon.local_settings.config.raw[$k] // null')
           if [ "$_now" = "$_want" ]; then echo "[console-link] removing $_k FAILED: the server refused and the value is still ours: $_o" >&2; return 1; fi
           echo "[console-link] $_k changed while this Job ran: left alone" ;;
         *) echo "[console-link] removing $_k FAILED: $_o" >&2; return 1 ;;
