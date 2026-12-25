@@ -156,6 +156,8 @@ With its own Keycloak (`identityProvider.mode` own, the default) this chart crea
 - The release always renders the ConfigMap `child-sso-federation-keycloak-source` (`source`, `chartVersion`), which exists only once Helm has applied the release.
 - The chart names no version of either kind: the Job waits until each kind serves any version other than the placeholder `vacuum`. `compositionApiVersions.keycloak` and `.keycloakConfigKog` and `charts.keycloak` and `.keycloakConfigKog` are gone.
 
+The refusal above is the last net, not what holds the order of an upgrade: inside a child a refused render of a release with two or more revisions is retried every few seconds and rolled back each time, so whoever installs this release has to see to it that the applications have moved first.
+
 A customer's own Keycloak is upgraded to 26.8.3. Going back needs the database copy the step makes.
 
 Customers that sign in through the platform's own sign-in service are not affected.

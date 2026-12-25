@@ -247,6 +247,7 @@ keystone:
 # CompositionDefinitions for the kinds Keycloak and KeycloakConfigKog and applies both objects. This release creates none of the four.
 #   installer  the only value that renders with an own Keycloak (selfservice-krateo passes it with childKrateo.keycloak.source installer).
 #   profile    (default) is refused at render with a sentence saying to set installer; it leads nowhere valid, so no mixture of two writers.
+# The release renders the ConfigMap child-sso-federation-keycloak-source (source, chartVersion), which exists only once Helm has applied it.
 keycloak:
   source: profile
 
