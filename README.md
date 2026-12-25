@@ -316,7 +316,7 @@ OpenStack 0.3.82 or later publishes `console.url` as written. The link needs no 
 `console.url` is put back to the address this chart writes, but only while it still starts with `https://<horizon>/auth/switch/`.
 
 **Before you upgrade:** with the setting on, a browser without a Horizon session is sent to Keystone's WebSSO instead of Horizon's own sign-in form.
-Switching it on ends the open Horizon sessions once.
+An open Horizon session survives the restart (Horizon keeps its sessions in its database). It ends with its Keystone token, at most `sessionSeconds` after the sign-in, or when the person's session at the identity provider is ended (back-channel logout, with one Keystone pod). After raising the level, end the open sessions at the identity provider once.
 
 ### Roles
 
@@ -467,7 +467,7 @@ and it removes `AUTHENTICATION_PLUGINS` and `spec.console.requiresAcr` only whil
 applied ends the Job with 1. With `reconcileConsole: true` the Job runs this step also with an empty level: on an object with nothing of ours it writes
 nothing and the resourceVersion stays. The Job always addresses the object by the version of `openstack.compositionVersion`.
 
-**Before you upgrade:** switching the level on or off restarts Keystone and Horizon once and ends the open Horizon sessions once.
+**Before you upgrade:** switching the level on or off restarts Keystone and Horizon once. An open Horizon session survives the restart (Horizon keeps its sessions in its database). It ends with its Keystone token, at most `sessionSeconds` after the sign-in, or when the person's session at the identity provider is ended (back-channel logout, with one Keystone pod). After raising the level, end the open sessions at the identity provider once.
 
 CI: unit tests of the render and of the Job step (`tests/test_reconcile_console.py`), and the Openstack object with a level is validated against the
 umbrella and the Horizon chart schemas.

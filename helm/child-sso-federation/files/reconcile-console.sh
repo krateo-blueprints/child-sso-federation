@@ -97,5 +97,5 @@ csso_reconcile_console() {
   fi
   _rv1=$(kubectl -n "$_ns" get "$_res" "$_nm" -o jsonpath='{.metadata.resourceVersion}')
   if [ "$_rv0" = "$_rv1" ]; then echo "[console] the Openstack CR was not changed (resourceVersion $_rv1)"
-  else echo "[console] the Openstack CR was changed (resourceVersion $_rv0 -> $_rv1): Keystone and Horizon restart once, open Horizon sessions end"; fi
+  else echo "[console] the Openstack CR was changed (resourceVersion $_rv0 -> $_rv1): Keystone and Horizon restart once; open Horizon sessions survive it and end with their Keystone token or when the session at the identity provider is ended"; fi
 }
