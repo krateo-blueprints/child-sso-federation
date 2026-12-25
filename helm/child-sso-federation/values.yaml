@@ -126,6 +126,16 @@ openstack:
   # "Audit records" first (personal data). Applies to an Openstack CR created from now on; an existing one is never re-patched.
   auditNotifications:
     enabled: false
+  # console.websso: the console link names the selected project (https://<horizon>/auth/switch/<projectId>/). With it on, a browser without a Horizon
+  # session is sent by Horizon to Keystone's WebSSO (protocol openid, Keystone's public /v3) and back to that link, and signing out of Horizon returns
+  # to the portal. OFF by default. Sets four Horizon settings (WEBSSO_DEFAULT_REDIRECT, _PROTOCOL, _REGION, _LOGOUT) on the Openstack object at its
+  # creation; needs openstack >= 0.3.77. An existing object follows only with websso.reconcile true (a switch of its own): the four settings are then
+  # set, and put back when enabled is false again, together with console.url when it still holds the address this Job wrote. Switch it off by setting
+  # enabled false (with reconcile true), not by removing the key.
+  console:
+    websso:
+      enabled: false
+      reconcile: false
   # reconcileOwnedFields: keep an EXISTING Openstack CR (one this chart created) in step with the settings this chart declares in it, field by
   # field. Today that is only the audit-record fields of auditNotifications (the five paths in files/owned-fields.json), set when enabled is
   # true and removed when it is false. Default false: an existing CR is never touched (the old behaviour). When true the instantiate Job

@@ -296,6 +296,28 @@ in Horizon, signed in. **Assumption: the user has exactly one project** (the cus
 would pick one itself. The proof opens exactly the address the chart renders, with and without a session at the issuer.
 This is the button on the customer's own composition; a list of consoles on the parent is not built.
 
+**The link names the project (`openstack.console.websso.enabled`, off by default).** Horizon opens the project switch address
+`https://<horizon>/auth/switch/<projectId>/`; without a Horizon session it sends the browser to Keystone's WebSSO and back to that address. With the
+setting on, the Openstack object gets four Horizon settings beside `WEBSSO_USE_HTTP_REFERER`: `WEBSSO_DEFAULT_REDIRECT`,
+`WEBSSO_DEFAULT_REDIRECT_PROTOCOL` (`openid`), `WEBSSO_DEFAULT_REDIRECT_REGION` (Keystone's public `/v3`) and `WEBSSO_DEFAULT_REDIRECT_LOGOUT` (the
+portal). The horizon chart writes `raw` values as Python text up to openstack 0.3.79 and as JSON from 0.3.80; the chart picks the form from
+`openstack.compositionVersion`. Keystone needs nothing new: the protocol's own WebSSO path has the same Apache block as the identity provider's path,
+and the issuer is already the identity provider's `remote_id`.
+
+A small Job (`templates/75-job-console-project.yaml`) writes the address `https://<horizon>/auth/switch/<projectId>/` into the Openstack object's
+`console.url`. It reads the project's id from `IdentityProject federation-project` (`.status.project.id`; letters, digits, `-` and `_`, at most 64
+characters), and it writes only when the object holds `WEBSSO_DEFAULT_REDIRECT` and the value differs. Without a valid id, or without the redirect
+settings, `console.url` stays as it is. The Job's name carries what the render reads of the cluster (the project's id and whether the Openstack object holds the
+redirect settings), so the Job runs again exactly once when the id appears or changes, and otherwise nothing moves.
+OpenStack 0.3.82 or later publishes `console.url` as written. The link needs no particular OpenStack release beyond 0.3.77.
+
+**An existing object** gets the four settings only with `openstack.console.websso.reconcile: true`, a switch of its own. Switch the link off by setting
+`enabled` to `false` with `reconcile: true` (do not remove the key): the four settings are removed while they still hold what this chart wrote, and
+`console.url` is put back to the address this chart writes, but only while it still starts with `https://<horizon>/auth/switch/`.
+
+**Before you upgrade:** with the setting on, a browser without a Horizon session is sent to Keystone's WebSSO instead of Horizon's own sign-in form.
+Switching it on ends the open Horizon sessions once.
+
 ### Roles
 
 **Maturity: alpha.** This version (role map with `schema_version 3.0`, reader group, own-mode groups, console button) has not yet run once (create, use, delete) on the real platform, so it is `alpha` (it was `beta`); it becomes `beta` with the record of that run.

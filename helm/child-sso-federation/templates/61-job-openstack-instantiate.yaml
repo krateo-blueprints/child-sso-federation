@@ -86,6 +86,22 @@
 {{- $cr = $cr | replace $pAnchor (printf "%s                AUTHENTICATION_PLUGINS: [\"openstack_auth.plugin.token.TokenPlugin\"]\n" $pAnchor) }}
 {{- end }}
 {{- end }}
+{{- /* openstack.console.websso.enabled (off by default; the CR is unchanged when off): the console link names a project
+       (https://<horizon>/auth/switch/<projectId>/). Without a Horizon session Horizon sends the browser to Keystone's WebSSO and back to
+       that link. Four Horizon settings beside WEBSSO_USE_HTTP_REFERER. The horizon chart writes a `raw` value in two ways: up to openstack
+       0.3.79 verbatim into local_settings (Python text, so a string carries its own quotes), from 0.3.80 as JSON (a plain YAML string).
+       The Keystone side needs nothing new: the protocol's own WebSSO path is guarded by the same Apache blocks as the identity provider's
+       path (both are in both CR files, untouched here), and the issuer is already the identity provider's remote_id. */ -}}
+{{- $t := ternary "true" "\"True\"" (semverCompare ">=0.3.80" .Values.openstack.compositionVersion) }}
+{{- $sq := ternary "" "'" (semverCompare ">=0.3.80" .Values.openstack.compositionVersion) }}
+{{- /* the console address the CR file writes (empty when it writes none): what an OFF switch puts back (openstack.console.websso.reconcile) */ -}}
+{{- $urlOff := regexFind "(?m)^    url: \"[^\"]*\"" $cr | trimPrefix "    url: " | trimAll "\"" }}
+{{- if .Values.openstack.console.websso.enabled }}
+{{- $rawAnchor := "                WEBSSO_USE_HTTP_REFERER: 0\n" }}
+{{- if not (contains $rawAnchor $cr) }}{{ fail "openstack.console.websso: anchor not found in the Openstack CR file" }}{{ end }}
+{{- $ws := printf "                WEBSSO_DEFAULT_REDIRECT: %s\n                WEBSSO_DEFAULT_REDIRECT_PROTOCOL: \"%sopenid%s\"\n                WEBSSO_DEFAULT_REDIRECT_REGION: \"%shttps://%s/v3%s\"\n                WEBSSO_DEFAULT_REDIRECT_LOGOUT: \"%shttps://%s/%s\"\n" $t $sq $sq $sq $keystone $sq $sq (include "child-sso.host.portal" .) $sq }}
+{{- $cr = $cr | replace $rawAnchor (printf "%s%s" $rawAnchor $ws) }}
+{{- end }}
 {{- /* openstack.auditNotifications.enabled: Keystone writes its CADF audit records (sign-in with outcome, role grants) to its own log.
        Both parts are needed: the notification driver, and a logger for oslo.messaging.notification (without the logger no record appears).
        The keys sit beside the CR's existing conf.keystone entries, as siblings (the anchor is the start of that block in both CR files). */ -}}
@@ -118,7 +134,7 @@ metadata:
 rules:
   - apiGroups: ["composition.krateo.io"]
     resources: ["openstacks"]
-    verbs: [{{ if or .Values.openstack.adoptExisting .Values.openstack.reconcileOwnedFields .Values.openstack.reconcileConsole }}"get", "list", "create", "patch"{{ else }}"get", "list", "create"{{ end }}]
+    verbs: [{{ if or .Values.openstack.adoptExisting .Values.openstack.reconcileOwnedFields .Values.openstack.reconcileConsole .Values.openstack.console.websso.reconcile }}"get", "list", "create", "patch"{{ else }}"get", "list", "create"{{ end }}]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -146,7 +162,9 @@ subjects:
 {{- /* openstack.reconcileConsole: the console's second factor on an EXISTING object (files/reconcile-console.sh), its own switch: the audit-field
        reconcile above is a separate decision and its text is not touched when this is false. */ -}}
 {{- $rc := .Values.openstack.reconcileConsole | default false }}
-{{- $any := or $reconcile $rc }}
+{{- /* openstack.console.websso.reconcile: the console link on an EXISTING object (files/reconcile-websso.sh), a switch of its own, same rule. */ -}}
+{{- $rw := .Values.openstack.console.websso.reconcile | default false }}
+{{- $any := or $reconcile $rc $rw }}
 {{- $finish := `finish() {
   echo "[openstack-instantiate] openstack.reconcileOwnedFields is false: the owned fields of the CR are not looked at"
   exit 0
@@ -179,6 +197,9 @@ subjects:
   exit 0
 }` }}
 {{-   end }}
+{{- end }}
+{{- if $rw }}
+{{- $finish = $finish | replace "  exit 0\n}" "  csso_reconcile_websso || exit 1\n  exit 0\n}" }}
 {{- end }}
 {{- $script := printf `set -eu
 NS="%[1]s"
@@ -223,7 +244,15 @@ exit 1
 {{- if $any }}
 {{-   $parts := list (.Files.Get "files/lib-kube.sh") }}
 {{-   if $reconcile }}{{ $parts = append $parts (.Files.Get "files/reconcile-owned.sh") }}{{ end }}
-{{-   if $rc }}{{ $parts = concat (list (printf "CONSOLE_ACR=%s" (include "child-sso.openstack.consoleRequiresAcr" . | quote))) $parts (list (.Files.Get "files/reconcile-console.sh")) }}{{ end }}
+{{-   $pre := list }}
+{{-   if $rc }}{{ $pre = append $pre (printf "CONSOLE_ACR=%s" (include "child-sso.openstack.consoleRequiresAcr" . | quote)) }}{{ end }}
+{{-   if $rw }}
+{{-     $wsKeys := ternary (dict "WEBSSO_DEFAULT_REDIRECT" true "WEBSSO_DEFAULT_REDIRECT_PROTOCOL" "openid" "WEBSSO_DEFAULT_REDIRECT_REGION" (printf "https://%s/v3" $keystone) "WEBSSO_DEFAULT_REDIRECT_LOGOUT" (printf "https://%s/" (include "child-sso.host.portal" .))) (dict "WEBSSO_DEFAULT_REDIRECT" "True" "WEBSSO_DEFAULT_REDIRECT_PROTOCOL" "'openid'" "WEBSSO_DEFAULT_REDIRECT_REGION" (printf "'https://%s/v3'" $keystone) "WEBSSO_DEFAULT_REDIRECT_LOGOUT" (printf "'https://%s/'" (include "child-sso.host.portal" .))) (semverCompare ">=0.3.80" .Values.openstack.compositionVersion) }}
+{{-     $pre = concat $pre (list (printf "WS_ON=%s" (ternary "true" "false" (default false .Values.openstack.console.websso.enabled))) (printf "WS_JSON=%s" ($wsKeys | toJson | quote)) (printf "WS_URL_OFF=%s" ($urlOff | quote)) (printf "WS_URL_PREFIX=%s" (printf "https://%s/auth/switch/" (include "child-sso.host.horizon" .) | quote))) }}
+{{-   end }}
+{{-   if $pre }}{{ $parts = concat (list (join "\n" $pre)) $parts }}{{ end }}
+{{-   if $rc }}{{ $parts = append $parts (.Files.Get "files/reconcile-console.sh") }}{{ end }}
+{{-   if $rw }}{{ $parts = append $parts (.Files.Get "files/reconcile-websso.sh") }}{{ end }}
 {{-   $script = join "\n" (append $parts $script) }}
 {{- else }}
 {{- $script = printf "%s\n%s" (.Files.Get "files/lib-kube.sh") $script }}

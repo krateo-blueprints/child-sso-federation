@@ -1,0 +1,50 @@
+# The sign-in level (openstack.consoleRequiresAcr) and the project link (openstack.console.websso.enabled) are independent and write into the same
+# Horizon raw map and the same Openstack object: each alone leaves the other's lines out, both together carry both, and the object stays valid YAML.
+suite: console level and console link together
+templates:
+  - templates/61-job-openstack-instantiate.yaml
+set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.83"
+  mfa.username: u
+  mfa.adminGroup: g
+  identityProvider.mode: external
+  identityProvider.external.issuer: https://sso.example.test/realms/main
+  identityProvider.external.clientId: child-acme.one-os
+  identityProvider.external.group: /child:acme.one:member
+tests:
+  - it: both off, neither the level nor the link is in the object
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'claim acr'}
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'WEBSSO_DEFAULT_REDIRECT'}
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'AUTHENTICATION_PLUGINS'}
+  - it: only the level, no link lines
+    documentSelector: {path: kind, value: ConfigMap}
+    set:
+      openstack.consoleRequiresAcr: gold
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'Require claim acr:gold'}
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'WEBSSO_DEFAULT_REDIRECT'}
+  - it: only the link, no level lines
+    documentSelector: {path: kind, value: ConfigMap}
+    set:
+      openstack.console.websso.enabled: true
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'WEBSSO_DEFAULT_REDIRECT'}
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'claim acr'}
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'AUTHENTICATION_PLUGINS'}
+  - it: both on, both sets of lines are there and the raw map is one valid mapping
+    documentSelector: {path: kind, value: ConfigMap}
+    set:
+      openstack.consoleRequiresAcr: gold
+      openstack.console.websso.enabled: true
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '(?s)openid/websso">\s*\n\s*Require claim acr:gold\n.*websso/openid">\s*\n\s*Require claim acr:gold\n'}
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '\n\s+AUTHENTICATION_PLUGINS: \["openstack_auth.plugin.token.TokenPlugin"\]\n'}
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '\n\s+WEBSSO_DEFAULT_REDIRECT: '}
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'WEBSSO_DEFAULT_REDIRECT_LOGOUT'}
