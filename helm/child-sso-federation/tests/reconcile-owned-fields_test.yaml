@@ -31,6 +31,9 @@ tests:
     asserts:
       - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_reconcile_owned\(\) \{'}
       - matchRegex: {path: 'data["run.sh"]', pattern: 'WANT="on"'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: '(?m)^OS_RES="openstacks\.v0-3-77\.composition\.krateo\.io"$'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_reconcile_owned "\$WANT" /manifests/owned-fields.json "\$NS" openstack "\$OS_RES" \|\| exit 1'}
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'get openstack openstack|patch openstack |label openstack '}
       - matchRegex: {path: 'data["run.sh"]', pattern: 'child-sso-federation-owned'}
       - matchRegex: {path: 'data["owned-fields.json"]', pattern: 'notification_opt_out'}
   - it: on - audit off gives the mode off

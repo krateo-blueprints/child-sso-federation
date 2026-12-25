@@ -306,6 +306,28 @@ in Horizon, signed in. **Assumption: the user has exactly one project** (the cus
 would pick one itself. The proof opens exactly the address the chart renders, with and without a session at the issuer.
 This is the button on the customer's own composition; a list of consoles on the parent is not built.
 
+**The link names the project (`openstack.console.websso.enabled`, off by default).** Horizon opens the project switch address
+`https://<horizon>/auth/switch/<projectId>/`; without a Horizon session it sends the browser to Keystone's WebSSO and back to that address. With the
+setting on, the Openstack object gets four Horizon settings beside `WEBSSO_USE_HTTP_REFERER`: `WEBSSO_DEFAULT_REDIRECT`,
+`WEBSSO_DEFAULT_REDIRECT_PROTOCOL` (`openid`), `WEBSSO_DEFAULT_REDIRECT_REGION` (Keystone's public `/v3`) and `WEBSSO_DEFAULT_REDIRECT_LOGOUT` (the
+portal). The horizon chart writes `raw` values as Python text up to openstack 0.3.79 and as JSON from 0.3.80; the chart picks the form from
+`openstack.compositionVersion`. Keystone needs nothing new: the protocol's own WebSSO path has the same Apache block as the identity provider's path,
+and the issuer is already the identity provider's `remote_id`.
+
+A small Job (`templates/75-job-console-project.yaml`) writes the address `https://<horizon>/auth/switch/<projectId>/` into the Openstack object's
+`console.url`. It reads the project's id from `IdentityProject federation-project` (`.status.project.id`; letters, digits, `-` and `_`, at most 64
+characters), and it writes only when the object holds `WEBSSO_DEFAULT_REDIRECT` and the value differs. Without a valid id, or without the redirect
+settings, `console.url` stays as it is. The Job's name carries what the render reads of the cluster (the project's id and whether the Openstack object holds the
+redirect settings), so the Job runs again exactly once when the id appears or changes, and otherwise nothing moves.
+OpenStack 0.3.82 or later publishes `console.url` as written. The link needs no particular OpenStack release beyond 0.3.77.
+
+**An existing object** gets the four settings only with `openstack.console.websso.reconcile: true`, a switch of its own. Switch the link off by setting
+`enabled` to `false` with `reconcile: true` (do not remove the key): the four settings are removed while they still hold what this chart wrote, and
+`console.url` is put back to the address this chart writes, but only while it still starts with `https://<horizon>/auth/switch/`.
+
+**Before you upgrade:** with the setting on, a browser without a Horizon session is sent to Keystone's WebSSO instead of Horizon's own sign-in form.
+An open Horizon session survives the restart (Horizon keeps its sessions in its database). It ends with its Keystone token, at most `sessionSeconds` after the sign-in, or when the person's session at the identity provider is ended (back-channel logout, with one Keystone pod).
+
 ### Roles
 
 **Maturity: alpha.** This version (role map with `schema_version 3.0`, reader group, own-mode groups, console button) has not yet run once (create, use, delete) on the real platform, so it is `alpha` (it was `beta`); it becomes `beta` with the record of that run.
@@ -427,6 +449,38 @@ driver, the format, the opt-out). The object is recognised by the label `krateo.
 - Both registries must be reachable from the child: ghcr.io, and Docker Hub for the Job image `alpine/k8s`.
 
 CI proves this against the real Openstack CRD that the real core-provider generates (`hack/ci/owned-fields/`).
+
+## The console asks for a second factor (`openstack.consoleRequiresAcr`, off by default)
+
+Only with `identityProvider.mode: external` (the sign-in at the platform's own Keycloak, which issues the `acr` claim). Empty (default): the rendered
+objects are the same as without the key. Set to a level name of the platform's step-up ladder (letters, digits, dot, underscore, dash), the Openstack
+object carries these changes:
+
+1. **Keystone** (`componentValues.keystone.conf.wsgi_keystone`): `Require claim acr:<level>` replaces `Require valid-user` in the two locations the
+   browser signs in at, `.../identity_providers/<idp>/protocols/<protocol>/websso` and `.../websso/<protocol>`. The `redirect_uri` location stays on
+   `valid-user`: Keycloak's answer arrives there before the person is known. The render fails if the file does not hold exactly two such locations
+   and no other `websso` location.
+2. **Horizon** (`componentValues.horizon.conf.horizon.local_settings.config.raw.AUTHENTICATION_PLUGINS`): only
+   `openstack_auth.plugin.token.TokenPlugin`.
+3. **The setting** `spec.console.requiresAcr`, the same value (openstack 0.3.83 or later; with an older release and a level the render stops).
+
+The check applies to sign-ins through the console's own sign-in address. Tokens issued by other means, for example to service accounts, are not
+covered by this setting.
+
+The level must be in the realm's step-up ladder, the realm attribute `acr.loa.map`; this chart does not read the realm. To see it:
+`kubectl -n <namespace> get keycloakrealms.keycloak.ogen.krateo.io <realm> -o jsonpath='{.spec.attributes.acr\.loa\.map}'` (JSON text; check also
+Ready=True and status.observedGeneration equal to metadata.generation).
+
+**An existing object** is changed only with `openstack.reconcileConsole: true`, a switch of its own (`reconcileOwnedFields` is separate and is not touched
+by it). The Job then changes the two locations line by line in the text the object holds now, so emptying the value puts back exactly the text it had,
+and it removes `AUTHENTICATION_PLUGINS` and `spec.console.requiresAcr` only while they still hold what this chart wrote. A level that cannot be
+applied ends the Job with 1. With `reconcileConsole: true` the Job runs this step also with an empty level: on an object with nothing of ours it writes
+nothing and the resourceVersion stays. The Job always addresses the object by the version of `openstack.compositionVersion`.
+
+**Before you upgrade:** switching the level on or off restarts Keystone and Horizon once. An open Horizon session survives the restart (Horizon keeps its sessions in its database). It ends with its Keystone token, at most `sessionSeconds` after the sign-in, or when the person's session at the identity provider is ended (back-channel logout, with one Keystone pod). After raising the level, end the open sessions at the identity provider once.
+
+CI: unit tests of the render and of the Job step (`tests/test_reconcile_console.py`), and the Openstack object with a level is validated against the
+umbrella and the Horizon chart schemas.
 
 ## The sign-in proof behind the platform's own sign-in steps
 

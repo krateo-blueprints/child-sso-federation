@@ -1,0 +1,147 @@
+# openstack.console.websso.reconcile (off by default) keeps an EXISTING Openstack object in step with openstack.console.websso.enabled: the four Horizon
+# settings are set, or put back together with console.url. Off: the Job script is the same as without the key. The link itself needs no OpenStack release
+# beyond 0.3.77, and its Job runs again at every upgrade (the release revision is part of its name).
+suite: the console link on an existing object
+templates:
+  - templates/61-job-openstack-instantiate.yaml
+  - templates/75-job-console-project.yaml
+set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.80"
+  mfa.username: u
+  mfa.adminGroup: g
+  identityProvider.mode: external
+  identityProvider.external.issuer: https://sso.example.test/realms/main
+  identityProvider.external.clientId: child-acme.one-os
+  identityProvider.external.group: /child:acme.one:member
+tests:
+  - it: reconcile off, the script carries no link step and no prelude
+    template: templates/61-job-openstack-instantiate.yaml
+    set:
+      openstack.console.websso.enabled: true
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'csso_reconcile_websso|WS_ON'}
+  - it: reconcile on and the link on, the script sets the four settings (JSON form from 0.3.80)
+    template: templates/61-job-openstack-instantiate.yaml
+    set:
+      openstack.console.websso.enabled: true
+      openstack.console.websso.reconcile: true
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: '(?m)^WS_ON=true$'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: '(?m)^OS_RES="openstacks\.v0-3-80\.composition\.krateo\.io"\n'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'WS_JSON="\{\\"WEBSSO_DEFAULT_REDIRECT\\":true,'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_reconcile_websso \|\| exit 1\n  exit 0'}
+  - it: reconcile on and the link off, the script puts it back (WS_ON false) and carries the address the chart writes
+    template: templates/61-job-openstack-instantiate.yaml
+    set:
+      openstack.console.websso.reconcile: true
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: '(?m)^WS_ON=false$'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'WS_URL_OFF="https://keystone\.tenant\.example\.com/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/websso\?origin='}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'WS_URL_PREFIX="https://horizon\.tenant\.example\.com/auth/switch/"'}
+  - it: with an OpenStack release before 0.3.80 the settings are Python text
+    template: templates/61-job-openstack-instantiate.yaml
+    set:
+      openstack.compositionVersion: "0.3.79"
+      openstack.console.websso.enabled: true
+      openstack.console.websso.reconcile: true
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: '\\"WEBSSO_DEFAULT_REDIRECT\\":\\"True\\"'}
+  - it: the Role may patch the object when the link reconcile is on
+    template: templates/61-job-openstack-instantiate.yaml
+    set:
+      openstack.console.websso.reconcile: true
+    documentSelector: {path: kind, value: Role}
+    asserts:
+      - matchRegex: {path: 'rules[0].verbs[3]', pattern: 'patch'}
+  - it: the link works with an OpenStack release below 0.3.83
+    template: templates/75-job-console-project.yaml
+    set:
+      openstack.compositionVersion: "0.3.80"
+      openstack.console.websso.enabled: true
+    asserts:
+      - notFailedTemplate: {}
+  - it: without a cluster the Job's name inputs are none, and nothing depends on the release revision
+    template: templates/75-job-console-project.yaml
+    release: {revision: 3}
+    set:
+      openstack.console.websso.enabled: true
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - equal: {path: 'metadata.annotations["child-sso-federation/project-id"]', value: "none"}
+      - equal: {path: 'metadata.annotations["child-sso-federation/redirect-settings"]', value: "none"}
+  - it: with the project's id and the redirect settings in the cluster they are what the Job's name is made of
+    template: templates/75-job-console-project.yaml
+    capabilities:
+      apiVersions: [identity.openstack.krateo.io/v3-0/IdentityProject, composition.krateo.io/v0-3-80/Openstack]
+    set:
+      openstack.console.websso.enabled: true
+    kubernetesProvider:
+      scheme:
+        "identity.openstack.krateo.io/v3-0/IdentityProject": {gvr: {group: identity.openstack.krateo.io, version: v3-0, resource: identityprojects}, namespaced: true}
+        "composition.krateo.io/v0-3-80/Openstack": {gvr: {group: composition.krateo.io, version: v0-3-80, resource: openstacks}, namespaced: true}
+      objects:
+        - {apiVersion: identity.openstack.krateo.io/v3-0, kind: IdentityProject, metadata: {name: federation-project, namespace: krateo-system}, status: {project: {id: abc123}}}
+        - {apiVersion: composition.krateo.io/v0-3-80, kind: Openstack, metadata: {name: openstack, namespace: krateo-system}, spec: {componentValues: {horizon: {conf: {horizon: {local_settings: {config: {raw: {WEBSSO_DEFAULT_REDIRECT: true}}}}}}}}}
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - equal: {path: 'metadata.annotations["child-sso-federation/project-id"]', value: "abc123"}
+      - equal: {path: 'metadata.annotations["child-sso-federation/redirect-settings"]', value: "present"}
+  - it: the id there and the redirect settings not yet there is its own state
+    template: templates/75-job-console-project.yaml
+    capabilities:
+      apiVersions: [identity.openstack.krateo.io/v3-0/IdentityProject, composition.krateo.io/v0-3-80/Openstack]
+    set:
+      openstack.console.websso.enabled: true
+    kubernetesProvider:
+      scheme:
+        "identity.openstack.krateo.io/v3-0/IdentityProject": {gvr: {group: identity.openstack.krateo.io, version: v3-0, resource: identityprojects}, namespaced: true}
+        "composition.krateo.io/v0-3-80/Openstack": {gvr: {group: composition.krateo.io, version: v0-3-80, resource: openstacks}, namespaced: true}
+      objects:
+        - {apiVersion: identity.openstack.krateo.io/v3-0, kind: IdentityProject, metadata: {name: federation-project, namespace: krateo-system}, status: {project: {id: abc123}}}
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - equal: {path: 'metadata.annotations["child-sso-federation/project-id"]', value: "abc123"}
+      - equal: {path: 'metadata.annotations["child-sso-federation/redirect-settings"]', value: "none"}
+  - it: a project whose status.project is null gives none, the render does not stop
+    template: templates/75-job-console-project.yaml
+    capabilities:
+      apiVersions: [identity.openstack.krateo.io/v3-0/IdentityProject, composition.krateo.io/v0-3-80/Openstack]
+    set:
+      openstack.console.websso.enabled: true
+    kubernetesProvider:
+      scheme:
+        "identity.openstack.krateo.io/v3-0/IdentityProject": {gvr: {group: identity.openstack.krateo.io, version: v3-0, resource: identityprojects}, namespaced: true}
+        "composition.krateo.io/v0-3-80/Openstack": {gvr: {group: composition.krateo.io, version: v0-3-80, resource: openstacks}, namespaced: true}
+      objects:
+        - {apiVersion: identity.openstack.krateo.io/v3-0, kind: IdentityProject, metadata: {name: federation-project, namespace: krateo-system}, status: {project: null}}
+        - {apiVersion: composition.krateo.io/v0-3-80, kind: Openstack, metadata: {name: openstack, namespace: krateo-system}, spec: {}}
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - equal: {path: 'metadata.annotations["child-sso-federation/project-id"]', value: "none"}
+      - equal: {path: 'metadata.annotations["child-sso-federation/redirect-settings"]', value: "none"}
+  - it: an Openstack object with a null step on the way to the settings gives none, the render does not stop
+    template: templates/75-job-console-project.yaml
+    capabilities:
+      apiVersions: [identity.openstack.krateo.io/v3-0/IdentityProject, composition.krateo.io/v0-3-80/Openstack]
+    set:
+      openstack.console.websso.enabled: true
+    kubernetesProvider:
+      scheme:
+        "identity.openstack.krateo.io/v3-0/IdentityProject": {gvr: {group: identity.openstack.krateo.io, version: v3-0, resource: identityprojects}, namespaced: true}
+        "composition.krateo.io/v0-3-80/Openstack": {gvr: {group: composition.krateo.io, version: v0-3-80, resource: openstacks}, namespaced: true}
+      objects:
+        - {apiVersion: identity.openstack.krateo.io/v3-0, kind: IdentityProject, metadata: {name: federation-project, namespace: krateo-system}, status: {project: {id: abc123}}}
+        - {apiVersion: composition.krateo.io/v0-3-80, kind: Openstack, metadata: {name: openstack, namespace: krateo-system}, spec: {componentValues: {horizon: {conf: null}}}}
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - equal: {path: 'metadata.annotations["child-sso-federation/project-id"]', value: "abc123"}
+      - equal: {path: 'metadata.annotations["child-sso-federation/redirect-settings"]', value: "none"}

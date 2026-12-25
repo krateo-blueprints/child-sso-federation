@@ -165,6 +165,10 @@ jobs:
           python3 hack/validate-openstack-cr.py helm/child-sso-federation "$RUNNER_TEMP/openstack.schema.json" "$OPENSTACK_API_VERSION" "$UMBRELLA" "$RUNNER_TEMP/horizon.schema.json"
           # identityProvider.mode external: the same checks on the CR for the platform's own issuer
           CSSO_MODE=external python3 hack/validate-openstack-cr.py helm/child-sso-federation "$RUNNER_TEMP/openstack.schema.json" "$OPENSTACK_API_VERSION" "$UMBRELLA" "$RUNNER_TEMP/horizon.schema.json"
+          # openstack.consoleRequiresAcr set: the same checks on the CR that asks for a level (rendered as 0.3.83; the pinned schema may deviate in exactly spec.console.requiresAcr)
+          CSSO_MODE=external CSSO_CONSOLE_ACR=gold python3 hack/validate-openstack-cr.py helm/child-sso-federation "$RUNNER_TEMP/openstack.schema.json" "$OPENSTACK_API_VERSION" "$UMBRELLA" "$RUNNER_TEMP/horizon.schema.json"
+          # ... and the same level at the pinned version is refused with the chart's sentence
+          CSSO_MODE=external CSSO_CONSOLE_ACR=gold CSSO_CONSOLE_ACR_REFUSAL=1 python3 hack/validate-openstack-cr.py helm/child-sso-federation "$RUNNER_TEMP/openstack.schema.json" "$OPENSTACK_API_VERSION" "$UMBRELLA" "$RUNNER_TEMP/horizon.schema.json"
 
   # keystone.backchannelLogout.enabled sets conf.horizon.backchannel_logout on the Openstack object. It is checked
   # against the horizon chart of the reference openstack version (openstack.compositionVersion in

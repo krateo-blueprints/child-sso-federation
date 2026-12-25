@@ -39,6 +39,26 @@ EXT_SET = ["--set", "identityProvider.mode=external",
            "--set", "identityProvider.external.clientId=child-acme.one-os",
            "--set", "identityProvider.external.group=/child:acme.one:member",
            "--set", "identityProvider.external.sessionSeconds=1800"] if EXTERNAL else []
+# CSSO_CONSOLE_ACR=<level> (with CSSO_MODE=external): the CR with the console check on, validated against the same schemas (the Horizon raw map must take AUTHENTICATION_PLUGINS).
+# The chart refuses a level below openstack 0.3.83, the first release whose Openstack object takes spec.console.requiresAcr. Two cases:
+#  - rendered as 0.3.83 and checked against the PINNED schema, which does not know the field yet: EXACTLY ONE deviation may come out,
+#    spec.console.requiresAcr as an unknown field, nothing else. NOTE: once 0.3.83 is published and pinned this becomes an ordinary validation
+#    (no deviation expected; remove CSSO_EXPECT_UNKNOWN_REQUIRES_ACR handling below);
+#  - CSSO_CONSOLE_ACR_REFUSAL=1: rendered at the pinned version, the chart must refuse with its sentence.
+LEVEL = os.environ.get("CSSO_CONSOLE_ACR") if EXTERNAL else None
+if LEVEL:
+    EXT_SET += ["--set", "openstack.consoleRequiresAcr=" + LEVEL]
+    if os.environ.get("CSSO_CONSOLE_ACR_REFUSAL"):
+        pin_ver = want_api.split("/v")[1].replace("-", ".")
+        rr = subprocess.run(["helm", "template", "t", chart, "--set", "keycloak.source=installer", "--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=acme-krateo.krateo.dev",
+                             "--set", "openstack.project=example-project", "--set", "mfa.username=example-user", "--set", "mfa.adminGroup=example-admins",
+                             "--set", "openstack.compositionVersion=" + pin_ver, "--set", "openstack.osInterface=internal", "--set", "openstack.underlayMTU=1460"] + EXT_SET,
+                            capture_output=True, text=True)
+        want = "openstack.compositionVersion %s is below 0.3.83, the first release that has spec.console.requiresAcr (openstack.consoleRequiresAcr); older releases refuse that field. Set 0.3.83 or later." % pin_ver
+        assert rr.returncode != 0 and want in rr.stderr, "the chart must refuse a level at %s with its sentence:\n%s" % (pin_ver, rr.stderr)
+        print("OK  a level at the pinned %s is refused with the sentence" % pin_ver)
+        sys.exit(0)
+    want_api = "composition.krateo.io/v0-3-83"
 r0 = subprocess.run(["helm", "template", "t", chart, "--set", "keycloak.source=installer", "--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=acme-krateo.krateo.dev",
                      "--set", "tenantUser.username=" + ("" if EXTERNAL else "example-user"), "--set", "openstack.project=example-project",
                      "--set", "mfa.username=example-user", "--set", "mfa.adminGroup=example-admins",
@@ -58,6 +78,14 @@ spec = cr["spec"]
 
 jsonschema.Draft7Validator.check_schema(schema)
 errs = list(jsonschema.Draft7Validator(schema).iter_errors(spec))
+if LEVEL:
+    # the pinned schema does not know spec.console.requiresAcr: exactly that one deviation, nothing else
+    assert spec["console"]["requiresAcr"] == LEVEL, "spec.console.requiresAcr is not the level asked for"
+    msgs = [(list(e.absolute_path), e.message) for e in errs]
+    assert len(errs) == 1 and msgs[0][0] == ["console"] and "requiresAcr" in msgs[0][1] and "Additional properties" in msgs[0][1], \
+        "expected exactly one deviation (spec.console.requiresAcr unknown), got: %r" % (msgs,)
+    print("OK  spec validates against", schema_path, "with exactly one deviation: spec.console.requiresAcr unknown to the pinned schema")
+    spec = json.loads(json.dumps(spec)); spec["console"].pop("requiresAcr"); errs = []
 assert not errs, "spec invalid against schema:\n" + "\n".join(e.message for e in errs)
 print("OK  spec validates against", schema_path)
 

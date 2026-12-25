@@ -1,0 +1,71 @@
+# openstack.console.websso.enabled (off by default) sets the four Horizon settings that send a browser without a session through Keystone's
+# WebSSO and back to the project link. The horizon chart writes a `raw` value verbatim up to openstack 0.3.79 and as JSON from 0.3.80.
+suite: the console link names the project (Horizon WebSSO redirect)
+templates:
+  - templates/61-job-openstack-instantiate.yaml
+set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.80"
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: off by default, nothing is set (own mode)
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'WEBSSO_DEFAULT_REDIRECT'}
+  - it: off by default, nothing is set (external mode)
+    set:
+      identityProvider.mode: external
+      identityProvider.external.issuer: https://sso.example.test/realms/main
+      identityProvider.external.clientId: child-acme.one-os
+      identityProvider.external.group: /child:acme.one:member
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'WEBSSO_DEFAULT_REDIRECT'}
+  - it: on, openstack 0.3.80 and later, plain YAML values (the chart writes them as JSON), own mode
+    set:
+      openstack.console.websso.enabled: true
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'WEBSSO_USE_HTTP_REFERER: 0\n\s+WEBSSO_DEFAULT_REDIRECT: true\n\s+WEBSSO_DEFAULT_REDIRECT_PROTOCOL: "openid"\n\s+WEBSSO_DEFAULT_REDIRECT_REGION: "https://keystone\.tenant\.example\.com/v3"\n\s+WEBSSO_DEFAULT_REDIRECT_LOGOUT: "https://tenant\.example\.com/"\n\s+auth:\n'}
+  - it: on, openstack below 0.3.80, Python text (the chart writes the value as it is)
+    set:
+      openstack.console.websso.enabled: true
+      openstack.compositionVersion: "0.3.77"
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'WEBSSO_DEFAULT_REDIRECT: "True"\n\s+WEBSSO_DEFAULT_REDIRECT_PROTOCOL: "\x27openid\x27"\n\s+WEBSSO_DEFAULT_REDIRECT_REGION: "\x27https://keystone\.tenant\.example\.com/v3\x27"\n\s+WEBSSO_DEFAULT_REDIRECT_LOGOUT: "\x27https://tenant\.example\.com/\x27"\n'}
+  - it: on, external mode, the same four settings, and the Apache blocks of both paths are unchanged
+    set:
+      openstack.console.websso.enabled: true
+      identityProvider.mode: external
+      identityProvider.external.issuer: https://sso.example.test/realms/main
+      identityProvider.external.clientId: child-acme.one-os
+      identityProvider.external.group: /child:acme.one:member
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'WEBSSO_DEFAULT_REDIRECT_PROTOCOL: "openid"'}
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '<Location ~ "/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/websso">\n\s+Require valid-user\n\s+AuthType openid-connect\n\s+</Location>\n\s+<Location ~ "/v3/auth/OS-FEDERATION/websso/openid">\n\s+Require valid-user\n\s+AuthType openid-connect\n\s+</Location>'}
+  - it: on, external mode, the address in the object stays Keystone's sign-in entry (the Job writes the project address once the id is there)
+    set:
+      openstack.console.websso.enabled: true
+      identityProvider.mode: external
+      identityProvider.external.issuer: https://sso.example.test/realms/main
+      identityProvider.external.clientId: child-acme.one-os
+      identityProvider.external.group: /child:acme.one:member
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'url: "https://keystone\.tenant\.example\.com/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/websso'}
+  - it: off, external mode, the console link is Keystone's sign-in entry as before
+    set:
+      identityProvider.mode: external
+      identityProvider.external.issuer: https://sso.example.test/realms/main
+      identityProvider.external.clientId: child-acme.one-os
+      identityProvider.external.group: /child:acme.one:member
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'url: "https://keystone\.tenant\.example\.com/v3/auth/OS-FEDERATION/identity_providers/platform/protocols/openid/websso'}
