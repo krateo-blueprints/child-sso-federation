@@ -84,10 +84,11 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- $floors = append $floors (dict "need" "the console button (identityProvider.mode=external publishes it as status.url)" "min" "0.3.77") -}}
 {{- end -}}
 {{- if (.Values.openstack.consoleRequiresAcr | default "") -}}
-{{- $floors = append $floors (dict "need" "the console setting spec.console.requiresAcr (openstack.consoleRequiresAcr); older Openstack releases refuse the field" "min" "0.3.83") -}}
+{{- $floors = append $floors (dict "min" "0.3.83" "sentence" "openstack.compositionVersion %s is below 0.3.83, the first release that has spec.console.requiresAcr (openstack.consoleRequiresAcr); older releases refuse that field. Set 0.3.83 or later.") -}}
 {{- end -}}
 {{- range $f := $floors -}}
 {{- if semverCompare (printf "<%s" $f.min) $v -}}
+{{- if $f.sentence -}}{{- fail (printf $f.sentence $v) -}}{{- end -}}
 {{- fail (printf "openstack.compositionVersion %s is below %s, which %s needs; set a version >= %s" $v $f.min $f.need $f.min) -}}
 {{- end -}}
 {{- end -}}

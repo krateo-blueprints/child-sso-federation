@@ -124,7 +124,7 @@ tests:
       openstack.consoleRequiresAcr: gold
       openstack.compositionVersion: "0.3.82"
     asserts:
-      - failedTemplate: {errorPattern: 'is below 0.3.83, which the console setting spec.console.requiresAcr .openstack.consoleRequiresAcr.; older Openstack releases refuse the field needs'}
+      - failedTemplate: {errorPattern: 'openstack\.compositionVersion 0\.3\.82 is below 0\.3\.83, the first release that has spec\.console\.requiresAcr \(openstack\.consoleRequiresAcr\); older releases refuse that field\. Set 0\.3\.83 or later\.'}
   - it: unset with an older Openstack release renders as before
     set:
       openstack.compositionVersion: "0.3.82"
