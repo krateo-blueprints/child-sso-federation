@@ -497,8 +497,7 @@ spec:
 {{- if $external }}{{ $kcWait = "" }}{{ $kcApply = "" }}{{ end }}
 {{- /* The platform installer is the only writer of the Keycloak object and of the KeycloakConfigKog object (child-sso.keycloakDefinition.guard): this
        Job applies neither, and the ConfigMap carries neither. It still waits for the kinds, compares the database image with the running database,
-       and applies the Keystone objects. (A second server-side apply of the Keycloak object is refused by the API server once the kind serves
-       more than one version, measured with core-provider 2.13.186 and 2.13.190.) */ -}}
+       and applies the Keystone objects. */ -}}
 {{- $oldCheckOn := printf "%s\ncsso_old_definition_check \"$NS\" %s || exit 1\n" (.Files.Get "files/old-definition-check.sh") (.Release.Name | quote) }}
 {{- $oldCheck := "" }}
 {{- if not $external }}{{ $oldCheck = $oldCheckOn }}{{ $kcApply = $dbCheck }}{{ end }}

@@ -1,0 +1,26 @@
+suite: "the ConfigMap that says which source applied the release"
+templates:
+  - templates/04-keycloak-source-marker.yaml
+chart:
+  version: 0.6.0
+set:
+  keycloak.source: installer
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17.12-system-bookworm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+tests:
+  - it: "an own Keycloak: the marker says installer, with the chart version"
+    asserts:
+      - equal: {path: metadata.name, value: child-sso-federation-keycloak-source}
+      - equal: {path: data.source, value: installer}
+      - equal: {path: data.chartVersion, value: 0.6.0}
+  - it: "an external identity provider has no Keycloak and no marker"
+    set: {identityProvider.mode: external}
+    asserts:
+      - hasDocuments: {count: 0}

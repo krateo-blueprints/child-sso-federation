@@ -10,7 +10,7 @@ cat > "$T/kubectl" <<'K'
 # FAKE_DEFS: lines name|url|release of `get compositiondefinitions.core.krateo.io`; FAKE_VERS: served versions of the CRD, one per line (vacuum included);
 # FAKE_APPS_<kind>: lines name|label of the objects (for every version); FAKE_FAIL=defs|apps makes that read fail; FAKE_EST: Established.
 case "$*" in
-  *"get compositiondefinitions.core.krateo.io"*) [ "${FAKE_FAIL:-}" = defs ] && { echo "Error from server (Forbidden)" >&2; exit 1; }; printf '%s\n' "${FAKE_DEFS:-}" ;;
+  *"get compositiondefinitions.core.krateo.io"*) [ "${FAKE_FAIL:-}" = defs ] && { if [ -n "${FAKE_LONG:-}" ]; then L=$(printf 'x%.0s' $(seq 1 300)); printf 'first-line-%s\nsecond-line SECRETLINE\n' "$L" >&2; else echo "Error from server (Forbidden)" >&2; fi; exit 1; }; printf '%s\n' "${FAKE_DEFS:-}" ;;
   *"get crd"*"Established"*) printf '%s' "${FAKE_EST-True}" ;;
   *"get crd"*) printf '%s\n' "${FAKE_VERS:-}" ;;
   *"get keycloaks."*) [ "${FAKE_FAIL:-}" = apps ] && { echo "Error from server (Forbidden)" >&2; exit 1; }; printf '%s\n' "${FAKE_APPS_KC:-}" ;;
@@ -35,6 +35,10 @@ FAKE_DEFS="keycloak-operator-blueprint|$KC|csso" FAKE_FAIL=apps c 1 "old definit
 FAKE_DEFS="x" FAKE_FAIL=defs c 1 "the definitions can't be read"
 FAKE_DEFS="keycloak-config-kog|$KOG|csso" FAKE_APPS_KOG="keycloak-config-kog|keycloak-config-kog" c 1 "config KOG definition of this release, its object still belongs"
 FAKE_DEFS="keycloak-config-kog|$KOG|installer-platform" FAKE_APPS_KOG="keycloak-config-kog|keycloak-config-kog" c 0 "config KOG definition of the same name owned by the installer: its object is the installer's"
+# the refusal quotes only the first line of what kubectl printed, cut to 200 characters
+out=$(FAKE_DEFS="x" FAKE_FAIL=defs FAKE_LONG=1 PATH="$T:$PATH" /bin/sh -c ". $C; csso_old_definition_check ns csso" 2>&1 >/dev/null)
+n=$(printf '%s' "$out" | grep -o 'x*' | awk '{ if (length($0) > m) m = length($0) } END { print m+0 }')
+if [ "$n" -gt 0 ] && [ "$n" -le 200 ] && ! printf '%s' "$out" | grep -q SECRETLINE; then echo "PASS  the refusal quotes the first line only, at most 200 characters ($n x)"; else echo "FAIL  the refusal quoting ($n x, second line present: $(printf '%s' "$out" | grep -c SECRETLINE))"; fails=$((fails+1)); fi
 w() { # w <expect rc> <what>
   PATH="$T:$PATH" CSSO_POLL_SECONDS=1 /bin/sh -c ". $L; csso_wait_kind keycloaks.composition.krateo.io 2" >/dev/null 2>&1
   rc=$?; if [ "$rc" = "$1" ]; then echo "PASS  $2"; else echo "FAIL  $2 (exit $rc, expected $1)"; fails=$((fails+1)); fi

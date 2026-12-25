@@ -1,0 +1,15 @@
+{{- if not (include "child-sso.external" .) }}
+# Says which source applied the Keycloak objects of this release (keycloak.source). Helm creates it together with
+# the rest of the release, so it exists only once the release has really been applied; it does not say that no Job of the release is still
+# running, which is a separate fact to check.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: child-sso-federation-keycloak-source
+  namespace: {{ include "child-sso.namespace" . }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+data:
+  source: {{ (.Values.keycloak | default dict).source | default "profile" | quote }}
+  chartVersion: {{ .Chart.Version | quote }}
+{{- end }}
