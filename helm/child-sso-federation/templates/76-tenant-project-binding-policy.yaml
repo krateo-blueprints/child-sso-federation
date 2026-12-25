@@ -7,7 +7,7 @@
 {{- $ns := include "child-sso.namespace" $ }}
 {{- /* One object per tenant namespace, in the platform's own namespace, written only by this policy (tenants hold no verbs there):
        ConfigMap project-binding-<tenant namespace>. The blueprints read it by that exact name with .Release.Namespace, which tells them which
-       provider configuration to use; a person cannot name another. The data comes from this chart's values, never from the namespace. One
+       provider configuration to use. The data comes from this chart's values, never from the namespace. One
        trigger per tenant (its namespace: its creation with the label, or the moment the label arrives or changes to the tenant value; any other change of a namespace triggers nothing), applied in place, synchronize off, no delete verb. The object is owned by its Namespace (an owner reference to the cluster-scoped Namespace, which a namespaced object may carry), so the garbage collector removes it when the namespace is deleted and a later namespace of the same name never finds it. */ -}}
 apiVersion: policies.kyverno.io/v1
 kind: GeneratingPolicy
@@ -73,9 +73,35 @@ rules:
   - apiGroups: [""]
     resources: [namespaces]
     verbs: [get, list, watch]
+{{- end }}
+{{- /* The ConfigMaps are written in one namespace only: a Role there, bound to the background controller's account. */}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tenant-project-binding
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" $ | nindent 4 }}
+rules:
   - apiGroups: [""]
     resources: [configmaps]
     verbs: [get, list, watch, create, update, patch]
-{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tenant-project-binding
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: tenant-project-binding
+subjects:
+  - kind: ServiceAccount
+    name: {{ .rbac.backgroundController.name | quote }}
+    namespace: {{ .rbac.backgroundController.namespace | quote }}
 {{- end }}
 {{- end }}

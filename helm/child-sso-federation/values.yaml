@@ -443,4 +443,7 @@ tenantProjectBinding:
   cinderConfiguration: cinder-config
   configurationNamespace: krateo-system
   rbac:
+    # Namespaces are read through an aggregated ClusterRole; the ConfigMaps are written through a Role and RoleBinding in this release's
+    # namespace only, for the account of Kyverno's background controller.
     aggregateToKyverno: true
+    backgroundController: {name: kyverno-background-controller, namespace: kyverno}

@@ -137,7 +137,7 @@
         "lastName": {"type": "string"}
       }
     },
-    "tenantProjectBinding": {"type": "object", "additionalProperties": false, "description": "Write ConfigMap project-binding-<namespace> for every tenant namespace (GeneratingPolicy). Off by default.", "properties": {"enabled": {"type": "boolean"}, "tenantLabel": {"type": "string", "pattern": "^[^=]+=.*$"}, "neutronConfiguration": {"type": "string", "minLength": 1}, "cinderConfiguration": {"type": "string", "minLength": 1}, "configurationNamespace": {"type": "string", "minLength": 1}, "rbac": {"type": "object", "additionalProperties": false, "properties": {"aggregateToKyverno": {"type": "boolean"}}}}},
+    "tenantProjectBinding": {"type": "object", "additionalProperties": false, "description": "Write ConfigMap project-binding-<namespace> for every tenant namespace (GeneratingPolicy). Off by default.", "properties": {"enabled": {"type": "boolean"}, "tenantLabel": {"type": "string", "pattern": "^[^=]+=.*$"}, "neutronConfiguration": {"type": "string", "minLength": 1}, "cinderConfiguration": {"type": "string", "minLength": 1}, "configurationNamespace": {"type": "string", "minLength": 1}, "rbac": {"type": "object", "additionalProperties": false, "properties": {"aggregateToKyverno": {"type": "boolean"}, "backgroundController": {"type": "object", "additionalProperties": false, "required": ["name", "namespace"], "properties": {"name": {"type": "string", "minLength": 1}, "namespace": {"type": "string", "minLength": 1}}}}}}},
     "openstack": {
       "type": "object",
       "additionalProperties": true,
