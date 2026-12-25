@@ -52,13 +52,17 @@ echo "[console-link] console.url set"
 {{- $idAv := .Values.compositionApiVersions.keystoneIdentity }}
 {{- if .Capabilities.APIVersions.Has (printf "%s/IdentityProject" $idAv) }}
 {{-   $ip := lookup $idAv "IdentityProject" $ns "federation-project" | default dict }}
-{{-   $pidSeen = dig "status" "project" "id" "none" $ip | toString }}
+{{-   $st := $ip.status | default dict }}
+{{-   $pj := $st.project | default dict }}
+{{-   $pidSeen = $pj.id | default "none" | toString }}
 {{- end }}
 {{- $redirSeen := "none" }}
 {{- $osAv := printf "composition.krateo.io/%s" $ver }}
 {{- if .Capabilities.APIVersions.Has (printf "%s/Openstack" $osAv) }}
 {{-   $os := lookup $osAv "Openstack" $ns "openstack" | default dict }}
-{{-   if dig "spec" "componentValues" "horizon" "conf" "horizon" "local_settings" "config" "raw" "WEBSSO_DEFAULT_REDIRECT" "" $os }}{{ $redirSeen = "present" }}{{ end }}
+{{-   $x := $os.spec | default dict }}
+{{-   range $k := list "componentValues" "horizon" "conf" "horizon" "local_settings" "config" "raw" }}{{ $x = (index $x $k) | default dict }}{{ end }}
+{{-   if $x.WEBSSO_DEFAULT_REDIRECT }}{{ $redirSeen = "present" }}{{ end }}
 {{- end }}
 {{- $suffix := (printf "%s|id=%s|redirect=%s" $script $pidSeen $redirSeen | sha256sum | trunc 8) }}
 ---

@@ -111,3 +111,37 @@ tests:
     asserts:
       - equal: {path: 'metadata.annotations["child-sso-federation/project-id"]', value: "abc123"}
       - equal: {path: 'metadata.annotations["child-sso-federation/redirect-settings"]', value: "none"}
+  - it: a project whose status.project is null gives none, the render does not stop
+    template: templates/75-job-console-project.yaml
+    capabilities:
+      apiVersions: [identity.openstack.krateo.io/v3-0/IdentityProject, composition.krateo.io/v0-3-80/Openstack]
+    set:
+      openstack.console.websso.enabled: true
+    kubernetesProvider:
+      scheme:
+        "identity.openstack.krateo.io/v3-0/IdentityProject": {gvr: {group: identity.openstack.krateo.io, version: v3-0, resource: identityprojects}, namespaced: true}
+        "composition.krateo.io/v0-3-80/Openstack": {gvr: {group: composition.krateo.io, version: v0-3-80, resource: openstacks}, namespaced: true}
+      objects:
+        - {apiVersion: identity.openstack.krateo.io/v3-0, kind: IdentityProject, metadata: {name: federation-project, namespace: krateo-system}, status: {project: null}}
+        - {apiVersion: composition.krateo.io/v0-3-80, kind: Openstack, metadata: {name: openstack, namespace: krateo-system}, spec: {}}
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - equal: {path: 'metadata.annotations["child-sso-federation/project-id"]', value: "none"}
+      - equal: {path: 'metadata.annotations["child-sso-federation/redirect-settings"]', value: "none"}
+  - it: an Openstack object with a null step on the way to the settings gives none, the render does not stop
+    template: templates/75-job-console-project.yaml
+    capabilities:
+      apiVersions: [identity.openstack.krateo.io/v3-0/IdentityProject, composition.krateo.io/v0-3-80/Openstack]
+    set:
+      openstack.console.websso.enabled: true
+    kubernetesProvider:
+      scheme:
+        "identity.openstack.krateo.io/v3-0/IdentityProject": {gvr: {group: identity.openstack.krateo.io, version: v3-0, resource: identityprojects}, namespaced: true}
+        "composition.krateo.io/v0-3-80/Openstack": {gvr: {group: composition.krateo.io, version: v0-3-80, resource: openstacks}, namespaced: true}
+      objects:
+        - {apiVersion: identity.openstack.krateo.io/v3-0, kind: IdentityProject, metadata: {name: federation-project, namespace: krateo-system}, status: {project: {id: abc123}}}
+        - {apiVersion: composition.krateo.io/v0-3-80, kind: Openstack, metadata: {name: openstack, namespace: krateo-system}, spec: {componentValues: {horizon: {conf: null}}}}
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - equal: {path: 'metadata.annotations["child-sso-federation/project-id"]', value: "abc123"}
+      - equal: {path: 'metadata.annotations["child-sso-federation/redirect-settings"]', value: "none"}
