@@ -83,13 +83,25 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- if include "child-sso.external" . -}}
 {{- $floors = append $floors (dict "need" "the console button (identityProvider.mode=external publishes it as status.url)" "min" "0.3.77") -}}
 {{- end -}}
+{{- if (.Values.openstack.consoleRequiresAcr | default "") -}}
+{{- $floors = append $floors (dict "min" "0.3.83" "sentence" "openstack.compositionVersion %s is below 0.3.83, the first release that has spec.console.requiresAcr (openstack.consoleRequiresAcr); older releases refuse that field. Set 0.3.83 or later.") -}}
+{{- end -}}
 {{- range $f := $floors -}}
 {{- if semverCompare (printf "<%s" $f.min) $v -}}
+{{- if $f.sentence -}}{{- fail (printf $f.sentence $v) -}}{{- end -}}
 {{- fail (printf "openstack.compositionVersion %s is below %s, which %s needs; set a version >= %s" $v $f.min $f.need $f.min) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
 {{- printf "composition.krateo.io/v%s" (replace "." "-" $v) -}}
+{{- end -}}
+
+{{/* "Is this Openstack release MIN or later": "true" or "". An empty or malformed version answers "" (never a template error): the sentences of
+     child-sso.openstack.compositionVersion ("is required", "is not a release version X.Y.Z") are the only thing that refuses it.
+     Input: dict "v" <version> "min" <X.Y.Z>. */}}
+{{- define "child-sso.openstack.atLeast" -}}
+{{- $v := .v | default "" | toString -}}
+{{- if and (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+$" $v) (semverCompare (printf ">=%s" .min) $v) -}}true{{- end -}}
 {{- end -}}
 
 {{/* -------- openstack.caBundleRef: a private CA for the identity provider, by NAME only --------
@@ -368,5 +380,19 @@ before the timeout exit; use it to print a named cause (for example a CRD that i
 {{- if include "child-sso.external" . -}}
 {{- $_ := include "child-sso.external.config" . -}}
 {{- if .Values.tenantUser.username -}}{{- fail "tenantUser.username is set but identityProvider.mode=external: the portal identity is the platform's, this chart creates no basic-auth user. Unset tenantUser.username" -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* -------- openstack.consoleRequiresAcr: the level Horizon's console asks for at every sign-in --------
+     The value, or "" when empty. It needs the platform's own Keycloak (identityProvider.mode external), where the claim `acr` is issued.
+     The pattern of the schema is checked again here (a value set through --set-string or a library chart skips nothing, but the text goes
+     into an Apache configuration, so it is never trusted). */}}
+{{- define "child-sso.openstack.consoleRequiresAcr" -}}
+{{- $l := (.Values.openstack.consoleRequiresAcr | default "") | toString -}}
+{{- if $l -}}
+{{- if not (regexMatch "^[A-Za-z0-9._-]{1,64}$" $l) -}}{{- fail "openstack.consoleRequiresAcr may hold only letters, digits, dot, underscore and dash (at most 64): it is written into an Apache configuration" -}}{{- end -}}
+{{- if not (include "child-sso.external" .) -}}{{- fail "openstack.consoleRequiresAcr needs identityProvider.mode external: the level comes from the platform's own Keycloak" -}}{{- end -}}
+{{- if not .Values.openstack.instantiate -}}{{- fail "openstack.consoleRequiresAcr is set but openstack.instantiate is false: this chart does not write the Openstack object, so the check would not exist" -}}{{- end -}}
+{{- $l -}}
 {{- end -}}
 {{- end -}}

@@ -1,0 +1,35 @@
+suite: the console link's project id is copied from the customer's one project
+templates:
+  - templates/75-job-console-project.yaml
+set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.80"
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: off by default, nothing is rendered
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: on, the Job builds the address from Horizon's host and the id, and patches only the one field of the one object
+    set:
+      openstack.console.websso.enabled: true
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'get identityprojects\.identity\.openstack\.krateo\.io federation-project -o jsonpath=.\{\.status\.project\.id\}'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'HORIZON="horizon\.tenant\.example\.com"'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: '#pid.{1,3} -gt 64'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'CR="openstacks\.v0-3-80\.composition\.krateo\.io"'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'console\\":\{\\"url\\"'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'want="https://\$HORIZON/auth/switch/\$pid/"'}
+  - it: on, the Role names the objects it may touch
+    set:
+      openstack.console.websso.enabled: true
+    documentSelector: {path: kind, value: Role}
+    asserts:
+      - equal: {path: 'rules[0].resourceNames[0]', value: federation-project}
+      - equal: {path: 'rules[1].resourceNames[0]', value: openstack}
+      - equal: {path: 'rules[1].verbs', value: [get, patch]}

@@ -39,6 +39,22 @@ EXT_SET = ["--set", "identityProvider.mode=external",
            "--set", "identityProvider.external.clientId=child-acme.one-os",
            "--set", "identityProvider.external.group=/child:acme.one:member",
            "--set", "identityProvider.external.sessionSeconds=1800"] if EXTERNAL else []
+# CSSO_CONSOLE_ACR=<level> (with CSSO_MODE=external): the CR with the console check on, validated against the same schemas, like any other CR (the pinned
+# release, 0.3.83 or later, takes spec.console.requiresAcr; the Horizon raw map must take AUTHENTICATION_PLUGINS).
+# CSSO_CONSOLE_ACR_REFUSAL=1: the same level at openstack 0.3.82 must be refused by the chart with its sentence (0.3.82 refuses the field).
+LEVEL = os.environ.get("CSSO_CONSOLE_ACR") if EXTERNAL else None
+if LEVEL:
+    EXT_SET += ["--set", "openstack.consoleRequiresAcr=" + LEVEL]
+    if os.environ.get("CSSO_CONSOLE_ACR_REFUSAL"):
+        pin_ver = "0.3.82"
+        rr = subprocess.run(["helm", "template", "t", chart, "--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=acme-krateo.krateo.dev",
+                             "--set", "openstack.project=example-project", "--set", "mfa.username=example-user", "--set", "mfa.adminGroup=example-admins",
+                             "--set", "openstack.compositionVersion=" + pin_ver, "--set", "openstack.osInterface=internal", "--set", "openstack.underlayMTU=1460"] + EXT_SET,
+                            capture_output=True, text=True)
+        want = "openstack.compositionVersion %s is below 0.3.83, the first release that has spec.console.requiresAcr (openstack.consoleRequiresAcr); older releases refuse that field. Set 0.3.83 or later." % pin_ver
+        assert rr.returncode != 0 and want in rr.stderr, "the chart must refuse a level at %s with its sentence:\n%s" % (pin_ver, rr.stderr)
+        print("OK  a level at %s is refused with the sentence" % pin_ver)
+        sys.exit(0)
 r0 = subprocess.run(["helm", "template", "t", chart, "--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=acme-krateo.krateo.dev",
                      "--set", "tenantUser.username=" + ("" if EXTERNAL else "example-user"), "--set", "openstack.project=example-project",
                      "--set", "mfa.username=example-user", "--set", "mfa.adminGroup=example-admins",
@@ -58,6 +74,8 @@ spec = cr["spec"]
 
 jsonschema.Draft7Validator.check_schema(schema)
 errs = list(jsonschema.Draft7Validator(schema).iter_errors(spec))
+if LEVEL:
+    assert spec["console"]["requiresAcr"] == LEVEL, "spec.console.requiresAcr is not the level asked for"
 assert not errs, "spec invalid against schema:\n" + "\n".join(e.message for e in errs)
 print("OK  spec validates against", schema_path)
 

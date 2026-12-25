@@ -1,0 +1,132 @@
+# openstack.consoleRequiresAcr: Horizon's console asks for a second factor at every sign-in. Empty changes nothing; set, the two browser locations of
+# Keystone ask for the level (the redirect_uri location does not) and Horizon accepts only a token.
+suite: the console asks for a level
+templates:
+  - templates/61-job-openstack-instantiate.yaml
+set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.83"
+  mfa.username: u
+  mfa.adminGroup: g
+  identityProvider.mode: external
+  identityProvider.external.issuer: https://sso.example.test/realms/main
+  identityProvider.external.clientId: child-acme.one-os
+  identityProvider.external.group: /child:acme.one:member
+tests:
+  - it: empty, the Openstack object has no level, valid-user in all three locations, no plugin line
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'claim acr'}
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'AUTHENTICATION_PLUGINS'}
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '(?s)websso">\s*\n\s*Require valid-user.*websso/openid">\s*\n\s*Require valid-user.*redirect_uri">\s*\n\s*Require valid-user'}
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'console'}
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'CONSOLE_ACR'}
+  - it: set, exactly the two browser locations ask for the level and redirect_uri keeps valid-user
+    set:
+      openstack.consoleRequiresAcr: gold
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '(?s)openid/websso">\s*\n\s*Require claim acr:gold\n.*websso/openid">\s*\n\s*Require claim acr:gold\n.*redirect_uri">\s*\n\s*Require valid-user'}
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: '(?s)Require claim acr:gold.*Require claim acr:gold.*Require claim acr:gold'}
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'raw:\n\s+WEBSSO_USE_HTTP_REFERER: 0\n\s+AUTHENTICATION_PLUGINS: \["openstack_auth.plugin.token.TokenPlugin"\]\n\s+auth:\n'}
+  - it: set without reconcileConsole, the Job script says an existing object is not changed
+    set:
+      openstack.consoleRequiresAcr: gold
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'openstack.consoleRequiresAcr is set: it is in the CR only when this Job CREATED it'}
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'csso_reconcile_console'}
+  - it: set with reconcileConsole, the script carries the console step and the level, and no audit-field step
+    set:
+      openstack.consoleRequiresAcr: gold
+      openstack.reconcileConsole: true
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: '^CONSOLE_ACR="gold"\n'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_reconcile_console "\$CONSOLE_ACR" "\$NS" openstack "\$OS_RES" \|\| exit 1'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: '\nOS_RES="openstacks\.v0-3-83\.composition\.krateo\.io"\n'}
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'csso_reconcile_owned'}
+      - notExists: {path: 'data["owned-fields.json"]'}
+  - it: both switches, the audit step runs first and the console step after it
+    set:
+      openstack.consoleRequiresAcr: gold
+      openstack.reconcileConsole: true
+      openstack.reconcileOwnedFields: true
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_reconcile_owned "\$WANT" /manifests/owned-fields.json "\$NS" openstack "\$OS_RES" \|\| exit 1\n  csso_reconcile_console "\$CONSOLE_ACR" "\$NS" openstack "\$OS_RES" \|\| exit 1'}
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'get openstack openstack|patch openstack |label openstack '}
+  - it: reconcileOwnedFields alone does not carry the console step (the audit switch is a separate decision)
+    set:
+      openstack.reconcileOwnedFields: true
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'console|CONSOLE_ACR'}
+  - it: reconcileConsole with an empty level still runs the console step (it puts a marked object back), with an empty level
+    set:
+      openstack.reconcileConsole: true
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: '^CONSOLE_ACR=""\n'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_reconcile_console "\$CONSOLE_ACR"'}
+  - it: reconcileConsole lets the Job patch the object (the Role gets the verb)
+    set:
+      openstack.reconcileConsole: true
+    documentSelector: {path: kind, value: Role}
+    asserts:
+      - contains: {path: 'rules[0].verbs', content: patch}
+  - it: the Job's name follows the level (a new level runs the Job again)
+    set:
+      openstack.consoleRequiresAcr: gold
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - matchRegex: {path: metadata.name, pattern: '^csso-openstack-instantiate-[0-9a-f]{8}$'}
+  - it: set without the platform's own Keycloak is refused
+    set:
+      openstack.consoleRequiresAcr: gold
+      identityProvider.mode: own
+    asserts:
+      - failedTemplate:
+          errorPattern: 'needs identityProvider.mode external'
+  - it: a level with a space or a quote is refused (it goes into an Apache configuration)
+    set:
+      openstack.consoleRequiresAcr: 'gold "x"'
+    asserts:
+      - failedTemplate: {}
+  - it: a level that is not text-safe is refused also when only the helper sees it
+    set:
+      openstack.consoleRequiresAcr: "gold\nRequire all granted"
+    asserts:
+      - failedTemplate: {}
+  - it: set while the chart does not write the Openstack object is refused
+    set:
+      openstack.consoleRequiresAcr: gold
+      openstack.instantiate: false
+    asserts:
+      - failedTemplate:
+          errorPattern: 'openstack.instantiate is false'
+  - it: set, the Openstack object carries the same value as its ordinary setting
+    set:
+      openstack.consoleRequiresAcr: gold
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '  console:\n    url: [^\n]*\n    label: Open the OpenStack console\n    requiresAcr: "gold"\n'}
+  - it: unset, the Openstack object has no such setting
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'requiresAcr'}
+  - it: set with an Openstack release that does not take the setting is refused
+    set:
+      openstack.consoleRequiresAcr: gold
+      openstack.compositionVersion: "0.3.82"
+    asserts:
+      - failedTemplate: {errorPattern: 'openstack\.compositionVersion 0\.3\.82 is below 0\.3\.83, the first release that has spec\.console\.requiresAcr \(openstack\.consoleRequiresAcr\); older releases refuse that field\. Set 0\.3\.83 or later\.'}
+  - it: unset with an older Openstack release renders as before
+    set:
+      openstack.compositionVersion: "0.3.82"
+    asserts:
+      - notFailedTemplate: {}
