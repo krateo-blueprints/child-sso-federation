@@ -316,7 +316,7 @@ OpenStack 0.3.82 or later publishes `console.url` as written. The link needs no 
 `console.url` is put back to the address this chart writes, but only while it still starts with `https://<horizon>/auth/switch/`.
 
 **Before you upgrade:** with the setting on, a browser without a Horizon session is sent to Keystone's WebSSO instead of Horizon's own sign-in form.
-An open Horizon session survives the restart (Horizon keeps its sessions in its database). It ends with its Keystone token, at most `sessionSeconds` after the sign-in, or when the person's session at the identity provider is ended (back-channel logout, with one Keystone pod). After raising the level, end the open sessions at the identity provider once.
+An open Horizon session survives the restart (Horizon keeps its sessions in its database). It ends with its Keystone token, at most `sessionSeconds` after the sign-in, or when the person's session at the identity provider is ended (back-channel logout, with one Keystone pod).
 
 ### Roles
 
