@@ -29,7 +29,12 @@ tests:
       - equal: {path: data.chartVersion, value: 0.5.2}
   - it: "an external identity provider has no Keycloak and no marker"
     template: templates/04-keycloak-source-marker.yaml
-    set: {identityProvider.mode: external}
+    set:
+      identityProvider.mode: external
+      identityProvider.external.issuer: https://sso.example.test/realms/main
+      identityProvider.external.clientId: child-acme.one-os
+      identityProvider.external.group: "/child:acme.one:member"
+      identityProvider.external.sessionSeconds: 1800
     asserts:
       - hasDocuments: {count: 0}
   - it: "a source other than profile or installer is refused by the schema"
