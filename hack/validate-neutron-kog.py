@@ -134,4 +134,28 @@ tdep = [d for d in tdocs if d["kind"] == "Deployment"]
 tpod = tdep[0]["spec"]["template"]["spec"]
 check(any(v.get("secret", {}).get("secretName") == tspec["authBridge"]["cloudsSecret"] for v in tpod.get("volumes", [])) and not any(v.get("secret", {}).get("secretName") == admin for v in tpod.get("volumes", [])),
       f"the tenant bridge mounts its own clouds Secret {tspec['authBridge']['cloudsSecret']}, never the admin Secret {admin}")
+
+
+def uncovered(pkg_values, spec, grp):
+    """Every restdefinition the PINNED package knows must be named in our render, in the tenant group or enabled: false."""
+    out = []
+    for name in (pkg_values.get("restdefinitions") or {}):
+        e = (spec.get("restdefinitions") or {}).get(name)
+        if e is None:
+            out.append((name, "not named"))
+        elif e.get("enabled") is not False and e.get("resourceGroup") != grp:
+            out.append((name, f"group {e.get('resourceGroup')!r}"))
+    return out
+
+
+# planted cases first: a detector that cannot see a missing kind must not be allowed to pass the real render
+pkg = {"restdefinitions": {"network": {}, "tag": {}}}
+check(uncovered(pkg, {"restdefinitions": {"network": {"enabled": True, "resourceGroup": "g"}}}, "g") == [("tag", "not named")],
+      "planted: a kind of the pinned package that the render does not name is found (pin 0.6.0 without the tag kinds = red)")
+check(uncovered(pkg, {"restdefinitions": {"network": {"enabled": True, "resourceGroup": "g"}, "tag": {"enabled": False}}}, "g") == [],
+      "planted: a kind named with enabled: false is accepted")
+check(uncovered(pkg, {"restdefinitions": {"network": {"enabled": True, "resourceGroup": "g"}, "tag": {"enabled": True, "resourceGroup": "other"}}}, "g") == [("tag", "group 'other'")],
+      "planted: a kind named in another group is found")
+miss = uncovered(defaults, tspec, group)
+check(not miss, f"every restdefinition of the pinned package ({', '.join(sorted(defaults['restdefinitions']))}) is named by the tenant render, in the tenant group or enabled: false" + "".join(f"\n  {n}: {why}" for n, why in miss))
 print("OK tenant")
