@@ -1,0 +1,37 @@
+# "Is this Openstack release 0.3.80 or later" is answered by one helper (child-sso.openstack.atLeast). A missing or malformed version answers
+# false there (a malformed one is refused earlier by the values schema); the sentences of child-sso.openstack.compositionVersion stay the only thing that refuses it. Without these tests `helm lint` with
+# no values stopped with "invalid semantic version" from semverCompare on an empty string.
+suite: the Openstack release comparison never fails on its own
+templates:
+  - templates/61-job-openstack-instantiate.yaml
+set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  mfa.username: u
+  mfa.adminGroup: g
+  openstack.console.websso.enabled: true
+tests:
+  - it: a missing version stops with the sentence that says it is required, not with a template error
+    asserts:
+      - failedTemplate: {errorPattern: 'openstack\.compositionVersion is required'}
+  - it: 0.3.79 writes the Python-text form
+    set:
+      openstack.compositionVersion: "0.3.79"
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'WEBSSO_DEFAULT_REDIRECT: "True"'}
+  - it: 0.3.80 writes the JSON form
+    set:
+      openstack.compositionVersion: "0.3.80"
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'WEBSSO_DEFAULT_REDIRECT: true'}
+  - it: 0.3.82 writes the JSON form
+    set:
+      openstack.compositionVersion: "0.3.82"
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'WEBSSO_DEFAULT_REDIRECT: true'}

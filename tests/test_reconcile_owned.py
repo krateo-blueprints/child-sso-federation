@@ -14,6 +14,9 @@ import json, os, sys
 st = os.environ["STATE"]; a = sys.argv[1:]
 if a[:1] == ["-n"]: a = a[2:]
 obj = json.load(open(st))
+# a cluster that serves two versions: with STRICT_RES the short name answers in an OLD version, which refuses the write
+if os.environ.get("STRICT_RES") and len(a) > 1 and a[0] in ("get", "patch") and a[1].startswith("openstack") and a[1] != os.environ["STRICT_RES"]:
+    print("the short name answers in an older version: refused by this stand-in", file=sys.stderr); sys.exit(1)
 def save():
     obj["metadata"]["resourceVersion"] = str(int(obj["metadata"]["resourceVersion"]) + 1); json.dump(obj, open(st, "w"))
 if a[0] == "get":
@@ -59,10 +62,10 @@ class Off(unittest.TestCase):
         os.chmod(k, os.stat(k).st_mode | stat.S_IEXEC)
         self.state = os.path.join(self.dir, "state.json")
 
-    def run_off(self, obj, **env):
+    def run_off(self, obj, res="", **env):
         with open(self.state, "w") as f: json.dump(obj, f)
         e = dict(os.environ, PATH=os.path.join(self.dir, "bin") + ":" + os.environ["PATH"], STATE=self.state, **env)
-        r = subprocess.run(["/bin/sh", "-c", ". %s\ncsso_reconcile_owned off %s n openstack" % (os.path.join(FILES, "reconcile-owned.sh"), os.path.join(FILES, "owned-fields.json"))],
+        r = subprocess.run(["/bin/sh", "-c", ". %s\ncsso_reconcile_owned off %s n openstack %s" % (os.path.join(FILES, "reconcile-owned.sh"), os.path.join(FILES, "owned-fields.json"), res)],
                            capture_output=True, text=True, env=e, timeout=60)
         return r, json.load(open(self.state))
 
@@ -71,6 +74,17 @@ class Off(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("was changed", r.stdout)
         self.assertNotIn("logging", json.dumps(after)); self.assertNotIn("notification_format", json.dumps(after))
+
+    def test_the_versioned_resource_is_the_one_used(self):
+        res = "openstacks.v0-3-83.composition.krateo.io"
+        r, after = self.run_off(obj_with(declared()), res=res, STRICT_RES=res)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("notification_format", json.dumps(after))
+
+    def test_the_short_name_is_refused_where_several_versions_are_served(self):
+        r, after = self.run_off(obj_with(declared()), STRICT_RES="openstacks.v0-3-83.composition.krateo.io")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(after, obj_with(declared()))
 
     def test_forbidden_ends_with_1_and_names_it(self):
         r, after = self.run_off(obj_with(declared()), FAIL_PATCH="forbidden")

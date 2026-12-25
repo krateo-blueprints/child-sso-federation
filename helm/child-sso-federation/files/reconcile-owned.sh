@@ -1,7 +1,10 @@
 # Keeps an EXISTING Openstack CR in step with the fields this chart declares in it (files/owned-fields.json: a list of {path, value}).
 # Used by the Openstack instantiate Job (61) only when openstack.reconcileOwnedFields is true and the CR carries the marker label.
 #
-#   csso_reconcile_owned on|off OWNED_JSON NAMESPACE NAME
+#   csso_reconcile_owned on|off OWNED_JSON NAMESPACE NAME [RESOURCE]
+#
+# RESOURCE is what kubectl reads and patches (the Job passes openstacks.<version>.composition.krateo.io): on a cluster that serves several
+# versions the short name answers in one of the older ones, which may not know every field and would drop it on a write. Default: openstack.
 #
 # on : server-side apply of an object that holds ONLY the owned paths, as field manager child-sso-federation-owned, with --force-conflicts.
 #      Nothing else in the CR is named, so nothing else is touched. Repeating it changes nothing.
@@ -11,8 +14,8 @@
 #      our manager created together with anything somebody else put inside it.
 # Every change and every skip is written in words. Needs kubectl and jq.
 csso_reconcile_owned() {
-  _w=$1; _f=$2; _ns=$3; _nm=$4; _mgr=child-sso-federation-owned
-  _cur=$(kubectl -n "$_ns" get openstack "$_nm" -o json) || { echo "[reconcile] cannot read the Openstack CR $_nm in $_ns" >&2; return 1; }
+  _w=$1; _f=$2; _ns=$3; _nm=$4; _res=${5:-openstack}; _mgr=child-sso-federation-owned
+  _cur=$(kubectl -n "$_ns" get "$_res" "$_nm" -o json) || { echo "[reconcile] cannot read the Openstack CR $_nm in $_ns" >&2; return 1; }
   _rv0=$(printf '%s' "$_cur" | jq -r .metadata.resourceVersion)
   _n=$(jq length "$_f")
   case "$_w" in
@@ -32,7 +35,7 @@ csso_reconcile_owned() {
       if ! _out=$(printf '%s' "$_obj" | kubectl apply --server-side --field-manager="$_mgr" --force-conflicts -f - 2>&1); then
         echo "[reconcile] the server refused the apply of the owned fields: $_out" >&2; return 1
       fi
-      _rv1=$(kubectl -n "$_ns" get openstack "$_nm" -o jsonpath='{.metadata.resourceVersion}')
+      _rv1=$(kubectl -n "$_ns" get "$_res" "$_nm" -o jsonpath='{.metadata.resourceVersion}')
       if [ "$_rv0" = "$_rv1" ]; then echo "[reconcile] the Openstack CR was not changed (resourceVersion $_rv1)"
       elif [ "$_chg" = 1 ]; then echo "[reconcile] the Openstack CR was changed (resourceVersion $_rv0 -> $_rv1): Keystone will roll one pod and the control plane restarts once"
       else echo "[reconcile] only the record of who owns which field was updated (resourceVersion $_rv0 -> $_rv1); no setting changed, nothing rolls"; fi
@@ -56,12 +59,12 @@ csso_reconcile_owned() {
         if [ "$_have" = "null" ]; then echo "[reconcile] $_name: absent, nothing to remove"
         elif [ "$_have" = "$_want" ]; then
           _ptr=$(printf '%s' "$_p" | jq -r 'map(tostring | gsub("~"; "~0") | gsub("/"; "~1")) | "/" + join("/")')
-          if _o=$(kubectl -n "$_ns" patch openstack "$_nm" --field-manager="$_mgr" --type=json -p "$(jq -nc --arg ptr "$_ptr" --argjson v "$_want" '[{op: "test", path: $ptr, value: $v}, {op: "remove", path: $ptr}]')" 2>&1)
+          if _o=$(kubectl -n "$_ns" patch "$_res" "$_nm" --field-manager="$_mgr" --type=json -p "$(jq -nc --arg ptr "$_ptr" --argjson v "$_want" '[{op: "test", path: $ptr, value: $v}, {op: "remove", path: $ptr}]')" 2>&1)
           then echo "[reconcile] $_name: removed (it still was $_want)"; _removed=1
           else
             case "$_o" in
               *"test failed"*)
-                _now=$(kubectl -n "$_ns" get openstack "$_nm" -o json | jq -cS --argjson p "$_p" 'getpath($p)')
+                _now=$(kubectl -n "$_ns" get "$_res" "$_nm" -o json | jq -cS --argjson p "$_p" 'getpath($p)')
                 echo "[reconcile] $_name: left alone, the value changed while the Job ran (declared $_want, now $_now)" ;;
               *) echo "[reconcile] $_name: the removal FAILED, the field is still there: $_o" >&2; _bad=1 ;;
             esac
@@ -70,13 +73,13 @@ csso_reconcile_owned() {
         _i=$((_i + 1))
       done
       # parents the removal emptied, innermost first, each only when empty now
-      _cur=$(kubectl -n "$_ns" get openstack "$_nm" -o json) || return 1
+      _cur=$(kubectl -n "$_ns" get "$_res" "$_nm" -o json) || return 1
       for _pp in 'conf keystone DEFAULT' 'conf keystone oslo_messaging_notifications' 'conf logging loggers' 'conf logging'; do
         _pa=$(printf 'spec componentValues keystone %s' "$_pp" | jq -Rc 'split(" ")')
         if [ "$(printf '%s' "$_cur" | jq -cS --argjson p "$_pa" 'getpath($p)')" = "{}" ]; then
           _ptr=$(printf '%s' "$_pa" | jq -r '"/" + join("/")')
-          if _o=$(kubectl -n "$_ns" patch openstack "$_nm" --field-manager="$_mgr" --type=json -p "[{\"op\":\"test\",\"path\":\"$_ptr\",\"value\":{}},{\"op\":\"remove\",\"path\":\"$_ptr\"}]" 2>&1)
-          then echo "[reconcile] the map $_pp is empty now and was removed"; _removed=1; _cur=$(kubectl -n "$_ns" get openstack "$_nm" -o json) || return 1
+          if _o=$(kubectl -n "$_ns" patch "$_res" "$_nm" --field-manager="$_mgr" --type=json -p "[{\"op\":\"test\",\"path\":\"$_ptr\",\"value\":{}},{\"op\":\"remove\",\"path\":\"$_ptr\"}]" 2>&1)
+          then echo "[reconcile] the map $_pp is empty now and was removed"; _removed=1; _cur=$(kubectl -n "$_ns" get "$_res" "$_nm" -o json) || return 1
           else
             case "$_o" in
               *"test failed"*) echo "[reconcile] the map $_pp was no longer empty when removing it; left as it is" ;;
@@ -86,7 +89,7 @@ csso_reconcile_owned() {
         fi
       done
       # Read the object once more: a path that still holds the DECLARED value means the records are still switched on.
-      _cur=$(kubectl -n "$_ns" get openstack "$_nm" -o json) || return 1
+      _cur=$(kubectl -n "$_ns" get "$_res" "$_nm" -o json) || return 1
       _i=0
       while [ "$_i" -lt "$_n" ]; do
         _p=$(jq -cS ".[$_i].path" "$_f"); _name=$(jq -r ".[$_i].path | .[4:] | map(tostring) | join(\".\")" "$_f")
@@ -94,7 +97,7 @@ csso_reconcile_owned() {
         if [ "$_have" = "$_want" ]; then echo "[reconcile] $_name still holds the declared value $_want after the removal: the audit records are NOT switched off" >&2; _bad=1; fi
         _i=$((_i + 1))
       done
-      _rv1=$(kubectl -n "$_ns" get openstack "$_nm" -o jsonpath='{.metadata.resourceVersion}')
+      _rv1=$(kubectl -n "$_ns" get "$_res" "$_nm" -o jsonpath='{.metadata.resourceVersion}')
       if [ "$_rv0" = "$_rv1" ]; then echo "[reconcile] the Openstack CR was not changed (resourceVersion $_rv1): nothing of ours was left to remove"
       else echo "[reconcile] the Openstack CR was changed (resourceVersion $_rv0 -> $_rv1): Keystone will roll one pod and the control plane restarts once"; fi
       [ "$_bad" = 0 ] || { echo "[reconcile] the owned fields were NOT all removed; ending with an error" >&2; return 1; }

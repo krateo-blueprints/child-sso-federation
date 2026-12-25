@@ -1,0 +1,152 @@
+{{- if and .Values.openstack.console.websso.enabled .Values.openstack.instantiate }}
+{{- $ns := include "child-sso.namespace" . }}
+{{- $sa := "csso-console-link" }}
+{{- $ver := include "child-sso.openstack.compositionVersion" . | trimPrefix "composition.krateo.io/" }}
+{{- /* The console link names the project: this Job builds the console address from Horizon's own host and the id of the customer's one project (IdentityProject federation-project,
+       .status.project.id) and writes it into the Openstack object as spec.console.url (https://<horizon>/auth/switch/<id>/). The id is only ever READ from that object, never taken from a
+       value. Not there yet: the Job says so and ends with 0, the field stays out, the link stays as it is, and the Job runs again when the id appears or changes. It writes only that one field, by merge patch, and only when the value differs, and only when the object really holds the Horizon redirect settings. */ -}}
+{{- $script := printf `set -eu
+NS="%[1]s"
+HORIZON="%[4]s"
+CR="openstacks.%[2]s.composition.krateo.io"
+n=0
+pid=""
+redir=""
+while [ "$n" -lt %[3]d ]; do
+  pid=$(kubectl -n "$NS" get identityprojects.identity.openstack.krateo.io federation-project -o jsonpath='{.status.project.id}' 2>/dev/null || true)
+  redir=$(kubectl -n "$NS" get "$CR" openstack -o jsonpath='{.spec.componentValues.horizon.conf.horizon.local_settings.config.raw.WEBSSO_DEFAULT_REDIRECT}' 2>/dev/null || true)
+  [ -n "$pid" ] && [ -n "$redir" ] && break
+  n=$((n+5)); sleep 5
+done
+if [ -z "$pid" ]; then
+  echo "[console-link] the project has no id yet; console.url stays as it is; this Job runs again when the project's id appears"
+  exit 0
+fi
+if [ -z "$redir" ]; then
+  echo "[console-link] the Openstack object does not hold the Horizon redirect settings (WEBSSO_DEFAULT_REDIRECT): console.url stays as it is (set openstack.console.websso.reconcile to true to write them into an existing object)"
+  exit 0
+fi
+case "$pid" in
+  *[!A-Za-z0-9_-]*|"") echo "[console-link] the project id is not of the shape Horizon's switch address takes; left out" >&2; exit 0 ;;
+esac
+if [ "${#pid}" -gt 64 ]; then
+  echo "[console-link] the project id is longer than 64 characters; left out" >&2; exit 0
+fi
+if ! kubectl -n "$NS" get "$CR" openstack >/dev/null 2>&1; then
+  echo "[console-link] no Openstack object yet; nothing to do"
+  exit 0
+fi
+want="https://$HORIZON/auth/switch/$pid/"
+have=$(kubectl -n "$NS" get "$CR" openstack -o jsonpath='{.spec.console.url}' 2>/dev/null || true)
+if [ "$have" = "$want" ]; then
+  echo "[console-link] console.url is already set; nothing to do"
+  exit 0
+fi
+kubectl -n "$NS" patch "$CR" openstack --type merge -p "{\"spec\":{\"console\":{\"url\":\"$want\"}}}"
+echo "[console-link] console.url set"
+` $ns $ver (int .Values.waitTimeoutSeconds) (include "child-sso.host.horizon" .) }}
+{{- /* The Job runs again exactly when the matter changes: the project's id and whether the Openstack object holds the redirect settings are read here (lookup, guarded by what the
+       cluster serves; "none" when absent or when the render has no cluster) and are part of the text that names the Job. Nothing else moves the name: a render that is repeated
+       with the same answers gives the same Job. The address written still comes from the live object inside the Job, never from this read. */ -}}
+{{- $pidSeen := "none" }}
+{{- $idAv := .Values.compositionApiVersions.keystoneIdentity }}
+{{- if .Capabilities.APIVersions.Has (printf "%s/IdentityProject" $idAv) }}
+{{-   $ip := lookup $idAv "IdentityProject" $ns "federation-project" | default dict }}
+{{-   $st := $ip.status | default dict }}
+{{-   $pj := $st.project | default dict }}
+{{-   $pidSeen = $pj.id | default "none" | toString }}
+{{- end }}
+{{- $redirSeen := "none" }}
+{{- $osAv := printf "composition.krateo.io/%s" $ver }}
+{{- if .Capabilities.APIVersions.Has (printf "%s/Openstack" $osAv) }}
+{{-   $os := lookup $osAv "Openstack" $ns "openstack" | default dict }}
+{{-   $x := $os.spec | default dict }}
+{{-   range $k := list "componentValues" "horizon" "conf" "horizon" "local_settings" "config" "raw" }}{{ $x = (index $x $k) | default dict }}{{ end }}
+{{-   if $x.WEBSSO_DEFAULT_REDIRECT }}{{ $redirSeen = "present" }}{{ end }}
+{{- end }}
+{{- $suffix := (printf "%s|id=%s|redirect=%s" $script $pidSeen $redirSeen | sha256sum | trunc 8) }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["identity.openstack.krateo.io"]
+    resources: ["identityprojects"]
+    resourceNames: ["federation-project"]
+    verbs: ["get"]
+  - apiGroups: ["composition.krateo.io"]
+    resources: ["openstacks"]
+    resourceNames: ["openstack"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $sa }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ $ns }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+data:
+  run.sh: |-
+{{ $script | indent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $sa }}-{{ $suffix }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+  annotations:
+    child-sso-federation/project-id: {{ $pidSeen | quote }}
+    child-sso-federation/redirect-settings: {{ $redirSeen | quote }}
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: child-sso-federation
+    spec:
+      serviceAccountName: {{ $sa }}
+      restartPolicy: Never
+      containers:
+        - name: main
+          image: {{ .Values.images.tools | quote }}
+          imagePullPolicy: {{ .Values.images.toolsPullPolicy }}
+          command: ["/bin/sh", "/scripts/run.sh"]
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+      volumes:
+        - name: scripts
+          configMap:
+            name: {{ $sa }}
+{{- end }}
