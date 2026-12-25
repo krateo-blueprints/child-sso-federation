@@ -550,6 +550,9 @@ spec:
 {{- $dbCheck := printf "%s\ncsso_db_image_check \"$NS\" keycloak-db %s || exit 1\n" (.Files.Get "files/db-image-check.sh") $dbImage }}
 {{- if not $external }}{{ $kcApply = printf "%s%s" $dbCheck $kcApply }}{{ end }}
 {{- if $external }}{{ $kcWait = "" }}{{ $kcApply = "" }}{{ end }}
+{{- /* keycloak.source installer: the platform installer applies the Keycloak object and the Keycloak config KOG object, so this Job writes neither: a second writer would fight it. The database image is still compared with the running database. */ -}}
+{{- $kcFromInstaller := eq ((.Values.keycloak | default dict).source | default "profile") "installer" }}
+{{- if and (not $external) $kcFromInstaller }}{{ $kcApply = $dbCheck }}{{ end }}
 {{- $script := printf `set -eu
 NS="%[1]s"
 echo "[preflight] clearing Crossplane external-create-pending guard on federation CDs"
@@ -587,6 +590,7 @@ csso_apply_or_die kubectl apply --server-side --force-conflicts -f /manifests/ke
 echo "[preflight] done"
 ` $ns (join " " .Values.preflight.clearPendingCompositionDefinitions) (int .Values.waitTimeoutSeconds) (.Values.compositionApiVersions.keystoneKog | trimPrefix "composition.krateo.io/") $kcWait $kcApply (.Files.Get "files/lib-kube.sh") }}
 {{- $cmData := dict "keycloak.yaml" $keycloakCR "keycloak-class.yaml" $keycloakClassCR "config-kog.yaml" $configKogCR "keystone-kog.yaml" $keystoneKogCR "keystone-identity.yaml" $identityCR "run.sh" $script }}
+{{- if and (not $external) $kcFromInstaller }}{{ $cmData = omit $cmData "keycloak.yaml" "keycloak-class.yaml" "config-kog.yaml" }}{{ end }}
 {{- if $external }}{{ $cmData = dict "keystone-kog.yaml" $keystoneKogCR "keystone-identity.yaml" $identityCR "run.sh" $script }}{{ end }}
 {{- $suffix := ($cmData | toYaml | sha256sum | trunc 8) }}
 apiVersion: v1

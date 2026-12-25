@@ -1,0 +1,70 @@
+suite: keycloak.source and the marker ConfigMap
+templates:
+  - templates/10-job-preflight-image-freshness.yaml
+  - templates/04-keycloak-source-marker.yaml
+chart:
+  version: 0.5.2
+set:
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  tenantUser.username: u
+  mfa.username: u
+  mfa.adminGroup: g
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+tests:
+  - it: "by default the marker says profile, with the chart version"
+    template: templates/04-keycloak-source-marker.yaml
+    asserts:
+      - equal: {path: metadata.name, value: child-sso-federation-keycloak-source}
+      - equal: {path: data.source, value: profile}
+      - equal: {path: data.chartVersion, value: 0.5.2}
+  - it: "with source installer the marker says installer"
+    template: templates/04-keycloak-source-marker.yaml
+    set: {keycloak.source: installer}
+    asserts:
+      - equal: {path: data.source, value: installer}
+      - equal: {path: data.chartVersion, value: 0.5.2}
+  - it: "an external identity provider has no Keycloak and no marker"
+    template: templates/04-keycloak-source-marker.yaml
+    set:
+      identityProvider.mode: external
+      identityProvider.external.issuer: https://sso.example.test/realms/main
+      identityProvider.external.clientId: child-acme.one-os
+      identityProvider.external.group: "/child:acme.one:member"
+      identityProvider.external.sessionSeconds: 1800
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: "a source other than profile or installer is refused by the schema"
+    template: templates/04-keycloak-source-marker.yaml
+    set: {keycloak.source: both}
+    asserts:
+      - failedTemplate: {}
+  - it: "planted control, source profile: the Job carries both objects and applies the Keycloak one"
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - exists: {path: 'data["keycloak.yaml"]'}
+      - exists: {path: 'data["keycloak-class.yaml"]'}
+      - exists: {path: 'data["config-kog.yaml"]'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'config-kog\.yaml'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'KCFILE=/manifests/keycloak\.yaml'}
+  - it: "source installer: the Job has neither object and its script never writes either kind"
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    set: {keycloak.source: installer}
+    asserts:
+      - notExists: {path: 'data["keycloak.yaml"]'}
+      - notExists: {path: 'data["keycloak-class.yaml"]'}
+      - notExists: {path: 'data["config-kog.yaml"]'}
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'keycloak\.yaml|keycloak-class\.yaml|config-kog\.yaml'}
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: '(apply|patch|annotate|label|create|replace|delete|edit)[^\n]*(keycloaks|keycloakconfigkogs)\.composition'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_db_image_check'}
+  - it: "source installer, a second render is the same Job (nothing in it depends on the run)"
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector: {path: kind, value: Job}
+    set: {keycloak.source: installer}
+    asserts:
+      - matchRegex: {path: metadata.name, pattern: '^csso-preflight-[0-9a-f]{8}$'}

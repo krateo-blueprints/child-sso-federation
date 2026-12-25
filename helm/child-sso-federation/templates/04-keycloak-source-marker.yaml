@@ -1,0 +1,16 @@
+{{- if not (include "child-sso.external" .) }}
+# Says which of the two applied this release: `installer` (the platform installer's keycloak feature applies the Keycloak and the Keycloak
+# config KOG object; this release writes neither) or `profile` (this release's preflight Job applies them). Helm creates it together with
+# the rest of the release, so it exists only once the release has really been applied; it does not say that no Job of the release is still
+# running, which is a separate fact to check.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: child-sso-federation-keycloak-source
+  namespace: {{ include "child-sso.namespace" . }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+data:
+  source: {{ (.Values.keycloak | default dict).source | default "profile" | quote }}
+  chartVersion: {{ .Chart.Version | quote }}
+{{- end }}

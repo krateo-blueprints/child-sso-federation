@@ -269,6 +269,13 @@
     "waitTimeoutSeconds": {
       "type": "integer"
     },
+    "keycloak": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source": {"type": "string", "enum": ["profile", "installer"]}
+      }
+    },
     "keycloakDatabase": {
       "type": "object",
       "additionalProperties": false,
