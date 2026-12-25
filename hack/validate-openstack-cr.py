@@ -40,8 +40,12 @@ EXT_SET = ["--set", "identityProvider.mode=external",
            "--set", "identityProvider.external.group=/child:acme.one:member",
            "--set", "identityProvider.external.sessionSeconds=1800"] if EXTERNAL else []
 # CSSO_CONSOLE_ACR=<level> (with CSSO_MODE=external): the CR with the console check on, validated against the same schemas (the Horizon raw map must take AUTHENTICATION_PLUGINS).
-if EXTERNAL and os.environ.get("CSSO_CONSOLE_ACR"):
-    EXT_SET += ["--set", "openstack.consoleRequiresAcr=" + os.environ["CSSO_CONSOLE_ACR"]]
+# The chart refuses a level below openstack 0.3.83 (the release whose Openstack object takes spec.console.requiresAcr), so this case renders as 0.3.83 and the
+# field itself is checked here instead of by the reference version's schema, which does not know it.
+LEVEL = os.environ.get("CSSO_CONSOLE_ACR") if EXTERNAL else None
+if LEVEL:
+    EXT_SET += ["--set", "openstack.consoleRequiresAcr=" + LEVEL]
+    want_api = "composition.krateo.io/v0-3-83"
 r0 = subprocess.run(["helm", "template", "t", chart, "--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=acme-krateo.krateo.dev",
                      "--set", "tenantUser.username=" + ("" if EXTERNAL else "example-user"), "--set", "openstack.project=example-project",
                      "--set", "mfa.username=example-user", "--set", "mfa.adminGroup=example-admins",
@@ -58,6 +62,8 @@ assert cr, "no rendered Openstack CR found"
 assert cr["kind"] == "Openstack"
 assert cr["apiVersion"] == want_api, "apiVersion %s != %s" % (cr["apiVersion"], want_api)
 spec = cr["spec"]
+if LEVEL:
+    assert spec["console"].pop("requiresAcr") == LEVEL, "spec.console.requiresAcr is not the level asked for"
 
 jsonschema.Draft7Validator.check_schema(schema)
 errs = list(jsonschema.Draft7Validator(schema).iter_errors(spec))
