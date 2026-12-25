@@ -58,7 +58,7 @@ tests:
       tenantProjectBinding.rbac.aggregateToKyverno: false
     asserts:
       - hasDocuments: {count: 3}
-      - isNotKind: {of: ClusterRole}
+      - notEqual: {path: kind, value: ClusterRole}
         documentIndex: 1
   - it: a label without = stops the render
     set:
