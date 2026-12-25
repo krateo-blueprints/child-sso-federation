@@ -50,13 +50,13 @@ tests:
           path: spec.chart
           value:
             url: oci://ghcr.io/krateo-blueprints/charts/openstack-neutron-operator-kog
-            version: "0.6.0"
+            version: "0.6.1"
       - documentIndex: 4
         equal:
           path: spec.chart
           value:
             url: oci://ghcr.io/krateo-blueprints/charts/openstack-cinder-provider-kog
-            version: "0.2.0"
+            version: "0.2.1"
   - it: flag on lets both new service accounts read CRDs
     template: templates/01-rbac-crd-reader.yaml
     documentIndex: 1
@@ -164,10 +164,10 @@ tests:
           pattern: 'cloudsSecret: tenant-openstack-clouds\n    osCloud: tenant\n'
       - matchRegex:
           path: data["neutron-kog.yaml"]
-          pattern: 'apiVersion: composition\.krateo\.io/v0-6-0\n'
+          pattern: 'apiVersion: composition\.krateo\.io/v0-6-1\n'
       - matchRegex:
           path: data["cinder-kog.yaml"]
-          pattern: 'apiVersion: composition\.krateo\.io/v0-2-0\n'
+          pattern: 'apiVersion: composition\.krateo\.io/v0-2-1\n'
   - it: EVERY neutron restdefinition is moved to the tenant group
     template: templates/73-job-tenant-kogs.yaml
     set:

@@ -3,7 +3,7 @@
 
 Usage: validate-cinder-kog.py <chart dir>   (helm, pyyaml and jsonschema required; the registry is read anonymously)
 
-1. Pull charts.cinderKog by version (core-provider pulls by version only).
+1. Pull charts.cinderKog by version AND digest: helm refuses a digest that does not match the tag.
 2. Render this chart with openstack.tenantServiceUser.enabled and take the Composition's spec out of its ConfigMap.
 3. Validate that spec, over the pulled chart's defaults, against the pulled chart's values.schema.json.
 4. Every restdefinition the PINNED package knows must be named by the render, in the tenant group or enabled: false.
@@ -54,9 +54,9 @@ check(uncovered(pkg, {"restdefinitions": {"volume": {"enabled": True, "resourceG
 check(uncovered(pkg, {"restdefinitions": {"volume": {"enabled": True, "resourceGroup": "g"}, "volume_metadata_item": {"enabled": True, "resourceGroup": "other"}}}, "g") == [("volume_metadata_item", "group 'other'")],
       "planted: a kind named in another group is found")
 
-run("helm", "pull", f"{k['url']}", "--version", k["version"], "-d", str(tmp))
+run("helm", "pull", f"{k['url']}:{k['version']}@{k['digest']}", "-d", str(tmp))
 tgz = next(tmp.glob("*.tgz"))
-check(True, f"chart {k['url']} {k['version']} pulled by version")
+check(True, f"chart {k['url']} {k['version']} pulled by version and digest {k['digest']}")
 
 base = ["--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=tenant.example.com", "--set", "tenantUser.username=u", "--set", "openstack.project=p",
         "--set", "mfa.username=u", "--set", "mfa.adminGroup=g", "--set", "openstack.compositionVersion=0.3.77",
