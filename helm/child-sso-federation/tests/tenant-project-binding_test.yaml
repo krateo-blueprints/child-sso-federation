@@ -20,6 +20,7 @@ tests:
       - equal: {path: spec.useServerSideApply, value: true}
       - matchRegex: {path: 'spec.variables[0].expression', pattern: '"name": "project-binding-" \+ object\.metadata\.name'}
       - matchRegex: {path: 'spec.variables[0].expression', pattern: '"neutronConfiguration": "neutron-config"'}
+      - matchRegex: {path: 'spec.variables[0].expression', pattern: '"ownerReferences": \[\{"apiVersion": "v1", "kind": "Namespace", "name": object\.metadata\.name, "uid": object\.metadata\.uid\}\]'}
       - matchRegex: {path: 'spec.matchConditions[0].expression', pattern: 'labels\[\?"krateo\.io/tenant"\]\.orValue\(""\) == "true"'}
   - it: on, the background controller may read namespaces and write ConfigMaps, and has no delete verb
     set:
