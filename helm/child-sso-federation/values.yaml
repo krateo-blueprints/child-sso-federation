@@ -444,6 +444,8 @@ tenantProjectBinding:
   configurationNamespace: krateo-system
   rbac:
     # Namespaces are read through an aggregated ClusterRole; the ConfigMaps are written through a Role and RoleBinding in this release's
-    # namespace only, for the account of Kyverno's background controller.
+    # namespace only, for the account of Kyverno's background controller. The defaults are the account that Kyverno chart 3.9.6 creates
+    # for a release and a namespace both named "kyverno". On a platform whose Kyverno runs under another release name or
+    # namespace, set both: with a wrong account the policy still reports Ready, but no binding ConfigMap is written.
     aggregateToKyverno: true
     backgroundController: {name: kyverno-background-controller, namespace: kyverno}
