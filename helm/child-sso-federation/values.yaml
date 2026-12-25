@@ -240,6 +240,15 @@ keystone:
   backchannelLogout:
     enabled: false
 
+# Who applies the Keycloak object and the Keycloak config KOG object of an own Keycloak (identityProvider.mode own).
+#   profile    (default) this release's preflight Job applies both.
+#   installer  the platform installer's keycloak feature applies both (selfservice-krateo passes this with childKrateo.keycloak.source installer);
+#              the preflight Job writes neither, it only compares the database image with the running database.
+# With identityProvider.mode own the release always renders the ConfigMap child-sso-federation-keycloak-source (source, chartVersion): it
+# exists only once Helm has applied this release, and says which of the two applied it.
+keycloak:
+  source: profile
+
 # Published charts registered as CompositionDefinitions / instantiated.
 # Each pinned operator chart declares authBridge.osInterface in its values.schema.json and uses it as OS_INTERFACE: keystone 0.5.0
 # (helm/.../values.schema.json, auth-bridge-deployment.yaml:51), neutron 0.4.1 and cinder 0.1.0. A pin older than those would drop the key.

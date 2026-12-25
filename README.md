@@ -151,6 +151,14 @@ preflight Job only waits until the Deployment named in `preflight.deployments` e
 Up to 0.4.0 the Job replaced the image with a fixed older version (`preflight.coreProviderImage`); that value no longer
 exists and is ignored if it is still set. CI renders both identity modes and fails if a script changes a Deployment.
 
+## Who applies the Keycloak objects (`keycloak.source`)
+
+With `identityProvider.mode: own`:
+
+- `profile` (default): the preflight Job applies the Keycloak object and the Keycloak config KOG object, as before.
+- `installer`: the platform installer's `keycloak` feature applies both; the preflight Job writes neither. It still compares the database image with the running database.
+- Either way the release renders the ConfigMap `child-sso-federation-keycloak-source` (`source`, `chartVersion`). It exists only once Helm has applied the release. It does not say that no Job of the release is still running; whoever depends on it checks that separately.
+
 ## Publish (CI only — never `helm push` locally)
 Merge to `main`, then push a semver tag from `main`:
 
