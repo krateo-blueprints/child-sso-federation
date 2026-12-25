@@ -368,8 +368,7 @@ One writer for the Keycloak of an own sign-in (identityProvider.mode own), the p
 CompositionDefinition for the kind Keycloak, the CompositionDefinition for the kind KeycloakConfigKog, the Keycloak object, the KeycloakConfigKog
 object. The platform installer's `keycloak` feature brings all four. An earlier release of this chart registered the two definitions (names
 keycloak-operator-blueprint and keycloak-config-kog; the second has the SAME name and namespace as the installer's) and applied the two objects.
-Removing a definition makes core-provider remove what belongs to it, so this guard refuses to render, and so to remove anything, unless it can
-show that nothing still belongs to a definition this release is about to remove:
+This guard refuses to render unless it can show that nothing still belongs to a definition this release is about to remove:
  - keycloak.source must be `installer`; with its own Keycloak and any other value the render is refused, saying what to set.
  - on a cluster that serves CompositionDefinition (a render without one checks nothing):
    * an "own old definition" is one named keycloak-operator-blueprint, or one for the chart .../keycloak or .../keycloak-config-kog that carries
@@ -440,7 +439,7 @@ show that nothing still belongs to a definition this release is about to remove:
 {{-         end -}}
 {{-         range $a := (dig "items" (list) $apps) -}}
 {{-           if eq (dig "metadata" "labels" "krateo.io/composition-definition-name" "" $a) $oldName -}}
-{{-             fail (printf "the %s %s/%s (%s) still belongs to the definition %s of an earlier release of this chart; removing that definition would make core-provider remove it and what it owns. It has to be moved to the platform installer's definition by the selfservice handover step first (the verified copy of the database is taken before anything moves); this release removes nothing before that." $kind (dig "metadata" "namespace" "" $a) (dig "metadata" "name" "" $a) $v $oldName) -}}
+{{-             fail (printf "the %s %s/%s (%s) still belongs to the definition %s of an earlier release of this chart. It has to be moved to the platform installer's definition by the selfservice handover step first; this release removes nothing before that." $kind (dig "metadata" "namespace" "" $a) (dig "metadata" "name" "" $a) $v $oldName) -}}
 {{-           end -}}
 {{-         end -}}
 {{-       end -}}
