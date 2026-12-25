@@ -41,6 +41,8 @@ if a[0] == "patch" and os.environ.get("FAIL_PATCH") and _pass_first():
     print("The request is invalid: the server rejected our request: testing value failed", file=sys.stderr); sys.exit(1)
 if a[0] == "get" and os.path.exists(st + ".rej"):
     print("Unable to connect to the server: the second read fails", file=sys.stderr); sys.exit(1)
+if a[0] == "get" and os.environ.get("BUMP_RV") and "jsonpath={.metadata.resourceVersion}" in a:
+    save()
 if a[0] == "get":
     if "jsonpath={.metadata.resourceVersion}" in a: print(obj["metadata"]["resourceVersion"], end=""); sys.exit(0)
     print(json.dumps(obj)); sys.exit(0)
@@ -102,7 +104,7 @@ class Console(unittest.TestCase):
         r, after = self.run_console(self.base, "")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(after["metadata"]["resourceVersion"], "10")
-        self.assertIn("not changed", r.stdout)
+        self.assertIn("changed nothing", r.stdout)
         self.assertEqual(after, self.base)
 
     def test_set_later_arrives_in_two_locations_only(self):
@@ -142,7 +144,7 @@ class Console(unittest.TestCase):
         r, b = self.run_console(a, "gold")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(b["metadata"]["resourceVersion"], rv)
-        self.assertIn("already", r.stdout); self.assertIn("not changed", r.stdout)
+        self.assertIn("already", r.stdout); self.assertIn("changed nothing", r.stdout)
 
     def test_text_that_is_not_ours_is_an_error_not_a_silent_skip(self):
         o = json.loads(json.dumps(self.base))
@@ -271,6 +273,13 @@ class Console(unittest.TestCase):
         r, b = self.run_console(a, "", FAIL_PATCH="reject", REREAD_FAIL="1", PASS_FIRST="1")
         self.assertEqual(r.returncode, 1)
         self.assertIn("AUTHENTICATION_PLUGINS FAILED", r.stderr); self.assertIn("could not be read again", r.stderr)
+
+    def test_a_quiet_pass_does_not_claim_a_change_when_something_else_moves_the_resource_version(self):
+        r, a = self.run_console(self.base, "gold")
+        r, b = self.run_console(a, "gold", BUMP_RV="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("this step changed nothing", r.stdout)
+        self.assertNotIn("was changed", r.stdout); self.assertNotIn("restart", r.stdout)
 
 
 if __name__ == "__main__":
