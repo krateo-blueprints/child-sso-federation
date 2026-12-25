@@ -7,7 +7,7 @@ tenantUser:
   username: example-user
 openstack:
   # The reference OpenStack version CI validates the Openstack CR against (schema, horizon chart); the latest release.
-  compositionVersion: "0.3.77"
+  compositionVersion: "0.3.83"
   underlayMTU: 1460
   osInterface: internal
   project: example-project
