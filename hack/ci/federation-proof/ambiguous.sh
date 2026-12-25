@@ -34,7 +34,7 @@ esac
 render "$CHART_DIR" 01-rbac-crd-reader.yaml | kubectl apply -f -
 render "$CHART_DIR" 10-job-preflight-image-freshness.yaml | apply_job_no_wait
 JOB=$(kubectl -n $NS get job -o name | grep csso-preflight)
-until kubectl -n $NS get openstackkeystoneoperatorkogs.composition.krateo.io openstack-keystone-kog >/dev/null 2>&1; do sleep 3; done
+wait_preflight_applies || exit 1
 if [ "${ATTRIBUTE:-}" = 1 ]; then attr_install > "$KS_DIR/attr.log" 2>&1 & ATTR_PID=$!; fi
 kog_apply "$(kog_version)" openstack-keystone-kog
 IDP=identityfederationproviders.identity.openstack.krateo.io/keycloak

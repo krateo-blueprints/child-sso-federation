@@ -6,7 +6,7 @@
 #   If the applications of a kind can't be read, it stops too: not being able to tell is not the same as none. Returns 0 only when nothing belongs.
 csso_old_definition_check() {
   _n=$1; _rel=$2
-  _defs=$(kubectl -n "$_n" get compositiondefinitions.core.krateo.io -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.spec.chart.url}{"|"}{.metadata.annotations.meta\.helm\.sh/release-name}{"\n"}{end}' 2>&1) || { echo "[preflight] cannot read the CompositionDefinitions in $_n, so it can't tell whether an application still belongs to an earlier definition of this release: $(echo "$_defs" | head -n 1 | cut -c1-200)" >&2; return 1; }
+  _defs=$(kubectl -n "$_n" get compositiondefinitions.core.krateo.io -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.spec.chart.url}{"|"}{.metadata.annotations.meta\.helm\.sh/release-name}{"\n"}{end}' 2>&1) || { case "$_defs" in *"doesn't have a resource type"*) echo "[preflight] the API server has no CompositionDefinition type: no definition of an earlier release can exist, nothing to check" >&2; return 0 ;; esac; echo "[preflight] cannot read the CompositionDefinitions in $_n, so it can't tell whether an application still belongs to an earlier definition of this release: $(echo "$_defs" | head -n 1 | cut -c1-200)" >&2; return 1; }
   for _kind in keycloaks keycloakconfigkogs; do
     _old=""
     for _l in $_defs; do
