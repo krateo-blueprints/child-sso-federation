@@ -117,23 +117,6 @@ tspec = tcr["spec"]
 terrs = sorted(Draft202012Validator(schema).iter_errors(merge(defaults, tspec)), key=lambda e: list(e.path))
 check(not terrs, "the tenant spec, over the chart's defaults, validates against the pulled chart's values.schema.json" + "".join(f"\n  {list(e.path)}: {e.message}" for e in terrs))
 group = vals["openstack"]["tenantServiceUser"]["kogs"]["neutron"]["resourceGroup"]
-check(all(tspec["restdefinitions"][t]["enabled"] is True and tspec["restdefinitions"][t]["resourceGroup"] == group for t in TAGS),
-      f"the four tag kinds are enabled in the spec and in the tenant group {group}")
-check(tspec["tagUniquenessPolicy"] == {"enabled": True, "namespace": "krateo-system"},
-      f"tagUniquenessPolicy is enabled and scoped to one namespace: {tspec['tagUniquenessPolicy']}")
-(tmp / "tenant.json").write_text(json.dumps(tspec))
-tdocs = [d for d in yaml.safe_load_all(run("helm", "template", tcr["metadata"]["name"], str(tgz), "-n", "krateo-system", "-f", str(tmp / "tenant.json"))) if d]
-trds = [d for d in tdocs if d["kind"] == "RestDefinition"]
-check(len(trds) == 12, f"the tenant render has 12 RestDefinitions: {sorted(d['metadata']['name'] for d in trds)}")
-check(sum(d["metadata"]["name"].endswith(("network-tags", "subnet-tags", "router-tags", "tag")) for d in trds) == 4, "four of them are the tag kinds (three tag sets and the single tag)")
-check(all(d["spec"]["resource"]["kind"] and d["spec"]["resourceGroup"] == group for d in trds), f"all 12 are in the tenant group {group}")
-tag_vap = [d for d in tdocs if d["kind"] == "ValidatingAdmissionPolicy"]
-check(len(tag_vap) == 3 and all("object.metadata.namespace == 'krateo-system'" in json.dumps(p) for p in tag_vap),
-      f"{len(tag_vap)} tag admission policies render, each admitting its tag CRs only in the namespace krateo-system")
-tdep = [d for d in tdocs if d["kind"] == "Deployment"]
-tpod = tdep[0]["spec"]["template"]["spec"]
-check(any(v.get("secret", {}).get("secretName") == tspec["authBridge"]["cloudsSecret"] for v in tpod.get("volumes", [])) and not any(v.get("secret", {}).get("secretName") == admin for v in tpod.get("volumes", [])),
-      f"the tenant bridge mounts its own clouds Secret {tspec['authBridge']['cloudsSecret']}, never the admin Secret {admin}")
 
 
 def uncovered(pkg_values, spec, grp):
@@ -158,4 +141,23 @@ check(uncovered(pkg, {"restdefinitions": {"network": {"enabled": True, "resource
       "planted: a kind named in another group is found")
 miss = uncovered(defaults, tspec, group)
 check(not miss, f"every restdefinition of the pinned package ({', '.join(sorted(defaults['restdefinitions']))}) is named by the tenant render, in the tenant group or enabled: false" + "".join(f"\n  {n}: {why}" for n, why in miss))
+
+check(all(tspec["restdefinitions"][t]["enabled"] is True and tspec["restdefinitions"][t]["resourceGroup"] == group for t in TAGS),
+      f"the four tag kinds are enabled in the spec and in the tenant group {group}")
+check(tspec["tagUniquenessPolicy"] == {"enabled": True, "namespace": "krateo-system"},
+      f"tagUniquenessPolicy is enabled and scoped to one namespace: {tspec['tagUniquenessPolicy']}")
+(tmp / "tenant.json").write_text(json.dumps(tspec))
+tdocs = [d for d in yaml.safe_load_all(run("helm", "template", tcr["metadata"]["name"], str(tgz), "-n", "krateo-system", "-f", str(tmp / "tenant.json"))) if d]
+trds = [d for d in tdocs if d["kind"] == "RestDefinition"]
+check(len(trds) == 12, f"the tenant render has 12 RestDefinitions: {sorted(d['metadata']['name'] for d in trds)}")
+check(sum(d["metadata"]["name"].endswith(("network-tags", "subnet-tags", "router-tags", "tag")) for d in trds) == 4, "four of them are the tag kinds (three tag sets and the single tag)")
+check(all(d["spec"]["resource"]["kind"] and d["spec"]["resourceGroup"] == group for d in trds), f"all 12 are in the tenant group {group}")
+tag_vap = [d for d in tdocs if d["kind"] == "ValidatingAdmissionPolicy"]
+check(len(tag_vap) == 3 and all("object.metadata.namespace == 'krateo-system'" in json.dumps(p) for p in tag_vap),
+      f"{len(tag_vap)} tag admission policies render, each admitting its tag CRs only in the namespace krateo-system")
+tdep = [d for d in tdocs if d["kind"] == "Deployment"]
+tpod = tdep[0]["spec"]["template"]["spec"]
+check(any(v.get("secret", {}).get("secretName") == tspec["authBridge"]["cloudsSecret"] for v in tpod.get("volumes", [])) and not any(v.get("secret", {}).get("secretName") == admin for v in tpod.get("volumes", [])),
+      f"the tenant bridge mounts its own clouds Secret {tspec['authBridge']['cloudsSecret']}, never the admin Secret {admin}")
+
 print("OK tenant")
