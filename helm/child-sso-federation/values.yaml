@@ -431,3 +431,22 @@ platformDefaults:
 # On a platform that already runs a database, set exactly the image it runs now: a different major version is an upgrade of its data.
 keycloakDatabase:
   imageName: ""
+
+# The project binding of every tenant namespace: ConfigMap project-binding-<namespace> in this chart's namespace, written by a Kyverno
+# GeneratingPolicy when a tenant namespace (label tenantLabel) appears, and for the ones that exist. The network and volume blueprints read it
+# by name from .Release.Namespace to know which provider configuration to use; the person does not choose it. OFF by default. The values are the
+# platform's, not the tenant's. Today the platform has one project, so every namespace is bound to the same configurations.
+tenantProjectBinding:
+  enabled: false
+  tenantLabel: "krateo.io/tenant=true"
+  neutronConfiguration: neutron-config
+  cinderConfiguration: cinder-config
+  configurationNamespace: krateo-system
+  rbac:
+    # Namespaces are read through an aggregated ClusterRole; the ConfigMaps are written through a Role and RoleBinding in this release's
+    # namespace only, for the account of Kyverno's background controller. The defaults are the account that Kyverno chart 3.9.6 creates
+    # for a release and a namespace both named "kyverno". On a platform whose Kyverno runs under another release name or
+    # namespace, set both. (Kyverno chart 3.9.6 already grants its background controller ConfigMap writes cluster-wide; measured with a
+    # wrong account here, the binding is still written. The Role only matters on a Kyverno that does not grant that.)
+    aggregateToKyverno: true
+    backgroundController: {name: kyverno-background-controller, namespace: kyverno}
