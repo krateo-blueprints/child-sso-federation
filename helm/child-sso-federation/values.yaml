@@ -134,6 +134,19 @@ openstack:
   # alone, also one that somebody else set next to ours. A change of these fields makes Keystone roll one pod (about two minutes) and
   # restarts the customer's OpenStack control plane once; see the README section "Keeping an existing Openstack CR in step".
   reconcileOwnedFields: false
+  # consoleRequiresAcr: the Horizon console asks for a level at every sign-in. A level name of the platform's step-up ladder (for example gold);
+  # empty (default) changes nothing and the rendered objects are the same as without this key. Only with identityProvider.mode external, otherwise
+  # the render refuses; needs openstack >= 0.3.83. Set, the Openstack CR gets `Require claim acr:<level>` instead of `Require valid-user` in the two
+  # Keystone locations the browser signs in at, Horizon's AUTHENTICATION_PLUGINS with only the token plugin, and spec.console.requiresAcr. The check
+  # applies to sign-ins through the console's own sign-in address. Tokens issued by other means, for example to service accounts, are not covered by
+  # this setting. An existing Openstack CR follows only with reconcileConsole true. Characters: letters, digits, dot, underscore, dash.
+  consoleRequiresAcr: ""
+  # reconcileConsole: keep an EXISTING Openstack CR in step with consoleRequiresAcr, and nothing else (the audit fields of reconcileOwnedFields are a
+  # separate switch and are not touched by this one). Default false: an existing CR is never touched by the console step, and the rendered objects
+  # are the same as without this key. true: the instantiate Job changes the two Keystone browser locations and Horizon's AUTHENTICATION_PLUGINS of an
+  # existing CR (set with a level, put back exactly with an empty level; see files/reconcile-console.sh and the README). Needs the label
+  # krateo.io/created-by=child-sso-federation on the CR, as the other reconcile does.
+  reconcileConsole: false
   # The tunnel NIC MTU of the nodes the child's OpenStack runs on, set as the Openstack CR's network.underlayMTU. REQUIRED
   # when instantiate is true, NO default: it depends on the host network (some clouds use 1460, most use 1500). openstack
   # 0.3.74 refuses to start neutron's OVS agent when the node MTU is below it. An integer, 1280 to 9216. Before upgrading

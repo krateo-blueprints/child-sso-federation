@@ -418,6 +418,38 @@ driver, the format, the opt-out). The object is recognised by the label `krateo.
 
 CI proves this against the real Openstack CRD that the real core-provider generates (`hack/ci/owned-fields/`).
 
+## The console asks for a second factor (`openstack.consoleRequiresAcr`, off by default)
+
+Only with `identityProvider.mode: external` (the sign-in at the platform's own Keycloak, which issues the `acr` claim). Empty (default): the rendered
+objects are the same as without the key. Set to a level name of the platform's step-up ladder (letters, digits, dot, underscore, dash), the Openstack
+object carries these changes:
+
+1. **Keystone** (`componentValues.keystone.conf.wsgi_keystone`): `Require claim acr:<level>` replaces `Require valid-user` in the two locations the
+   browser signs in at, `.../identity_providers/<idp>/protocols/<protocol>/websso` and `.../websso/<protocol>`. The `redirect_uri` location stays on
+   `valid-user`: Keycloak's answer arrives there before the person is known. The render fails if the file does not hold exactly two such locations
+   and no other `websso` location.
+2. **Horizon** (`componentValues.horizon.conf.horizon.local_settings.config.raw.AUTHENTICATION_PLUGINS`): only
+   `openstack_auth.plugin.token.TokenPlugin`.
+3. **The setting** `spec.console.requiresAcr`, the same value (openstack 0.3.83 or later; with an older release and a level the render stops).
+
+The check applies to sign-ins through the console's own sign-in address. Tokens issued by other means, for example to service accounts, are not
+covered by this setting.
+
+The level must be in the realm's step-up ladder, the realm attribute `acr.loa.map`; this chart does not read the realm. To see it:
+`kubectl -n <namespace> get keycloakrealms.keycloak.ogen.krateo.io <realm> -o jsonpath='{.spec.attributes.acr\.loa\.map}'` (JSON text; check also
+Ready=True and status.observedGeneration equal to metadata.generation).
+
+**An existing object** is changed only with `openstack.reconcileConsole: true`, a switch of its own (`reconcileOwnedFields` is separate and is not touched
+by it). The Job then changes the two locations line by line in the text the object holds now, so emptying the value puts back exactly the text it had,
+and it removes `AUTHENTICATION_PLUGINS` and `spec.console.requiresAcr` only while they still hold what this chart wrote. A level that cannot be
+applied ends the Job with 1. With `reconcileConsole: true` the Job runs this step also with an empty level: on an object with nothing of ours it writes
+nothing and the resourceVersion stays. The Job always addresses the object by the version of `openstack.compositionVersion`.
+
+**Before you upgrade:** switching the level on or off restarts Keystone and Horizon once and ends the open Horizon sessions once.
+
+CI: unit tests of the render and of the Job step (`tests/test_reconcile_console.py`), and the Openstack object with a level is validated against the
+umbrella and the Horizon chart schemas.
+
 ## The sign-in proof behind the platform's own sign-in steps
 
 `hack/ci/main-keycloak-proof` also runs with the realm's sign-in flows of the `krateo-keycloak-realm` chart (`stepUpLadder.realmFlow`): the proof's realm is created

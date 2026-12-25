@@ -39,6 +39,9 @@ EXT_SET = ["--set", "identityProvider.mode=external",
            "--set", "identityProvider.external.clientId=child-acme.one-os",
            "--set", "identityProvider.external.group=/child:acme.one:member",
            "--set", "identityProvider.external.sessionSeconds=1800"] if EXTERNAL else []
+# CSSO_CONSOLE_ACR=<level> (with CSSO_MODE=external): the CR with the console check on, validated against the same schemas (the Horizon raw map must take AUTHENTICATION_PLUGINS).
+if EXTERNAL and os.environ.get("CSSO_CONSOLE_ACR"):
+    EXT_SET += ["--set", "openstack.consoleRequiresAcr=" + os.environ["CSSO_CONSOLE_ACR"]]
 r0 = subprocess.run(["helm", "template", "t", chart, "--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=acme-krateo.krateo.dev",
                      "--set", "tenantUser.username=" + ("" if EXTERNAL else "example-user"), "--set", "openstack.project=example-project",
                      "--set", "mfa.username=example-user", "--set", "mfa.adminGroup=example-admins",

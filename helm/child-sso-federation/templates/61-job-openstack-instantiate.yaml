@@ -1,3 +1,5 @@
+{{- /* openstack.consoleRequiresAcr is checked here, before the instantiate switch: a level set where this chart does not write the Openstack object is refused, not ignored. */ -}}
+{{- $_ := include "child-sso.openstack.consoleRequiresAcr" . }}
 {{- if .Values.openstack.instantiate }}
 {{- $ns := include "child-sso.namespace" . }}
 {{- $sa := "csso-openstack-instantiate" }}
@@ -66,6 +68,23 @@
 {{- $horizonCA = printf "            ca_bundle_ref:\n              kind: %s\n              name: %s\n              key: %s\n" ($caE.kind | quote) ($caE.name | quote) ($caE.key | quote) }}
 {{- end }}
 {{- $cr = $cr | replace "__HORIZON_CA__" $horizonCA }}
+{{- /* openstack.consoleRequiresAcr (external mode only; the helper refuses otherwise): the two browser locations of Keystone ask for the level, and
+       Horizon accepts only a token. Exactly two locations must change and the plugin line must find its anchor, or the render fails. */ -}}
+{{- $consoleAcr := include "child-sso.openstack.consoleRequiresAcr" . }}
+{{- if $consoleAcr }}
+{{- $locRe := "(<Location ~ \"[^\"]*/websso[^\"]*\">\\n\\s*)Require valid-user" }}
+{{- if ne (len (regexFindAll $locRe $cr -1)) 2 }}{{ fail "openstack.consoleRequiresAcr: files/openstack-cr-external.yaml must carry exactly two websso locations with Require valid-user" }}{{ end }}
+{{- /* every browser location of the file must be one of the two just counted: no other websso location may exist */ -}}
+{{- if ne (len (regexFindAll "<Location[^>]*websso" $cr -1)) 2 }}{{ fail "openstack.consoleRequiresAcr: files/openstack-cr-external.yaml carries a websso location this chart does not change; every websso location must ask for the level" }}{{ end }}
+{{- $cr = regexReplaceAll $locRe $cr (printf "${1}Require claim acr:%s" $consoleAcr) }}
+{{- /* the same value as an ordinary setting of the Openstack object (spec.console.requiresAcr, openstack 0.3.83 or later: older releases refuse the field) */ -}}
+{{- $lblAnchor := "    label: Open the OpenStack console\n" }}
+{{- if ne (len (splitList $lblAnchor $cr)) 2 }}{{ fail "openstack.consoleRequiresAcr: the console label anchor is not in files/openstack-cr-external.yaml" }}{{ end }}
+{{- $cr = $cr | replace $lblAnchor (printf "%s    requiresAcr: %s\n" $lblAnchor ($consoleAcr | quote)) }}
+{{- $pAnchor := "                WEBSSO_USE_HTTP_REFERER: 0\n" }}
+{{- if ne (len (splitList $pAnchor $cr)) 2 }}{{ fail "openstack.consoleRequiresAcr: the WEBSSO_USE_HTTP_REFERER anchor is not in files/openstack-cr-external.yaml" }}{{ end }}
+{{- $cr = $cr | replace $pAnchor (printf "%s                AUTHENTICATION_PLUGINS: [\"openstack_auth.plugin.token.TokenPlugin\"]\n" $pAnchor) }}
+{{- end }}
 {{- end }}
 {{- /* openstack.auditNotifications.enabled: Keystone writes its CADF audit records (sign-in with outcome, role grants) to its own log.
        Both parts are needed: the notification driver, and a logger for oslo.messaging.notification (without the logger no record appears).
@@ -99,7 +118,7 @@ metadata:
 rules:
   - apiGroups: ["composition.krateo.io"]
     resources: ["openstacks"]
-    verbs: [{{ if or .Values.openstack.adoptExisting .Values.openstack.reconcileOwnedFields }}"get", "list", "create", "patch"{{ else }}"get", "list", "create"{{ end }}]
+    verbs: [{{ if or .Values.openstack.adoptExisting .Values.openstack.reconcileOwnedFields .Values.openstack.reconcileConsole }}"get", "list", "create", "patch"{{ else }}"get", "list", "create"{{ end }}]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -124,15 +143,42 @@ subjects:
 {{- /* The script never writes to an existing CR unless openstack.reconcileOwnedFields: then, and only then, it carries the reconcile function
        and calls it after create, on a CR that is ours, and after the label-only adoption. */ -}}
 {{- $reconcile := .Values.openstack.reconcileOwnedFields | default false }}
+{{- /* openstack.reconcileConsole: the console's second factor on an EXISTING object (files/reconcile-console.sh), its own switch: the audit-field
+       reconcile above is a separate decision and its text is not touched when this is false. */ -}}
+{{- $rc := .Values.openstack.reconcileConsole | default false }}
+{{- $any := or $reconcile $rc }}
 {{- $finish := `finish() {
   echo "[openstack-instantiate] openstack.reconcileOwnedFields is false: the owned fields of the CR are not looked at"
   exit 0
 }` }}
+{{- if and (include "child-sso.openstack.consoleRequiresAcr" .) (not $rc) }}
+{{- /* a level is set but the console step is off: said in the log, only then (the script is byte-identical otherwise) */ -}}
+{{- $finish = `finish() {
+  echo "[openstack-instantiate] openstack.reconcileOwnedFields is false: the owned fields of the CR are not looked at"
+  echo "[openstack-instantiate] openstack.consoleRequiresAcr is set: it is in the CR only when this Job CREATED it. An existing CR is not changed (set openstack.reconcileConsole to true to change it)"
+  exit 0
+}` }}
+{{- end }}
 {{- if $reconcile }}
 {{- $finish = `finish() {
   csso_reconcile_owned "$WANT" /manifests/owned-fields.json "$NS" openstack "$OS_RES" || exit 1
   exit 0
 }` }}
+{{- end }}
+{{- if $rc }}
+{{-   if $reconcile }}
+{{-     $finish = `finish() {
+  csso_reconcile_owned "$WANT" /manifests/owned-fields.json "$NS" openstack "$OS_RES" || exit 1
+  csso_reconcile_console "$CONSOLE_ACR" "$NS" openstack "$OS_RES" || exit 1
+  exit 0
+}` }}
+{{-   else }}
+{{-     $finish = `finish() {
+  echo "[openstack-instantiate] openstack.reconcileOwnedFields is false: the owned fields of the CR are not looked at"
+  csso_reconcile_console "$CONSOLE_ACR" "$NS" openstack "$OS_RES" || exit 1
+  exit 0
+}` }}
+{{-   end }}
 {{- end }}
 {{- $script := printf `set -eu
 NS="%[1]s"
@@ -173,9 +219,12 @@ if [ -z "$have" ] && [ "$ADOPT" = "true" ]; then
 fi
 echo "[openstack-instantiate] an Openstack CR 'openstack' exists in $NS that this chart did not create ($KEY is '${have:-absent}'); the federation settings were NOT applied. Delete it so this job can create it, or, if an older version of this job created it, set openstack.adoptExisting=true to label it as ours (an assertion by the operator; the spec is not changed)" >&2
 exit 1
-` $ns (.Values.openstack.adoptExisting | default false | toString) (include "child-sso.openstack.compositionVersion" . | trimPrefix "composition.krateo.io/") (int .Values.waitTimeoutSeconds) (ternary "on" "off" (.Values.openstack.auditNotifications.enabled | default false)) $finish ($reconcile | toString) }}
-{{- if $reconcile }}
-{{- $script = printf "%s\n%s\n%s" (.Files.Get "files/lib-kube.sh") (.Files.Get "files/reconcile-owned.sh") $script }}
+` $ns (.Values.openstack.adoptExisting | default false | toString) (include "child-sso.openstack.compositionVersion" . | trimPrefix "composition.krateo.io/") (int .Values.waitTimeoutSeconds) (ternary "on" "off" (.Values.openstack.auditNotifications.enabled | default false)) $finish ($any | toString) }}
+{{- if $any }}
+{{-   $parts := list (.Files.Get "files/lib-kube.sh") }}
+{{-   if $reconcile }}{{ $parts = append $parts (.Files.Get "files/reconcile-owned.sh") }}{{ end }}
+{{-   if $rc }}{{ $parts = concat (list (printf "CONSOLE_ACR=%s" (include "child-sso.openstack.consoleRequiresAcr" . | quote))) $parts (list (.Files.Get "files/reconcile-console.sh")) }}{{ end }}
+{{-   $script = join "\n" (append $parts $script) }}
 {{- else }}
 {{- $script = printf "%s\n%s" (.Files.Get "files/lib-kube.sh") $script }}
 {{- end }}
