@@ -130,12 +130,13 @@ subjects:
 }` }}
 {{- if $reconcile }}
 {{- $finish = `finish() {
-  csso_reconcile_owned "$WANT" /manifests/owned-fields.json "$NS" openstack || exit 1
+  csso_reconcile_owned "$WANT" /manifests/owned-fields.json "$NS" openstack "$OS_RES" || exit 1
   exit 0
 }` }}
 {{- end }}
 {{- $script := printf `set -eu
 NS="%[1]s"
+OS_RES="openstacks.%[3]s.composition.krateo.io"
 ADOPT="%[2]s"
 WANT="%[5]s"
 WANT_RECONCILE="%[7]s"
@@ -144,7 +145,7 @@ KEY="krateo.io/created-by"
 VAL="child-sso-federation"
 # An object that is there and ours, with nothing to reconcile, ends the Job at once as it always did, without waiting for the platform to serve
 # the version this chart names (a platform that has moved on and no longer serves it must not turn that success into a timeout).
-if [ "$WANT_RECONCILE" != "true" ] && [ "$(kubectl -n "$NS" get openstack openstack -o jsonpath='{.metadata.labels.krateo\.io/created-by}' 2>/dev/null || true)" = "$VAL" ]; then
+if [ "$WANT_RECONCILE" != "true" ] && [ "$(kubectl -n "$NS" get "$OS_RES" openstack -o jsonpath='{.metadata.labels.krateo\.io/created-by}' 2>/dev/null || true)" = "$VAL" ]; then
   echo "[openstack-instantiate] Openstack CR already exists and carries $KEY=$VAL; openstack.reconcileOwnedFields is false: nothing to do"
   exit 0
 fi
@@ -160,14 +161,14 @@ case "$out" in
   *AlreadyExists*) ;;
   *) echo "[openstack-instantiate] create failed: $out" >&2; exit 1 ;;
 esac
-have=$(kubectl -n "$NS" get openstack openstack -o jsonpath='{.metadata.labels.krateo\.io/created-by}')
+have=$(kubectl -n "$NS" get "$OS_RES" openstack -o jsonpath='{.metadata.labels.krateo\.io/created-by}')
 if [ "$have" = "$VAL" ]; then
   echo "[openstack-instantiate] Openstack CR already exists and carries $KEY=$VAL — its spec is not replaced (fernet-safe)"
   finish
 fi
 if [ -z "$have" ] && [ "$ADOPT" = "true" ]; then
   echo "[openstack-instantiate] openstack.adoptExisting=true: the existing Openstack CR has no $KEY label; adding the label only (no spec change)"
-  kubectl -n "$NS" label openstack openstack "$KEY=$VAL"
+  kubectl -n "$NS" label "$OS_RES" openstack "$KEY=$VAL"
   finish
 fi
 echo "[openstack-instantiate] an Openstack CR 'openstack' exists in $NS that this chart did not create ($KEY is '${have:-absent}'); the federation settings were NOT applied. Delete it so this job can create it, or, if an older version of this job created it, set openstack.adoptExisting=true to label it as ours (an assertion by the operator; the spec is not changed)" >&2
