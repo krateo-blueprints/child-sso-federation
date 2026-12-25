@@ -48,7 +48,7 @@ csso_reconcile_console() {
   elif [ -n "$_lvl" ] && [ "$_got" != "$_lvl" ]; then
     echo "[console] after the change the Keystone text does not ask for $_lvl in exactly two browser locations with exactly one active Require line each: NOT applied; the text is not the one this chart writes" >&2; return 1
   fi
-  _chg=0
+  _chg=0; _wrote=0
   if [ "$_has" = true ] && [ "$_ch" = true ]; then
     _chg=1
     if [ -n "$_lvl" ]; then echo "[console] wsgi_keystone: the two browser locations will ask for acr:$_lvl"; else echo "[console] wsgi_keystone: the two browser locations go back to Require valid-user"; fi
@@ -61,7 +61,7 @@ csso_reconcile_console() {
   if [ -z "$_lvl" ] && [ -n "$_scur" ]; then
     _sp='/spec/console/requiresAcr'
     if _o=$(kubectl -n "$_ns" patch "$_res" "$_nm" --field-manager="$_mgr" --type=json -p "$(jq -nc --arg ptr "$_sp" --arg v "$_scur" '[{op: "test", path: $ptr, value: $v}, {op: "remove", path: $ptr}]')" 2>&1)
-    then echo "[console] spec.console.requiresAcr: removed (it held $_scur)"
+    then echo "[console] spec.console.requiresAcr: removed (it held $_scur)"; _wrote=1
     else
       case "$_o" in
         *"test failed"*|*"the server rejected our request"*)
@@ -77,7 +77,7 @@ csso_reconcile_console() {
     if [ "$_have_pl" = "$_tok" ]; then
       _ptr='/spec/componentValues/horizon/conf/horizon/local_settings/config/raw/AUTHENTICATION_PLUGINS'
       if _o=$(kubectl -n "$_ns" patch "$_res" "$_nm" --field-manager="$_mgr" --type=json -p "$(jq -nc --arg ptr "$_ptr" --argjson v "$_tok" '[{op: "test", path: $ptr, value: $v}, {op: "remove", path: $ptr}]')" 2>&1)
-      then echo "[console] AUTHENTICATION_PLUGINS: removed (it still was the token plugin only)"
+      then echo "[console] AUTHENTICATION_PLUGINS: removed (it still was the token plugin only)"; _wrote=1
       else
         case "$_o" in
           *"test failed"*|*"the server rejected our request"*)
@@ -96,6 +96,6 @@ csso_reconcile_console() {
     fi
   fi
   _rv1=$(kubectl -n "$_ns" get "$_res" "$_nm" -o jsonpath='{.metadata.resourceVersion}')
-  if [ "$_rv0" = "$_rv1" ]; then echo "[console] the Openstack CR was not changed (resourceVersion $_rv1)"
+  if [ "$_chg" != 1 ] && [ "$_wrote" != 1 ]; then echo "[console] nothing to change: this step changed nothing (the object's resourceVersion is $_rv1; a controller may move it by itself)"
   else echo "[console] the Openstack CR was changed (resourceVersion $_rv0 -> $_rv1): Keystone and Horizon restart once; open Horizon sessions survive it and end with their Keystone token or when the session at the identity provider is ended"; fi
 }
