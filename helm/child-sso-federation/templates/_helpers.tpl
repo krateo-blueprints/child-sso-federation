@@ -95,6 +95,14 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- printf "composition.krateo.io/v%s" (replace "." "-" $v) -}}
 {{- end -}}
 
+{{/* "Is this Openstack release MIN or later": "true" or "". An empty or malformed version answers "" (never a template error): the sentences of
+     child-sso.openstack.compositionVersion ("is required", "is not a release version X.Y.Z") are the only thing that refuses it.
+     Input: dict "v" <version> "min" <X.Y.Z>. */}}
+{{- define "child-sso.openstack.atLeast" -}}
+{{- $v := .v | default "" | toString -}}
+{{- if and (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+$" $v) (semverCompare (printf ">=%s" .min) $v) -}}true{{- end -}}
+{{- end -}}
+
 {{/* -------- openstack.caBundleRef: a private CA for the identity provider, by NAME only --------
      Empty (the default): nothing is set. Set: {kind, name, key} of a ConfigMap or Secret in the Openstack object's namespace that holds the
      CA certificate (PEM). The chart never reads or copies the bundle: it passes the reference into the Openstack object, at both places the

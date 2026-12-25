@@ -92,8 +92,8 @@
        0.3.79 verbatim into local_settings (Python text, so a string carries its own quotes), from 0.3.80 as JSON (a plain YAML string).
        The Keystone side needs nothing new: the protocol's own WebSSO path is guarded by the same Apache blocks as the identity provider's
        path (both are in both CR files, untouched here), and the issuer is already the identity provider's remote_id. */ -}}
-{{- $t := ternary "true" "\"True\"" (semverCompare ">=0.3.80" .Values.openstack.compositionVersion) }}
-{{- $sq := ternary "" "'" (semverCompare ">=0.3.80" .Values.openstack.compositionVersion) }}
+{{- $t := ternary "true" "\"True\"" (not (empty (include "child-sso.openstack.atLeast" (dict "v" .Values.openstack.compositionVersion "min" "0.3.80")))) }}
+{{- $sq := ternary "" "'" (not (empty (include "child-sso.openstack.atLeast" (dict "v" .Values.openstack.compositionVersion "min" "0.3.80")))) }}
 {{- /* the console address the CR file writes (empty when it writes none): what an OFF switch puts back (openstack.console.websso.reconcile) */ -}}
 {{- $urlOff := regexFind "(?m)^    url: \"[^\"]*\"" $cr | trimPrefix "    url: " | trimAll "\"" }}
 {{- if .Values.openstack.console.websso.enabled }}
@@ -247,7 +247,7 @@ exit 1
 {{-   $pre := list }}
 {{-   if $rc }}{{ $pre = append $pre (printf "CONSOLE_ACR=%s" (include "child-sso.openstack.consoleRequiresAcr" . | quote)) }}{{ end }}
 {{-   if $rw }}
-{{-     $wsKeys := ternary (dict "WEBSSO_DEFAULT_REDIRECT" true "WEBSSO_DEFAULT_REDIRECT_PROTOCOL" "openid" "WEBSSO_DEFAULT_REDIRECT_REGION" (printf "https://%s/v3" $keystone) "WEBSSO_DEFAULT_REDIRECT_LOGOUT" (printf "https://%s/" (include "child-sso.host.portal" .))) (dict "WEBSSO_DEFAULT_REDIRECT" "True" "WEBSSO_DEFAULT_REDIRECT_PROTOCOL" "'openid'" "WEBSSO_DEFAULT_REDIRECT_REGION" (printf "'https://%s/v3'" $keystone) "WEBSSO_DEFAULT_REDIRECT_LOGOUT" (printf "'https://%s/'" (include "child-sso.host.portal" .))) (semverCompare ">=0.3.80" .Values.openstack.compositionVersion) }}
+{{-     $wsKeys := ternary (dict "WEBSSO_DEFAULT_REDIRECT" true "WEBSSO_DEFAULT_REDIRECT_PROTOCOL" "openid" "WEBSSO_DEFAULT_REDIRECT_REGION" (printf "https://%s/v3" $keystone) "WEBSSO_DEFAULT_REDIRECT_LOGOUT" (printf "https://%s/" (include "child-sso.host.portal" .))) (dict "WEBSSO_DEFAULT_REDIRECT" "True" "WEBSSO_DEFAULT_REDIRECT_PROTOCOL" "'openid'" "WEBSSO_DEFAULT_REDIRECT_REGION" (printf "'https://%s/v3'" $keystone) "WEBSSO_DEFAULT_REDIRECT_LOGOUT" (printf "'https://%s/'" (include "child-sso.host.portal" .))) (not (empty (include "child-sso.openstack.atLeast" (dict "v" .Values.openstack.compositionVersion "min" "0.3.80")))) }}
 {{-     $pre = concat $pre (list (printf "WS_ON=%s" (ternary "true" "false" (default false .Values.openstack.console.websso.enabled))) (printf "WS_JSON=%s" ($wsKeys | toJson | quote)) (printf "WS_URL_OFF=%s" ($urlOff | quote)) (printf "WS_URL_PREFIX=%s" (printf "https://%s/auth/switch/" (include "child-sso.host.horizon" .) | quote))) }}
 {{-   end }}
 {{-   if $pre }}{{ $parts = concat (list (join "\n" $pre)) $parts }}{{ end }}
