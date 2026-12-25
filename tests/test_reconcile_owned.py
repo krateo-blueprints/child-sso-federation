@@ -91,7 +91,7 @@ class Off(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("FAILED", r.stderr); self.assertIn("Forbidden", r.stderr)
         self.assertIn("NOT switched off", r.stderr)
-        self.assertIn("not changed", r.stdout)       # the honest last line: nothing was removed
+        self.assertIn("changed nothing", r.stdout)       # the honest last line: nothing was removed
 
     def test_failed_test_is_left_alone_exit_0_and_named(self):
         # the object looks removable when read, the guard's test then fails (the value changed meanwhile), and the re-read shows the declared value
@@ -110,7 +110,7 @@ class Off(unittest.TestCase):
             d[f["path"][-1]] = "other"
         r, _ = self.run_off(o)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("not changed", r.stdout); self.assertNotIn("was changed", r.stdout)
+        self.assertIn("changed nothing", r.stdout); self.assertNotIn("was changed", r.stdout)
 
     def test_a_path_still_declared_after_a_silent_failure_ends_with_1(self):
         # a patch that "succeeds" but removes nothing: the final read must catch it
