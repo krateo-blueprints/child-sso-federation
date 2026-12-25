@@ -1,0 +1,68 @@
+suite: the project binding of tenant namespaces
+templates:
+  - templates/76-tenant-project-binding-policy.yaml
+set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  baseHost: tenant.example.com
+  openstack.project: p
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: off by default, nothing is rendered
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: on, one GeneratingPolicy that writes one ConfigMap per tenant namespace, in place, never deleting
+    set:
+      tenantProjectBinding.enabled: true
+    documentSelector: {path: kind, value: GeneratingPolicy}
+    asserts:
+      - equal: {path: spec.evaluation.synchronize.enabled, value: false}
+      - equal: {path: spec.useServerSideApply, value: true}
+      - matchRegex: {path: 'spec.variables[0].expression', pattern: '"name": "project-binding-" \+ object\.metadata\.name'}
+      - matchRegex: {path: 'spec.variables[0].expression', pattern: '"neutronConfiguration": "neutron-config"'}
+      - matchRegex: {path: 'spec.variables[0].expression', pattern: '"ownerReferences": \[\{"apiVersion": "v1", "kind": "Namespace", "name": object\.metadata\.name, "uid": object\.metadata\.uid\}\]'}
+      - matchRegex: {path: 'spec.matchConditions[0].expression', pattern: 'labels\[\?"krateo\.io/tenant"\]\.orValue\(""\) == "true"'}
+      - equal: {path: 'spec.matchConstraints.resourceRules[0].operations', value: [CREATE, UPDATE]}
+      - matchRegex: {path: 'spec.matchConditions[0].expression', pattern: 'request\.\?operation\.orValue\("CREATE"\) == "CREATE"'}
+      - matchRegex: {path: 'spec.matchConditions[0].expression', pattern: 'oldObject\.\?metadata\.labels\[\?"krateo\.io/tenant"\]\.orValue\(""\) != "true"'}
+  - it: the cluster-wide role only reads namespaces, it has no ConfigMap rule
+    set:
+      tenantProjectBinding.enabled: true
+    documentSelector: {path: kind, value: ClusterRole}
+    asserts:
+      - lengthEqual: {path: rules, count: 1}
+      - equal: {path: 'rules[0].resources', value: [namespaces]}
+      - equal: {path: 'rules[0].verbs', value: [get, list, watch]}
+  - it: ConfigMaps are written through a Role in the release namespace only, without delete
+    set:
+      tenantProjectBinding.enabled: true
+    documentSelector: {path: kind, value: Role}
+    asserts:
+      - equal: {path: metadata.namespace, value: krateo-system}
+      - equal: {path: 'rules[0].resources', value: [configmaps]}
+      - notContains: {path: 'rules[0].verbs', content: delete}
+      - contains: {path: 'rules[0].verbs', content: create}
+  - it: the Role is bound to the background controller's account, which is a value
+    set:
+      tenantProjectBinding.enabled: true
+      tenantProjectBinding.rbac.backgroundController.name: bg
+      tenantProjectBinding.rbac.backgroundController.namespace: kv
+    documentSelector: {path: kind, value: RoleBinding}
+    asserts:
+      - equal: {path: 'subjects[0].name', value: bg}
+      - equal: {path: 'subjects[0].namespace', value: kv}
+      - equal: {path: roleRef.name, value: tenant-project-binding}
+  - it: with aggregation off, no ClusterRole is rendered and the Role stays
+    set:
+      tenantProjectBinding.enabled: true
+      tenantProjectBinding.rbac.aggregateToKyverno: false
+    asserts:
+      - hasDocuments: {count: 3}
+      - notEqual: {path: kind, value: ClusterRole}
+        documentIndex: 1
+  - it: a label without = stops the render
+    set:
+      tenantProjectBinding.enabled: true
+      tenantProjectBinding.tenantLabel: nolabel
+    asserts:
+      - failedTemplate: {errorPattern: 'does not match pattern'}

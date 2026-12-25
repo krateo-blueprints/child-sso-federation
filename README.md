@@ -579,6 +579,10 @@ instance must not use the default groups: the platform instance owns them. The C
 `openstack-neutron-operator-kog` and `openstack-cinder-provider-kog` are shared by name with any other install of those
 KOGs.
 
+## Tenant project binding
+
+With `tenantProjectBinding.enabled`, a tenant namespace (the label in `tenantProjectBinding.tenantLabel`) gets a ConfigMap `project-binding-<namespace>` in this release's namespace. It names the provider configurations of the namespace's project, written by this policy; a tenant's own rights end at its namespace, so it can't change it. It is written when the namespace is created with the label, and again when the label arrives or changes to the tenant value; any other change of a namespace triggers nothing. If the label is taken away the binding stays until the namespace goes (only the platform sets this label). The ConfigMap is owned by its Namespace, so deleting the namespace deletes it. The policy's write access goes to the account in `tenantProjectBinding.rbac.backgroundController` (default `kyverno-background-controller` in namespace `kyverno`, the account Kyverno's chart creates for a release and namespace named `kyverno`). Kyverno's chart already lets its background controller write ConfigMaps in every namespace, so this Role and RoleBinding are not what makes the policy work on that chart; they keep it working on a Kyverno that does not grant that. If Kyverno runs under another release name or namespace, set both values.
+
 ## Platform and tenant neutron instances
 
 Off by default (`openstack.platformNeutron.enabled: false`; a default render, and a render with only

@@ -98,7 +98,7 @@ csso_reconcile_owned() {
         _i=$((_i + 1))
       done
       _rv1=$(kubectl -n "$_ns" get "$_res" "$_nm" -o jsonpath='{.metadata.resourceVersion}')
-      if [ "$_rv0" = "$_rv1" ]; then echo "[reconcile] the Openstack CR was not changed (resourceVersion $_rv1): nothing of ours was left to remove"
+      if [ "$_removed" != 1 ]; then echo "[reconcile] nothing of ours was left to remove: this step changed nothing (the object's resourceVersion is $_rv1; a controller may move it by itself)"
       else echo "[reconcile] the Openstack CR was changed (resourceVersion $_rv0 -> $_rv1): Keystone will roll one pod and the control plane restarts once"; fi
       [ "$_bad" = 0 ] || { echo "[reconcile] the owned fields were NOT all removed; ending with an error" >&2; return 1; }
       ;;
