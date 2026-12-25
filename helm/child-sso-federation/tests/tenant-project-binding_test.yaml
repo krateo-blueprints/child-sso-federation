@@ -22,6 +22,9 @@ tests:
       - matchRegex: {path: 'spec.variables[0].expression', pattern: '"neutronConfiguration": "neutron-config"'}
       - matchRegex: {path: 'spec.variables[0].expression', pattern: '"ownerReferences": \[\{"apiVersion": "v1", "kind": "Namespace", "name": object\.metadata\.name, "uid": object\.metadata\.uid\}\]'}
       - matchRegex: {path: 'spec.matchConditions[0].expression', pattern: 'labels\[\?"krateo\.io/tenant"\]\.orValue\(""\) == "true"'}
+      - equal: {path: 'spec.matchConstraints.resourceRules[0].operations', value: [CREATE, UPDATE]}
+      - matchRegex: {path: 'spec.matchConditions[0].expression', pattern: 'request\.\?operation\.orValue\("CREATE"\) == "CREATE"'}
+      - matchRegex: {path: 'spec.matchConditions[0].expression', pattern: 'oldObject\.\?metadata\.labels\[\?"krateo\.io/tenant"\]\.orValue\(""\) != "true"'}
   - it: on, the background controller may read namespaces and write ConfigMaps, and has no delete verb
     set:
       tenantProjectBinding.enabled: true
