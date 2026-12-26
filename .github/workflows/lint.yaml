@@ -144,13 +144,17 @@ jobs:
           v="composition.krateo.io/v${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]}"
           { echo "OPENSTACK_API_VERSION=$v"; echo "OPENSTACK_CHART_VERSION=$ver"; echo "OPENSTACK_BLUEPRINT_REF=$ver"; } >> "$GITHUB_ENV"
           echo "pinned openstack $ver ($v)"
+      - name: the download helper retries a 503, ends at once on a 404 and refuses a broken archive (hack/test-gh-fetch.sh)
+        run: bash hack/test-gh-fetch.sh
       - name: validate the rendered Openstack CR against the blueprint schema
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           pip install --quiet jsonschema pyyaml
           sed -i "s/CHART_VERSION/0.0.0/g" helm/child-sso-federation/Chart.yaml
-          curl -fsSL "https://raw.githubusercontent.com/krateo-blueprints/krateo-openstack-blueprint/${OPENSTACK_BLUEPRINT_REF}/blueprints/openstack/chart/values.schema.json" -o "$RUNNER_TEMP/openstack.schema.json"
-          curl -fsSL "https://raw.githubusercontent.com/krateo-blueprints/krateo-openstack-blueprint/${OPENSTACK_BLUEPRINT_REF}/blueprints/horizon/chart/values.schema.json" -o "$RUNNER_TEMP/horizon.schema.json"
+          bash hack/gh-fetch.sh file krateo-blueprints/krateo-openstack-blueprint "$OPENSTACK_BLUEPRINT_REF" blueprints/openstack/chart/values.schema.json "$RUNNER_TEMP/openstack.schema.json"
+          bash hack/gh-fetch.sh file krateo-blueprints/krateo-openstack-blueprint "$OPENSTACK_BLUEPRINT_REF" blueprints/horizon/chart/values.schema.json "$RUNNER_TEMP/horizon.schema.json"
           # The umbrella chart, pulled anonymously. If the registry refuses that, fall back to the repo
           # at the pinned commit with its CHART_VERSION placeholder stamped.
           mkdir -p "$RUNNER_TEMP/umbrella"
@@ -158,7 +162,7 @@ jobs:
             UMBRELLA="$RUNNER_TEMP/umbrella/openstack-${OPENSTACK_CHART_VERSION}.tgz"
           else
             echo "::warning::anonymous helm pull failed; using the repository at ${OPENSTACK_BLUEPRINT_REF}"
-            curl -fsSL "https://codeload.github.com/krateo-blueprints/krateo-openstack-blueprint/tar.gz/${OPENSTACK_BLUEPRINT_REF}" | tar xz -C "$RUNNER_TEMP/umbrella"
+            bash hack/gh-fetch.sh tarball krateo-blueprints/krateo-openstack-blueprint "$OPENSTACK_BLUEPRINT_REF" "$RUNNER_TEMP/umbrella"
             UMBRELLA="$(ls -d "$RUNNER_TEMP"/umbrella/*/blueprints/openstack/chart)"
             sed -i "s/CHART_VERSION/${OPENSTACK_CHART_VERSION}/" "$UMBRELLA/Chart.yaml"
           fi
@@ -185,6 +189,8 @@ jobs:
         with:
           python-version: "3.12"
       - name: render the receiver settings through the horizon chart
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           pip install --quiet jsonschema pyyaml
@@ -193,7 +199,7 @@ jobs:
           echo "validating against the horizon chart of openstack ${OPENSTACK_BLUEPRINT_TAG}"
           sed -i "s/CHART_VERSION/0.0.0/g" helm/child-sso-federation/Chart.yaml
           mkdir -p "$RUNNER_TEMP/bp"
-          curl -fsSL "https://codeload.github.com/krateo-blueprints/krateo-openstack-blueprint/tar.gz/${OPENSTACK_BLUEPRINT_TAG}" | tar xz -C "$RUNNER_TEMP/bp"
+          bash hack/gh-fetch.sh tarball krateo-blueprints/krateo-openstack-blueprint "$OPENSTACK_BLUEPRINT_TAG" "$RUNNER_TEMP/bp"
           root="$(ls -d "$RUNNER_TEMP"/bp/*)"
           sed -i "s/CHART_VERSION/${OPENSTACK_BLUEPRINT_TAG}/" "$root/blueprints/horizon/chart/Chart.yaml" "$root/charts/helm-toolkit/Chart.yaml"
           (cd "$root/blueprints/horizon/chart" && helm dependency build)
@@ -267,6 +273,8 @@ jobs:
           python-version: "3.12"
       - run: pip install --quiet jsonschema pyyaml
       - name: validate the operator objects against the pinned operators' schemas
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           sed -i "s/CHART_VERSION/0.0.0/g" helm/child-sso-federation/Chart.yaml
@@ -274,5 +282,5 @@ jobs:
           # in both identity provider modes; the parts that schema leaves free-form are listed in the output, not checked.
           ver="$(sed -n 's|^  compositionVersion: "\([0-9]*\.[0-9]*\.[0-9]*\)"$|\1|p' helm/child-sso-federation/ci/render-values.yaml)"
           [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::cannot read openstack.compositionVersion from ci/render-values.yaml"; exit 1; }
-          curl -fsSL "https://raw.githubusercontent.com/krateo-blueprints/krateo-openstack-blueprint/${ver}/blueprints/openstack/chart/values.schema.json" -o "$RUNNER_TEMP/openstack.schema.json"
+          bash hack/gh-fetch.sh file krateo-blueprints/krateo-openstack-blueprint "$ver" blueprints/openstack/chart/values.schema.json "$RUNNER_TEMP/openstack.schema.json"
           python3 -I hack/validate-operator-objects.py helm/child-sso-federation - "$RUNNER_TEMP/openstack.schema.json"

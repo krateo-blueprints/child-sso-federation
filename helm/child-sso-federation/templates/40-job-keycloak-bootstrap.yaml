@@ -59,7 +59,7 @@ CID=$(curl -fsS -H "$AUTH" "$KC/admin/realms/master/clients?clientId=krateo-kog"
 if [ -z "$CID" ]; then
   curl -fsS -X POST -H "$AUTH" -H 'Content-Type: application/json' \
     "$KC/admin/realms/master/clients" \
-    -d '{"clientId":"krateo-kog","enabled":true,"protocol":"openid-connect","publicClient":false,"serviceAccountsEnabled":true,"standardFlowEnabled":false,"clientAuthenticatorType":"client-secret"}'
+    -d '{"clientId":"krateo-kog","enabled":true,"protocol":"openid-connect","publicClient":false,"serviceAccountsEnabled":true,"standardFlowEnabled":false,"clientAuthenticatorType":"client-secret","attributes":{"oauth2.device.authorization.grant.enabled":"false","oidc.ciba.grant.enabled":"false"}}'
   CID=$(curl -fsS -H "$AUTH" "$KC/admin/realms/master/clients?clientId=krateo-kog" | jq -r '.[0].id')
 fi
 echo "[keycloak-bootstrap] granting master admin role to the service account"

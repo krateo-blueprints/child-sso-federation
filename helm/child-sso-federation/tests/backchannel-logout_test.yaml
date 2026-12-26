@@ -21,10 +21,10 @@ tests:
     asserts:
       - notMatchRegex:
           path: data["realm.yaml"]
-          pattern: "backchannel|frontchannelLogout|attributes:"
+          pattern: "backchannel|frontchannelLogout"
       - matchRegex:
           path: data["realm.yaml"]
-          pattern: 'webOrigins:\n    - "https://keystone\.tenant\.example\.com"$'
+          pattern: 'webOrigins:\n    - "https://keystone\.tenant\.example\.com"\n  attributes:\n    oauth2\.device\.authorization\.grant\.enabled: "false"\n    oidc\.ciba\.grant\.enabled: "false"$'
   - it: off by default - the declared mapping carries no user id and no OIDC-sub
     template: templates/10-job-preflight-image-freshness.yaml
     documentSelector:
@@ -58,7 +58,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["realm.yaml"]
-          pattern: 'clientId: keystone\n(.*\n)*  frontchannelLogout: false\n  attributes:\n    backchannel\.logout\.url: "http://horizon-int\.krateo-system\.svc:80/auth/backchannel-logout/"\n    backchannel\.logout\.session\.required: "true"$'
+          pattern: 'clientId: keystone\n(.*\n)*  frontchannelLogout: false\n  attributes:\n    backchannel\.logout\.url: "http://horizon-int\.krateo-system\.svc:80/auth/backchannel-logout/"\n    backchannel\.logout\.session\.required: "true"\n    oauth2\.device\.authorization\.grant\.enabled: "false"\n    oidc\.ciba\.grant\.enabled: "false"$'
   - it: on - the receiver URL follows the chart namespace
     set:
       keystone.backchannelLogout.enabled: true
@@ -84,7 +84,7 @@ tests:
           pattern: 'clientId: krateo-authn\n(  [^\n]*\n)*---'
       - notMatchRegex:
           path: data["realm.yaml"]
-          pattern: 'clientId: krateo-authn\n(  [^\n]*\n)*  (attributes|frontchannelLogout)'
+          pattern: 'clientId: krateo-authn\n(  [^\n]*\n)*  (backchannel|frontchannelLogout)'
   - it: on - the declared mapping sets the user id from OIDC-sub and keeps name and email
     set:
       keystone.backchannelLogout.enabled: true

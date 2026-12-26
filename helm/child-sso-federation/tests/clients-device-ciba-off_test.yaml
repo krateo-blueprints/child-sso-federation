@@ -1,0 +1,49 @@
+suite: the clients the release creates switch off the device authorization grant and the CIBA grant
+templates:
+  - templates/50-job-realm-apply.yaml
+  - templates/40-job-keycloak-bootstrap.yaml
+set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: krateo-authn and keystone carry both attributes as quoted strings, with the back-channel switch off
+    template: templates/50-job-realm-apply.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["realm.yaml"]
+          pattern: 'clientId: krateo-authn\n(  [^\n]*\n)*  attributes:\n    oauth2\.device\.authorization\.grant\.enabled: "false"\n    oidc\.ciba\.grant\.enabled: "false"\n---'
+      - matchRegex:
+          path: data["realm.yaml"]
+          pattern: 'clientId: keystone\n(  [^\n]*\n)*  attributes:\n    oauth2\.device\.authorization\.grant\.enabled: "false"\n    oidc\.ciba\.grant\.enabled: "false"$'
+      - notMatchRegex:
+          path: data["realm.yaml"]
+          pattern: "backchannel|frontchannelLogout"
+  - it: with the back-channel switch on, keystone carries the receiver settings and both attributes
+    set:
+      keystone.backchannelLogout.enabled: true
+    template: templates/50-job-realm-apply.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["realm.yaml"]
+          pattern: 'clientId: keystone\n(  [^\n]*\n)*  frontchannelLogout: false\n  attributes:\n    backchannel\.logout\.url: "[^\n]*"\n    backchannel\.logout\.session\.required: "true"\n    oauth2\.device\.authorization\.grant\.enabled: "false"\n    oidc\.ciba\.grant\.enabled: "false"$'
+  - it: the master-realm client krateo-kog is created with both attributes
+    template: templates/40-job-keycloak-bootstrap.yaml
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: '"attributes":\{"oauth2\.device\.authorization\.grant\.enabled":"false","oidc\.ciba\.grant\.enabled":"false"\}'

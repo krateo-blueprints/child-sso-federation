@@ -10,8 +10,10 @@
        Keycloak calls the in-cluster URL; frontchannelLogout must be false or Keycloak never uses it. */ -}}
 {{- $og := include "child-sso.own.groups" . | fromJson }}
 {{- $bcl := "" }}
+{{- $fcl := "" }}
 {{- if .Values.keystone.backchannelLogout.enabled }}
-{{- $bcl = printf "  frontchannelLogout: false\n  attributes:\n    backchannel.logout.url: \"http://horizon-int.%s.svc:80/auth/backchannel-logout/\"\n    backchannel.logout.session.required: \"true\"\n" $ns }}
+{{- $fcl = "  frontchannelLogout: false\n" }}
+{{- $bcl = printf "    backchannel.logout.url: \"http://horizon-int.%s.svc:80/auth/backchannel-logout/\"\n    backchannel.logout.session.required: \"true\"\n" $ns }}
 {{- end }}
 # W4 — realm-apply: Configuration CRs + KeycloakRealm + mapper-less KeycloakClients
 # (krateo-authn, keystone). Then read the krateo-authn client secret back into the
@@ -134,6 +136,9 @@ spec:
     - "https://%[3]s/auth/oidc"
   webOrigins:
     - "https://%[3]s"
+  attributes:
+    oauth2.device.authorization.grant.enabled: "false"
+    oidc.ciba.grant.enabled: "false"
 ---
 apiVersion: keycloak.ogen.krateo.io/v1
 kind: KeycloakClient
@@ -159,7 +164,10 @@ spec:
     - "https://%[4]s/redirect_uri"
   webOrigins:
     - "https://%[4]s"
-%[6]s` $ns $realm $portal $keystone $ksSecret $bcl }}
+%[6]s  attributes:
+%[7]s    oauth2.device.authorization.grant.enabled: "false"
+    oidc.ciba.grant.enabled: "false"
+` $ns $realm $portal $keystone $ksSecret $fcl $bcl }}
 {{- $script := printf `set -eu
 KC="%s"
 NS="%s"
