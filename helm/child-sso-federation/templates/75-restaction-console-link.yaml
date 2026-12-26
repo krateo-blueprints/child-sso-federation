@@ -1,0 +1,23 @@
+{{- if and .Values.openstack.console.websso.enabled .Values.openstack.instantiate }}
+{{- /* The console link names the project: this RESTAction reads the id of the customer's one project (IdentityProject federation-project, .status.project.id).
+       The Openstack CompositionDefinition names it in spec.apiRef, and its statusDataTemplate builds status.url (https://<horizon>/auth/switch/<id>/) from
+       .api.consoleProject on every reconcile. Nothing is written into the Openstack object, and a project created again with another id is followed. The id
+       is only ever read from that object, never taken from a value. No id yet: the value is empty and the definition keeps the address it has without it.
+       continueOnError: a failed read shows as ApiResolved=False on the composition, and the other status fields are still written. The path is a
+       concatenation with an empty default because core-provider asks for the read set with no composition in hand. */}}
+apiVersion: templates.krateo.io/v1
+kind: RESTAction
+metadata:
+  name: openstack-console-link
+  namespace: {{ include "child-sso.namespace" . }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+spec:
+  api:
+    - name: consoleProject
+      path: '${ "/apis/{{ .Values.compositionApiVersions.keystoneIdentity }}/namespaces/" + (.compositionNamespace // "") + "/identityprojects" }'
+      filter: |
+        (.consoleProject.items // []) | map(select(.metadata.name == "federation-project")) | (.[0].status.project.id // "")
+      continueOnError: true
+      errorKey: consoleProjectError
+{{- end }}
