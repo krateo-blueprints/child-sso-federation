@@ -14,7 +14,7 @@ tests:
   - it: off by default, nothing is rendered
     asserts:
       - hasDocuments: {count: 0}
-  - it: on, one RESTAction reads the projects of the composition's namespace and takes the id of the one project
+  - it: on, one RESTAction reads the one project object by name and takes its id
     set:
       openstack.console.websso.enabled: true
     asserts:
@@ -23,9 +23,8 @@ tests:
       - equal: {path: metadata.name, value: openstack-console-link}
       - equal: {path: 'spec.api[0].name', value: consoleProject}
       - equal: {path: 'spec.api[0].continueOnError', value: true}
-      - matchRegex: {path: 'spec.api[0].path', pattern: '"/apis/identity\.openstack\.krateo\.io/v3-0/namespaces/" \+ \(\.compositionNamespace // ""\) \+ "/identityprojects"'}
-      - matchRegex: {path: 'spec.api[0].filter', pattern: 'select\(\.metadata\.name == "federation-project"\)'}
-      - matchRegex: {path: 'spec.api[0].filter', pattern: '\.status\.project\.id // ""'}
+      - matchRegex: {path: 'spec.api[0].path', pattern: '"/apis/identity\.openstack\.krateo\.io/v3-0/namespaces/" \+ \(\.compositionNamespace // ""\) \+ "/identityprojects/federation-project"'}
+      - matchRegex: {path: 'spec.api[0].filter', pattern: '^\.consoleProject\.status\.project\.id // ""'}
   - it: reconcile alone, the link is switched off and nothing is read
     set:
       openstack.console.websso.reconcile: true

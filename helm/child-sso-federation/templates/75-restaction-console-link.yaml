@@ -15,9 +15,9 @@ metadata:
 spec:
   api:
     - name: consoleProject
-      path: '${ "/apis/{{ .Values.compositionApiVersions.keystoneIdentity }}/namespaces/" + (.compositionNamespace // "") + "/identityprojects" }'
+      path: '${ "/apis/{{ .Values.compositionApiVersions.keystoneIdentity }}/namespaces/" + (.compositionNamespace // "") + "/identityprojects/federation-project" }'
       filter: |
-        (.consoleProject.items // []) | map(select(.metadata.name == "federation-project")) | (.[0].status.project.id // "")
+        .consoleProject.status.project.id // ""
       continueOnError: true
       errorKey: consoleProjectError
 {{- end }}
