@@ -1,9 +1,8 @@
-"""The console link on an EXISTING Openstack object: files/reconcile-websso.sh (csso_reconcile_websso) and the link Job (templates/75-job-console-project.yaml),
+"""The console link on an EXISTING Openstack object: files/reconcile-websso.sh (csso_reconcile_websso),
 against a stand-in kubectl. The stand-in holds one object; `apply --server-side` merges the applied object into it leaf by leaf, `patch --type=json` runs
 test, remove and replace, and only the version-qualified resource name is answered (a cluster that serves several versions answers the short name in
-an older one). Needs jq and helm (the Job test renders the chart)."""
-import json, os, re, shutil, stat, subprocess, tempfile, unittest
-import yaml
+an older one). Needs jq."""
+import json, os, shutil, stat, subprocess, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHART = os.path.join(ROOT, "helm", "child-sso-federation")
@@ -172,73 +171,6 @@ class Websso(unittest.TestCase):
         r, a = self.run_ws(base_obj(JSON_FORM, url="https://other.example/"), False, FAIL_PATCH="reject", REREAD_FAIL="1")
         self.assertEqual(r.returncode, 1)
         self.assertIn("removing WEBSSO_DEFAULT", r.stderr); self.assertIn("could not be read again", r.stderr)
-
-
-LINK_KUBECTL = r'''#!/bin/sh
-echo "$@" >> "$LOG"
-c=$(cat "$COUNT" 2>/dev/null || echo 0)
-case "$*" in
- *identityprojects*) c=$((c+1)); echo $c > "$COUNT"; if [ "$c" -ge "${ID_AFTER:-1}" ]; then printf '%s' "$PID"; fi; exit 0;;
- *WEBSSO_DEFAULT_REDIRECT*) printf '%s' "$REDIR"; exit 0;;
- *"jsonpath={.spec.console.url}"*) printf '%s' "$HAVE"; exit 0;;
-esac
-exit 0'''
-
-
-def render_link_script():
-    base = ["--set", "keycloakDatabase.imageName=registry.example.test/postgresql:17@sha256:" + "0" * 64, "--set", "baseHost=tenant.example.com",
-            "--set", "openstack.project=p", "--set", "openstack.osInterface=internal", "--set", "openstack.underlayMTU=1460",
-            "--set", "openstack.compositionVersion=0.3.80", "--set", "mfa.username=u", "--set", "mfa.adminGroup=g",
-            "--set", "openstack.console.websso.enabled=true"]
-    d = tempfile.mkdtemp()
-    shutil.copytree(CHART, os.path.join(d, "c"))
-    cy = os.path.join(d, "c", "Chart.yaml"); t = open(cy).read().replace("CHART_VERSION", "0.0.0"); open(cy, "w").write(t)
-    out = subprocess.run(["helm", "template", "t", os.path.join(d, "c")] + base, capture_output=True, text=True)
-    shutil.rmtree(d)
-    assert out.returncode == 0, out.stderr[:300]
-    for doc in yaml.safe_load_all(out.stdout):
-        if doc and doc["kind"] == "ConfigMap" and "[console-link]" in (doc.get("data") or {}).get("run.sh", ""): return doc["data"]["run.sh"]
-    raise AssertionError("no link script in the render")
-
-
-class LinkJob(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls): cls.script = render_link_script()
-
-    def run_job(self, pid, redir, have, id_after=1):
-        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
-        k = os.path.join(d, "kubectl"); open(k, "w").write(LINK_KUBECTL); os.chmod(k, 0o755)
-        log = os.path.join(d, "log"); open(log, "w").close()
-        open(os.path.join(d, "s.sh"), "w").write(self.script.replace("sleep 5", "sleep 0"))
-        env = dict(os.environ, PATH=d + ":" + os.environ["PATH"], LOG=log, COUNT=os.path.join(d, "count"), PID=pid, REDIR=redir, HAVE=have, ID_AFTER=str(id_after))
-        r = subprocess.run(["sh", os.path.join(d, "s.sh")], capture_output=True, text=True, env=env, timeout=120)
-        patches = [x for x in open(log).read().splitlines() if " patch " in " " + x + " "]
-        return r, patches
-
-    def test_the_id_is_there_later_and_gets_written(self):
-        r, p = self.run_job("abc123", "true", "", id_after=4)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(len(p), 1); self.assertIn("/auth/switch/abc123/", p[0])
-
-    def test_the_id_never_comes_ends_quietly_and_says_it_runs_again_when_the_id_appears(self):
-        r, p = self.run_job("", "true", "")
-        self.assertEqual(r.returncode, 0)
-        self.assertEqual(p, [])
-        self.assertIn("runs again when the project's id appears", r.stdout)
-
-    def test_without_the_redirect_settings_nothing_is_written(self):
-        r, p = self.run_job("abc123", "", "")
-        self.assertEqual(r.returncode, 0)
-        self.assertEqual(p, [])
-        self.assertIn("does not hold the Horizon redirect settings", r.stdout)
-
-    def test_the_same_value_is_not_patched(self):
-        r, p = self.run_job("abc123", "true", "https://horizon.tenant.example.com/auth/switch/abc123/")
-        self.assertEqual(p, [])
-
-    def test_another_value_is_patched(self):
-        r, p = self.run_job("abc123", "true", "https://horizon.tenant.example.com/auth/switch/old/")
-        self.assertEqual(len(p), 1)
 
 
 if __name__ == "__main__":

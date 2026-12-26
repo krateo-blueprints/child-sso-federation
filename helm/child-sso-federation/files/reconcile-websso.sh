@@ -1,7 +1,7 @@
 # The console link (openstack.console.websso.enabled) on an EXISTING Openstack object, only with openstack.console.websso.reconcile. Set before this
 # function runs (a prelude of the Job script): OS_RES (openstacks.<version>.composition.krateo.io), WS_ON (true or false), WS_JSON (the four Horizon
 # settings as this chart writes them for the version of the object: a JSON object), WS_URL_OFF (the console.url this chart writes; empty when it writes none, then the address is removed), WS_URL_PREFIX
-# (https://<horizon>/auth/switch/, the start of the address the link Job writes).
+# (https://<horizon>/auth/switch/, the start of the address an earlier release wrote there).
 #   ON  : the four settings under spec.componentValues.horizon.conf.horizon.local_settings.config.raw are set (server-side apply, only when one differs).
 #   OFF : console.url goes back to WS_URL_OFF, but only while it still holds an address of ours (it starts with WS_URL_PREFIX); then each of the four
 #         settings is removed, but only while it still holds exactly the value this chart writes (anything else is left alone, and said so).
