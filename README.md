@@ -304,12 +304,12 @@ portal). The horizon chart writes `raw` values as Python text up to openstack 0.
 `openstack.compositionVersion`. Keystone needs nothing new: the protocol's own WebSSO path has the same Apache block as the identity provider's path,
 and the issuer is already the identity provider's `remote_id`.
 
-A small Job (`templates/75-job-console-project.yaml`) writes the address `https://<horizon>/auth/switch/<projectId>/` into the Openstack object's
-`console.url`. It reads the project's id from `IdentityProject federation-project` (`.status.project.id`; letters, digits, `-` and `_`, at most 64
-characters), and it writes only when the object holds `WEBSSO_DEFAULT_REDIRECT` and the value differs. Without a valid id, or without the redirect
-settings, `console.url` stays as it is. The Job's name carries what the render reads of the cluster (the project's id and whether the Openstack object holds the
-redirect settings), so the Job runs again exactly once when the id appears or changes, and otherwise nothing moves.
-OpenStack 0.3.82 or later publishes `console.url` as written. The link needs no particular OpenStack release beyond 0.3.77.
+A RESTAction (`openstack-console-link`, `templates/75-restaction-console-link.yaml`) reads the project's id from `IdentityProject federation-project`
+(`.status.project.id`) under the value `consoleProject`. Nothing writes the address into the Openstack object: the Openstack CompositionDefinition of the
+customer platform has to name the RESTAction in `spec.apiRef` and build `status.url` from `.api.consoleProject` in its `statusDataTemplate`
+(`https://<horizon>/auth/switch/<projectId>/`, the address it has otherwise while the value is empty). It is then worked out again on every reconcile, so
+a project that is created again with another id is followed, and a failed read shows as `ApiResolved=False` on the Openstack object.
+The link needs no particular OpenStack release beyond 0.3.77.
 
 **An existing object** gets the four settings only with `openstack.console.websso.reconcile: true`, a switch of its own. Switch the link off by setting
 `enabled` to `false` with `reconcile: true` (do not remove the key): the four settings are removed while they still hold what this chart wrote, and
