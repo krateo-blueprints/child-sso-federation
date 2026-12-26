@@ -275,7 +275,7 @@ keycloak:
 
 # Published charts registered as CompositionDefinitions / instantiated.
 # Each pinned operator chart declares authBridge.osInterface in its values.schema.json and uses it as OS_INTERFACE: keystone 0.5.0
-# (helm/.../values.schema.json, auth-bridge-deployment.yaml:51), neutron 0.4.1 and cinder 0.1.0. A pin older than those would drop the key. neutron 0.6.1 and cinder 0.2.1 add the kinds that put a composition's tags on a network and a volume.
+# (helm/.../values.schema.json, auth-bridge-deployment.yaml:51), neutron 0.4.1 and cinder 0.1.0. A pin older than those would drop the key. neutron 0.6.3 and cinder 0.2.1 add the kinds that put a composition's tags on a network and a volume.
 charts:
   keycloak:
     url: "oci://ghcr.io/krateo-blueprints/charts/keycloak"
@@ -289,10 +289,10 @@ charts:
   # Only used when openstack.tenantServiceUser.enabled.
   neutronKog:
     url: "oci://ghcr.io/krateo-blueprints/charts/openstack-neutron-operator-kog"
-    version: "0.6.1"
+    version: "0.6.3"
     # Digest of that tag's OCI manifest. core-provider pulls by version only; hack/validate-neutron-kog.py (CI) pulls the chart
-    # by version AND this digest, so a retagged or replaced 0.6.1 fails the check. (0.4.0 was tagged but its chart never published.)
-    digest: "sha256:b9e08c5bc06a785c33bc51637fc08d2bb9c3b9c8cb1bc4527a382b98cd42da3a"
+    # by version AND this digest, so a retagged or replaced 0.6.3 fails the check. (0.4.0 was tagged but its chart never published.)
+    digest: "sha256:9127713edd0ea6574de290703288af147000b4e0311d6229b415cdebd4918ece"
   cinderKog:
     url: "oci://ghcr.io/krateo-blueprints/charts/openstack-cinder-provider-kog"
     version: "0.2.1"
@@ -310,7 +310,7 @@ compositionApiVersions:
   keycloak: "composition.krateo.io/v0-1-3"
   keycloakConfigKog: "composition.krateo.io/v0-4-3"
   keystoneKog: "composition.krateo.io/v0-5-0"
-  neutronKog: "composition.krateo.io/v0-6-1"
+  neutronKog: "composition.krateo.io/v0-6-3"
   cinderKog: "composition.krateo.io/v0-2-1"
   # apiVersions of the objects the keystone KOG generates (its OpenAPI document's version and the
   # per-kind Configuration): the Keystone federation objects declared in 10-job-preflight.

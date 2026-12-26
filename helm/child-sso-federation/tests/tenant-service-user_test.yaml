@@ -50,7 +50,7 @@ tests:
           path: spec.chart
           value:
             url: oci://ghcr.io/krateo-blueprints/charts/openstack-neutron-operator-kog
-            version: "0.6.1"
+            version: "0.6.3"
       - documentIndex: 4
         equal:
           path: spec.chart
@@ -164,7 +164,7 @@ tests:
           pattern: 'cloudsSecret: tenant-openstack-clouds\n    osCloud: tenant\n'
       - matchRegex:
           path: data["neutron-kog.yaml"]
-          pattern: 'apiVersion: composition\.krateo\.io/v0-6-1\n'
+          pattern: 'apiVersion: composition\.krateo\.io/v0-6-3\n'
       - matchRegex:
           path: data["cinder-kog.yaml"]
           pattern: 'apiVersion: composition\.krateo\.io/v0-2-1\n'
