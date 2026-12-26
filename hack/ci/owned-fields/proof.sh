@@ -12,7 +12,7 @@ VER=${OPENSTACK_VERSION:-0.3.77}
 PIN=$(sed -n 's/^  imageName: "\(.*\)"$/\1/p' "$ROOT/helm/child-sso-federation/ci/render-values.yaml")  # the one place the database image is written
 pass() { echo "PASS  $*"; }; fail() { echo "FAIL  $*"; FAILS=$((FAILS+1)); }
 rm -rf "$W/chart"; cp -R "$ROOT/helm/child-sso-federation" "$W/chart"; sed -i.bak 's/CHART_VERSION/0.0.0/' "$W/chart/Chart.yaml"; rm -f "$W/chart/Chart.yaml.bak"
-BASE=(--set keycloakDatabase.imageName="$PIN" --set baseHost=tenant.example.com --set openstack.project=p --set mfa.username=u --set mfa.adminGroup=g --set openstack.compositionVersion="$VER"
+BASE=(--set keycloak.source=installer --set keycloakDatabase.imageName="$PIN" --set baseHost=tenant.example.com --set openstack.project=p --set mfa.username=u --set mfa.adminGroup=g --set openstack.compositionVersion="$VER"
       --set openstack.osInterface=internal --set openstack.underlayMTU=1460)
 
 # render NAME AUDIT RECONCILE -> $W/NAME/{openstack.yaml,run.sh,owned-fields.json,cr.json}

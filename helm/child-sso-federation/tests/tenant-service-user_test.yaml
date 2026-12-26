@@ -5,6 +5,7 @@ templates:
   - templates/72-job-tenant-service-user.yaml
   - templates/73-job-tenant-kogs.yaml
 set:
+  keycloak.source: installer
   keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   baseHost: tenant.example.com
   openstack.project: acme
@@ -23,11 +24,11 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
-  - it: flag off registers only the three federation CompositionDefinitions
+  - it: flag off registers only the Keystone CompositionDefinition (the definitions for the kinds Keycloak and KeycloakConfigKog are the installer's) (the definition for the kind Keycloak is the installer's)
     template: templates/00-compositiondefinitions.yaml
     asserts:
       - hasDocuments:
-          count: 3
+          count: 1
   - it: flag off leaves the CRD reader binding without the tenant service accounts
     template: templates/01-rbac-crd-reader.yaml
     documentIndex: 1
@@ -44,14 +45,14 @@ tests:
       openstack.tenantServiceUser.enabled: true
     asserts:
       - hasDocuments:
-          count: 5
-      - documentIndex: 3
+          count: 3
+      - documentIndex: 1
         equal:
           path: spec.chart
           value:
             url: oci://ghcr.io/krateo-blueprints/charts/openstack-neutron-operator-kog
             version: "0.4.1"
-      - documentIndex: 4
+      - documentIndex: 2
         equal:
           path: spec.chart
           value:

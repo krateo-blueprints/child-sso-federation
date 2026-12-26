@@ -35,7 +35,7 @@ import sys,yaml
 v=yaml.safe_load(open('$VALUES'))
 exec(sys.argv[1])
 yaml.safe_dump(v,open('$d/v.yaml','w'))" "$py"
-  helm template t "$d/c" -f "$d/v.yaml" --set keycloakDatabase.imageName="$PIN" --api-versions admissionregistration.k8s.io/v1/MutatingAdmissionPolicy "$@" --show-only templates/98-platform-defaults-policy.yaml
+  helm template t "$d/c" -f "$d/v.yaml" --set keycloak.source=installer --set keycloakDatabase.imageName="$PIN" --api-versions admissionregistration.k8s.io/v1/MutatingAdmissionPolicy "$@" --show-only templates/98-platform-defaults-policy.yaml
 }
 sets() { echo "next((s for s in v['platformDefaults']['sets'] if s['path']=='$1'))"; }
 # poll: create objects until one satisfies a jq test; prints the seconds it took. $1=prefix $2=jq $3=max tries
@@ -67,7 +67,7 @@ kubectl apply -f hack/mapol/crd.yaml >/dev/null && kubectl wait --for=condition=
 echo "== render checks (no cluster needed)"
 d="$(mktemp -d)"; cp -R helm/child-sso-federation "$d/c"; sed -i "s/CHART_VERSION/0.0.0/g" "$d/c/Chart.yaml"
 python3 -c "import yaml;yaml.safe_dump(yaml.safe_load(open('$VALUES')),open('$d/v.yaml','w'))"
-out="$(helm template t "$d/c" -f "$d/v.yaml" --set keycloakDatabase.imageName="$PIN" --show-only templates/98-platform-defaults-policy.yaml 2>&1)" \
+out="$(helm template t "$d/c" -f "$d/v.yaml" --set keycloak.source=installer --set keycloakDatabase.imageName="$PIN" --show-only templates/98-platform-defaults-policy.yaml 2>&1)" \
   && res 16 FAIL "rendered on a cluster that does not serve MutatingAdmissionPolicy v1" \
   || { echo "$out" | grep -q "needs a cluster that serves admissionregistration.k8s.io/v1 MutatingAdmissionPolicy" && res 16 PASS "no MutatingAdmissionPolicy v1 in the API versions: the render fails with $(echo "$out" | grep -o 'platformDefaults.enabled needs[^.]*')" || res 16 FAIL "wrong message: $out"; }
 out="$(render "$(sets spec.componentValues.horizon.conf.horizon.local_settings.config.csrf_trusted_origins)['value']=[]" 2>&1)" \

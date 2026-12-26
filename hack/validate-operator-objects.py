@@ -31,8 +31,6 @@ vals = yaml.safe_load((chart / "values.yaml").read_text())
 tmp = pathlib.Path(tempfile.mkdtemp())
 
 KINDS = {  # object kind -> key under values.yaml `charts` and the chart's name in the registry
-    "Keycloak": ("keycloak", "keycloak"),
-    "KeycloakConfigKog": ("keycloakConfigKog", "keycloak-config-kog"),
     "OpenstackKeystoneOperatorKog": ("keystoneKog", "openstack-keystone-operator-kog"),
     "OpenstackNeutronOperatorKog": ("neutronKog", "openstack-neutron-operator-kog"),
     "OpenstackCinderProviderKog": ("cinderKog", "openstack-cinder-provider-kog"),
@@ -169,30 +167,12 @@ for d in yaml.safe_load_all(run("helm", "template", "t", str(chart), *base)):
 # The Openstack umbrella object is checked against its own schema by hack/validate-openstack-cr.py.
 objects = [x for x in objects if x[2]["kind"] != "Openstack"]
 kinds = sorted(o["kind"] for _, _, o in objects)
-# Keycloak is written twice ON PURPOSE: the preflight ConfigMap carries the Keycloak CR (key keycloak.yaml) and the same CR with the database's storage
-# class marker (key keycloak-class.yaml), which the Job picks when a class is asked for or already on the CR. Both are validated like every other
-# object below; any other repeat, or a Keycloak from anywhere else, is still an error.
-kc = [(k, o) for _, k, o in objects if o["kind"] == "Keycloak"]
-kc_keys = sorted(k for k, _ in kc)
-kc_base = next((o for k, o in kc if k == "keycloak.yaml"), None)
-kc_cls = next((o for k, o in kc if k == "keycloak-class.yaml"), None)
-def class_variant_ok(base, variant):
-    """The class variant is the base object plus storage.storageClass: __KCSC__ and nothing else."""
-    stripped = json.loads(json.dumps(variant))
-    storage = stripped.get("spec", {}).get("db", {}).get("cloudnativepg", {}).get("storage", {})
-    marker = storage.pop("storageClass", None)
-    base_storage = base.get("spec", {}).get("db", {}).get("cloudnativepg", {}).get("storage", {})
-    return marker == "__KCSC__" and stripped == base and "storageClass" not in base_storage
-kc_ok = kc_keys == ["keycloak-class.yaml", "keycloak.yaml"] and class_variant_ok(kc_base, kc_cls)
-check(kc_ok, "Keycloak appears twice and only for the storage class: keycloak.yaml, and keycloak-class.yaml = the same object plus "
-             f"db.cloudnativepg.storage.storageClass __KCSC__ and nothing else ({kc_keys})")
-_planted = json.loads(json.dumps(kc_cls)) if kc_cls else {}
-_planted.setdefault("spec", {}).setdefault("keycloak", {})["plantedExtraField"] = True
-check(kc_base is not None and kc_cls is not None and not class_variant_ok(kc_base, _planted),
-      "control: a class variant that differs from the base in anything but the storage class is red")
-others = sorted(o["kind"] for _, _, o in objects if o["kind"] != "Keycloak")
-check(set(others) | {"Keycloak"} == set(KINDS) and others.count("OpenstackNeutronOperatorKog") == 2 and len(others) == 5,
-      f"apart from that, the chart writes operator objects of exactly the four other known kinds (neutron twice, tenant and platform): {others}")
+# From 0.6.0 this chart writes no Keycloak object and no KeycloakConfigKog object: the platform installer is their only writer.
+check(not any(o["kind"] in ("Keycloak", "KeycloakConfigKog") for _, _, o in objects),
+      f"the chart writes no Keycloak and no KeycloakConfigKog object (the installer's): {kinds}")
+others = sorted(o["kind"] for _, _, o in objects)
+check(others.count("OpenstackNeutronOperatorKog") == 2 and set(others) <= {"OpenstackKeystoneOperatorKog", "OpenstackNeutronOperatorKog", "OpenstackCinderProviderKog"} and len(others) in (3, 4),
+      f"the chart writes operator objects of the Keystone and Neutron kinds (Neutron twice, tenant and platform) and, when enabled, Cinder: {others}")
 schemas = {}
 bad = []
 for cm, key, o in objects:

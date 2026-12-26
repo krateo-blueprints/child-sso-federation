@@ -40,5 +40,9 @@ c 1 'Error from server (Forbidden): clusters.postgresql.cnpg.io is forbidden' ""
 c 0 ""                              "$R:17.2$D"                  ""                 "$R:17.10$D"                 "2 then 10 (numeric order)"
 out=$(PATH="$T:$PATH" FAKE_GET="" FAKE_SPEC="$R:17.5$D" FAKE_STATUS="" /bin/sh -c ". $F; csso_db_image_check ns keycloak-db '$R:17.12-system-bookworm$D'" 2>&1)
 if echo "$out" | grep -q "OS variant of the running image unknown, not compared"; then echo "PASS  unknown variant is said in the log"; else echo "FAIL  unknown variant is not said"; fails=$((fails+1)); fi
+out=$(PATH="$T:$PATH" FAKE_GET="" FAKE_SPEC="$R:17.12-system-bookworm$D" FAKE_STATUS="" /bin/sh -c ". $F; csso_db_image_check ns keycloak-db '$R:17.13$D'" 2>&1)
+if echo "$out" | grep -q "OS variant of the target image unknown, not compared"; then echo "PASS  unknown target variant is said in the log"; else echo "FAIL  unknown target variant is not said"; fails=$((fails+1)); fi
+out=$(PATH="$T:$PATH" FAKE_GET="" FAKE_SPEC="$R:17.5$D" FAKE_STATUS="" /bin/sh -c ". $F; csso_db_image_check ns keycloak-db '$R:17.13$D'" 2>&1)
+if echo "$out" | grep -q "OS variant of neither image known, not compared"; then echo "PASS  neither variant known is said in the log"; else echo "FAIL  neither variant known is not said"; fails=$((fails+1)); fi
 echo "== database image check: $fails failing"
 exit "$fails"

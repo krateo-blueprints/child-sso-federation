@@ -24,7 +24,7 @@ render "$CHART_DIR" 01-rbac-crd-reader.yaml | kubectl apply -f -
 render "$CHART_DIR" 10-job-preflight-image-freshness.yaml | apply_job_no_wait
 JOB=$(kubectl -n $NS get job -o name | grep csso-preflight)
 log "waiting for job 10 to apply the operator Composition CRs"
-until kubectl -n $NS get openstackkeystoneoperatorkogs.composition.krateo.io openstack-keystone-kog >/dev/null 2>&1; do sleep 3; done
+wait_preflight_applies || exit 1
 kog_apply "$(kog_version)" openstack-keystone-kog
 log "waiting for job 10 to declare the federation objects (needs the KOG's generated CRDs)"
 kubectl -n $NS wait --for=condition=complete "$JOB" --timeout=15m

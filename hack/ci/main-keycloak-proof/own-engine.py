@@ -24,7 +24,7 @@ def render_own_mapping(chart):
     p = os.path.join(child, "Chart.yaml")
     text = open(p).read()
     open(p, "w").write(text.replace("CHART_VERSION", "0.0.0"))
-    vals = {"keycloakDatabase": {"imageName": PIN}, "baseHost": "proof.test", "tenantUser": {"username": ""},
+    vals = {"keycloak": {"source": "installer"}, "keycloakDatabase": {"imageName": PIN}, "baseHost": "proof.test", "tenantUser": {"username": ""},
             "openstack": {"compositionVersion": "0.3.77", "underlayMTU": 1460, "osInterface": "internal", "project": "tenant-project", "domain": "keycloak"},
             "mfa": {"username": "unused", "adminGroup": "unused"}, "inCluster": {"keystoneAuthUrl": "http://keystone:5000/v3"},
             "keystone": {"groups": {"member": "own-member", "reader": "own-reader"}}}

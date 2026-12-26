@@ -264,25 +264,20 @@ keystone:
   backchannelLogout:
     enabled: false
 
-# Who applies the Keycloak object and the Keycloak config KOG object of an own Keycloak (identityProvider.mode own).
-#   profile    (default) this release's preflight Job applies both.
-#   installer  the platform installer's keycloak feature applies both (selfservice-krateo passes this with childKrateo.keycloak.source installer);
-#              the preflight Job writes neither, it only compares the database image with the running database.
-# With identityProvider.mode own the release always renders the ConfigMap child-sso-federation-keycloak-source (source, chartVersion): it
-# exists only once Helm has applied this release, and says which of the two applied it.
-keycloak:
-  source: profile
-
 # Published charts registered as CompositionDefinitions / instantiated.
 # Each pinned operator chart declares authBridge.osInterface in its values.schema.json and uses it as OS_INTERFACE: keystone 0.5.0
 # (helm/.../values.schema.json, auth-bridge-deployment.yaml:51), neutron 0.4.1 and cinder 0.1.0. A pin older than those would drop the key.
+# Who owns the Keycloak of an own sign-in (identityProvider.mode own). From 0.6.0 only the platform installer does: it brings the
+# CompositionDefinitions for the kinds Keycloak and KeycloakConfigKog and applies both objects. This release creates none of the four.
+#   installer  the only value that renders with an own Keycloak (selfservice-krateo passes it with childKrateo.keycloak.source installer).
+#   profile    (default) is refused at render with a sentence saying to set installer; it leads nowhere valid, so no mixture of two writers.
+# The release renders the ConfigMap child-sso-federation-keycloak-source (source, chartVersion), which exists only once Helm has applied it.
+keycloak:
+  source: profile
+
 charts:
-  keycloak:
-    url: "oci://ghcr.io/krateo-blueprints/charts/keycloak"
-    version: "0.1.3"
-  keycloakConfigKog:
-    url: "oci://ghcr.io/krateo-blueprints/charts/keycloak-config-kog"
-    version: "0.4.3"
+  # The definitions for the kinds Keycloak and KeycloakConfigKog are NOT registered by this release: they are the platform installer's, and this
+  # release names no version of either (it writes neither object, and the kind is waited for at whatever version is served).
   keystoneKog:
     url: "oci://ghcr.io/krateo-blueprints/charts/openstack-keystone-operator-kog"
     version: "0.5.0"
@@ -305,8 +300,6 @@ charts:
 # core-provider derives the served version from the chart version; these defaults
 # match what the proven artifacts used. OVERRIDABLE for live-verification (T1).
 compositionApiVersions:
-  keycloak: "composition.krateo.io/v0-1-3"
-  keycloakConfigKog: "composition.krateo.io/v0-4-3"
   keystoneKog: "composition.krateo.io/v0-5-0"
   neutronKog: "composition.krateo.io/v0-4-1"
   cinderKog: "composition.krateo.io/v0-1-0"
@@ -344,8 +337,6 @@ preflight:
   # CompositionDefinitions whose Crossplane external-create-pending annotation the
   # preflight Job clears (they get stuck Synced=False otherwise). Cleared best-effort.
   clearPendingCompositionDefinitions:
-    - keycloak-operator-blueprint
-    - keycloak-config-kog
     - openstack-keystone-operator-kog
     - openstack
 

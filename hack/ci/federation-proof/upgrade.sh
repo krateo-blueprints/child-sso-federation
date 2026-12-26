@@ -32,7 +32,7 @@ ks_snapshot "$P1" "$DOMAIN" "$PROJECT" "$ISSUER" > "$KS_DIR/pre.json" \
 
 log "released chart job 10 + KOG $OLD_KOG on keystone-clouds"
 render "$OLD" 10-job-preflight-image-freshness.yaml | apply_job_no_wait
-until kubectl -n $NS get openstackkeystoneoperatorkogs.composition.krateo.io openstack-keystone-kog >/dev/null 2>&1; do sleep 3; done
+wait_preflight_applies || exit 1
 kubectl -n $NS get openstackkeystoneoperatorkogs.composition.krateo.io openstack-keystone-kog -o json | jq -c '.spec.authBridge'
 kog_apply "$OLD_KOG" openstack-keystone-kog
 kubectl -n $NS rollout status deploy -l app.kubernetes.io/component=auth-bridge --timeout=5m

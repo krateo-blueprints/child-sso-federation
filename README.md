@@ -144,20 +144,30 @@ remove them, which the policy then sets again. Either keep the same values in Gi
 policy sets (Argo CD `ignoreDifferences` with `jsonPointers`, Flux `ignore` rules for the same paths, or server-side apply
 with the policy's fields left unmanaged).
 
+## The Keycloak of an own sign-in belongs to the platform installer
+
+With its own Keycloak (`identityProvider.mode` own, the default) this chart creates none of these four: the CompositionDefinition for the kind `Keycloak` (chart `oci://ghcr.io/krateo-blueprints/charts/keycloak`), the CompositionDefinition `keycloak-config-kog`, the `Keycloak` object and the `KeycloakConfigKog` object. The platform installer's `keycloak` feature brings all four, with the Keycloak chart at 0.14.0 or later. This chart still waits for the kinds, compares the database image with the running database, applies the Keystone objects, and the realm step works on what the installer's realm leaves.
+
+- `keycloak.source` must be `installer` (selfservice-krateo passes it with `childKrateo.keycloak.source: installer`). Any other value with an own Keycloak is refused at render with a sentence saying what to set.
+- The render (on a cluster that serves CompositionDefinition) is refused unless the installer's definitions for the Keycloak chart (0.14.0 or later, compared as versions) and for the config chart are both there and Ready.
+- While a definition of an earlier release of this chart still exists (`keycloak-operator-blueprint`, or the config definition carrying this release's Helm annotations), the render looks at every Keycloak and KeycloakConfigKog application in every namespace, at every version the cluster serves. An application that still belongs to that definition, a kind served at no version, or objects that can't be read, refuse the render.
+- The preflight Job checks again before it changes anything, in its own namespace.
+- A render without a cluster (`helm template`, CI) checks none of this.
+- The release always renders the ConfigMap `child-sso-federation-keycloak-source` (`source`, `chartVersion`), which exists only once Helm has applied the release.
+- The chart names no version of either kind: the Job waits until each kind serves any version other than the placeholder `vacuum`. `compositionApiVersions.keycloak` and `.keycloakConfigKog` and `charts.keycloak` and `.keycloakConfigKog` are gone.
+
+The refusal above is the last net, not what holds the order of an upgrade: inside a child a refused render of a release with two or more revisions is retried every few seconds and rolled back each time, so whoever installs this release has to see to it that the applications have moved first.
+
+A customer's own Keycloak is upgraded to 26.8.3. Going back needs the database copy the step makes.
+
+Customers that sign in through the platform's own sign-in service are not affected.
+
 ## core-provider belongs to the installer
 
 This chart never changes the child's core-provider: not its image, not its pull policy, and it never restarts it. The
 preflight Job only waits until the Deployment named in `preflight.deployments` exists and the Composition CRDs are served.
 Up to 0.4.0 the Job replaced the image with a fixed older version (`preflight.coreProviderImage`); that value no longer
 exists and is ignored if it is still set. CI renders both identity modes and fails if a script changes a Deployment.
-
-## Who applies the Keycloak objects (`keycloak.source`)
-
-With `identityProvider.mode: own`:
-
-- `profile` (default): the preflight Job applies the Keycloak object and the Keycloak config KOG object, as before.
-- `installer`: the platform installer's `keycloak` feature applies both; the preflight Job writes neither. It still compares the database image with the running database.
-- Either way the release renders the ConfigMap `child-sso-federation-keycloak-source` (`source`, `chartVersion`). It exists only once Helm has applied the release. It does not say that no Job of the release is still running; whoever depends on it checks that separately.
 
 ## Publish (CI only — never `helm push` locally)
 Merge to `main`, then push a semver tag from `main`:

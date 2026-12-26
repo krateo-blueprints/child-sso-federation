@@ -18,6 +18,24 @@ csso_wait_crd() {
     echo "[wait] waiting for $1 to serve $2 (now: ${_csso_served:-no}) and be Established (now: ${_csso_est:-no})"; sleep "${CSSO_POLL_SECONDS:-5}"
   done
 }
+# csso_wait_kind CRD SECONDS
+#   Waits until the CRD exists, is Established, and serves at least one version other than the placeholder `vacuum` that core-provider adds
+#   to a kind it generates (served false, storage true). Which version is served is not this release's business: it writes no object of the
+#   kinds it waits for. Returns 1 after SECONDS and says which of the two is missing.
+csso_wait_kind() {
+  _csso_end=$(( $(date +%s) + $2 ))
+  while :; do
+    _csso_vers=$(kubectl get crd "$1" -o jsonpath='{range .spec.versions[?(@.served==true)]}{.name}{"\n"}{end}' 2>/dev/null | grep -v '^vacuum$' | head -1) || _csso_vers=""
+    _csso_est=$(kubectl get crd "$1" -o jsonpath='{.status.conditions[?(@.type=="Established")].status}' 2>/dev/null) || _csso_est=""
+    [ -n "$_csso_vers" ] && [ "$_csso_est" = "True" ] && return 0
+    if [ "$(date +%s)" -ge "$_csso_end" ]; then
+      [ -n "$_csso_vers" ] || echo "[wait] TIMEOUT: $1 serves no version (the platform installer's definition has not generated it)" >&2
+      [ "$_csso_est" = "True" ] || echo "[wait] TIMEOUT: $1 is not Established" >&2
+      return 1
+    fi
+    echo "[wait] waiting for $1 to serve a version (now: ${_csso_vers:-none}) and be Established (now: ${_csso_est:-no})"; sleep "${CSSO_POLL_SECONDS:-5}"
+  done
+}
 # csso_first_apply COMMAND...
 #   Runs the command (the FIRST apply or create of a kind). The output, stdout and stderr together, is left in CSSO_OUT and the command's
 #   status is returned; nothing is printed. While, and only while, the answer says that the TYPE itself is unknown to the API server ("no

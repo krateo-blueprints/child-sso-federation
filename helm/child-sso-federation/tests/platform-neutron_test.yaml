@@ -5,6 +5,7 @@ templates:
   - templates/73-job-tenant-kogs.yaml
   - templates/74-job-platform-neutron-kog.yaml
 set:
+  keycloak.source: installer
   keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   baseHost: tenant.example.com
   openstack.project: acme
@@ -22,19 +23,19 @@ tests:
     template: templates/00-compositiondefinitions.yaml
     asserts:
       - hasDocuments:
-          count: 3
+          count: 1
   - it: flag on adds exactly one CompositionDefinition, the neutron one, at the released version
     template: templates/00-compositiondefinitions.yaml
     set:
       openstack.platformNeutron.enabled: true
     asserts:
       - hasDocuments:
-          count: 4
-      - documentIndex: 3
+          count: 2
+      - documentIndex: 1
         equal:
           path: metadata.name
           value: openstack-neutron-operator-kog
-      - documentIndex: 3
+      - documentIndex: 1
         equal:
           path: spec.chart
           value:
@@ -47,12 +48,12 @@ tests:
       openstack.tenantServiceUser.enabled: true
     asserts:
       - hasDocuments:
-          count: 5
-      - documentIndex: 3
+          count: 3
+      - documentIndex: 1
         equal:
           path: metadata.name
           value: openstack-neutron-operator-kog
-      - documentIndex: 4
+      - documentIndex: 2
         equal:
           path: metadata.name
           value: openstack-cinder-provider-kog

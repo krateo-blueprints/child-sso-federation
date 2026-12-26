@@ -43,7 +43,7 @@ run("helm", "pull", ref, "-d", str(tmp))
 tgz = next(tmp.glob("*.tgz"))
 check(True, f"chart {k['url']} {k['version']} pulled by version and digest {k['digest']}")
 
-base = ["--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=tenant.example.com", "--set", "tenantUser.username=u", "--set", "openstack.project=p",
+base = ["--set", "keycloak.source=installer", "--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=tenant.example.com", "--set", "tenantUser.username=u", "--set", "openstack.project=p",
         "--set", "mfa.username=u", "--set", "mfa.adminGroup=g",
         "--set", "openstack.compositionVersion=0.3.77",
         "--set", "openstack.osInterface=internal", "--set", "openstack.underlayMTU=1460"]

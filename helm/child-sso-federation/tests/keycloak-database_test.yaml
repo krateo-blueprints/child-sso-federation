@@ -2,6 +2,7 @@ suite: the Keycloak database image is pinned and there is no render without the 
 templates:
   - templates/10-job-preflight-image-freshness.yaml
 set:
+  keycloak.source: installer
   baseHost: tenant.example.com
   openstack.project: p
   openstack.osInterface: internal
@@ -20,14 +21,6 @@ tests:
       keycloakDatabase.imageName: "registry.example.test/postgresql:17"
     asserts:
       - failedTemplate: {}
-  - it: the pinned image reaches the Keycloak object
-    set:
-      keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
-    documentSelector: {path: kind, value: ConfigMap}
-    asserts:
-      - matchRegex:
-          path: data["keycloak.yaml"]
-          pattern: 'imageName: "registry.example.test/postgresql:17@sha256:0{64}"'
   - it: the external identity mode has no database and needs no pin
     set:
       identityProvider.mode: external

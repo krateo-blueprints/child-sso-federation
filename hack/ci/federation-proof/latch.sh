@@ -32,7 +32,7 @@ else proxy_arm before 1000; log "armed: the first 1000 POSTs to /v3/domains and 
 render "$CHART_DIR" 01-rbac-crd-reader.yaml | kubectl apply -f -
 render "$CHART_DIR" 10-job-preflight-image-freshness.yaml | apply_job_no_wait
 JOB=$(kubectl -n $NS get job -o name | grep csso-preflight)
-until kubectl -n $NS get openstackkeystoneoperatorkogs.composition.krateo.io openstack-keystone-kog >/dev/null 2>&1; do sleep 3; done
+wait_preflight_applies || exit 1
 attr_install > "$KS_DIR/attr.log" 2>&1 & ATTR_PID=$!
 kog_apply "$(kog_version)" openstack-keystone-kog
 kubectl -n $NS wait --for=condition=complete "$JOB" --timeout=15m

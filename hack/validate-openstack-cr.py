@@ -47,7 +47,7 @@ if LEVEL:
     EXT_SET += ["--set", "openstack.consoleRequiresAcr=" + LEVEL]
     if os.environ.get("CSSO_CONSOLE_ACR_REFUSAL"):
         pin_ver = "0.3.82"
-        rr = subprocess.run(["helm", "template", "t", chart, "--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=acme-krateo.krateo.dev",
+        rr = subprocess.run(["helm", "template", "t", chart, "--set", "keycloak.source=installer", "--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=acme-krateo.krateo.dev",
                              "--set", "openstack.project=example-project", "--set", "mfa.username=example-user", "--set", "mfa.adminGroup=example-admins",
                              "--set", "openstack.compositionVersion=" + pin_ver, "--set", "openstack.osInterface=internal", "--set", "openstack.underlayMTU=1460"] + EXT_SET,
                             capture_output=True, text=True)
@@ -55,7 +55,7 @@ if LEVEL:
         assert rr.returncode != 0 and want in rr.stderr, "the chart must refuse a level at %s with its sentence:\n%s" % (pin_ver, rr.stderr)
         print("OK  a level at %s is refused with the sentence" % pin_ver)
         sys.exit(0)
-r0 = subprocess.run(["helm", "template", "t", chart, "--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=acme-krateo.krateo.dev",
+r0 = subprocess.run(["helm", "template", "t", chart, "--set", "keycloak.source=installer", "--set", "keycloakDatabase.imageName=" + PIN, "--set", "baseHost=acme-krateo.krateo.dev",
                      "--set", "tenantUser.username=" + ("" if EXTERNAL else "example-user"), "--set", "openstack.project=example-project",
                      "--set", "mfa.username=example-user", "--set", "mfa.adminGroup=example-admins",
                      "--set", "openstack.compositionVersion=" + want_api.split("/v")[1].replace("-", "."),

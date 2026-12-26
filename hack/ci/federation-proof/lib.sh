@@ -81,7 +81,7 @@ spec:
   scope: Namespaced
   names: {plural: $1, kind: $2, singular: $(echo "$2" | tr 'A-Z' 'a-z')}
   versions:
-$(for v in v0-1-3 v0-2-3 v0-4-3 v0-4-4 v0-5-0; do printf '  - {name: %s, served: true, storage: %s, schema: {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}}\n' "$v" "$([ "$v" = v0-5-0 ] && echo true || echo false)"; done)
+$(for v in v0-1-3 v0-2-3 v0-4-3 v0-4-4 v0-5-0 v0-14-0; do printf '  - {name: %s, served: true, storage: %s, schema: {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}}\n' "$v" "$([ "$v" = v0-5-0 ] && echo true || echo false)"; done)
 CRD
   done
   # Keystone's Service. No Endpoints until Keystone runs: until then a call gets "connection refused".
@@ -384,6 +384,23 @@ stall_fingerprint() { # one line per CR that is not Ready
     | jq -r '.items[]|select(((.status.conditions//[])|map(select(.type=="Ready"))|.[0].status//"-")!="True")|'"$STALL_JQ" || true
   done
 }
+# Waits until job 10 has applied the operator Composition CRs (the Keystone KOG object exists). Bounded: when it does not, say what the Job and
+# its pods did, instead of waiting for the workflow's own limit.
+wait_preflight_applies() {
+  local end=$(( $(date +%s) + ${PREFLIGHT_WAIT_SECONDS:-600} )) p
+  until kubectl -n "$NS" get openstackkeystoneoperatorkogs.composition.krateo.io openstack-keystone-kog >/dev/null 2>&1; do
+    if [ "$(date +%s)" -ge "$end" ]; then
+      echo "::error::job 10 did not apply the operator Composition CRs within ${PREFLIGHT_WAIT_SECONDS:-600}s"
+      kubectl -n "$NS" describe job 2>&1 | grep -v '^$' | tail -40
+      for p in $(kubectl -n "$NS" get pod -o name 2>/dev/null | grep csso-preflight); do
+        echo "--- $p"; kubectl -n "$NS" describe "$p" 2>&1 | tail -30; kubectl -n "$NS" logs "$p" --all-containers --tail=60 2>&1
+      done
+      return 1
+    fi
+    sleep 3
+  done
+}
+
 dump_state() {
   stall_fingerprint || true
   bridge_diag || true

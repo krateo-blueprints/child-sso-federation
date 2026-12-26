@@ -1,39 +1,11 @@
 {{- include "child-sso.external.guards" . -}}
-# W1 — register the three CompositionDefinitions. core-provider pulls each chart
+{{- include "child-sso.keycloakDefinition.guard" . -}}
+# W1 — register the CompositionDefinitions of this release (neither the Keycloak operator blueprint nor keycloak-config-kog is among them: the
+# platform installer's keycloak feature brings both, see child-sso.keycloakDefinition.guard). core-provider pulls each chart
 # and generates its Composition CRD. (core.krateo.io CRD pre-exists in the child.)
 # The operator Composition CRs that instantiate these are applied by the
 # preflight-image-freshness Job AFTER the fresh core-provider has generated the
 # CRDs (child-stale-image-cache: never trust generated CRDs from a stale image).
-{{- if not (include "child-sso.external" .) }}
-apiVersion: core.krateo.io/v1alpha1
-kind: CompositionDefinition
-metadata:
-  name: keycloak-operator-blueprint
-  namespace: {{ include "child-sso.namespace" . }}
-  labels:
-    {{- include "child-sso.labels" . | nindent 4 }}
-  annotations:
-    krateo.io/connector-verbose: "true"
-spec:
-  chart:
-    url: {{ .Values.charts.keycloak.url | quote }}
-    version: {{ .Values.charts.keycloak.version | quote }}
----
-apiVersion: core.krateo.io/v1alpha1
-kind: CompositionDefinition
-metadata:
-  name: keycloak-config-kog
-  namespace: {{ include "child-sso.namespace" . }}
-  labels:
-    {{- include "child-sso.labels" . | nindent 4 }}
-  annotations:
-    krateo.io/connector-verbose: "true"
-spec:
-  chart:
-    url: {{ .Values.charts.keycloakConfigKog.url | quote }}
-    version: {{ .Values.charts.keycloakConfigKog.version | quote }}
----
-{{- end }}
 apiVersion: core.krateo.io/v1alpha1
 kind: CompositionDefinition
 metadata:

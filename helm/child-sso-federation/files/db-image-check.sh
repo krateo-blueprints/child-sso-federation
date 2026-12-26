@@ -45,8 +45,8 @@ csso_db_image_check() {
   if [ -n "$_csso_ros" ] && [ -n "$_csso_tos" ] && [ "$_csso_ros" != "$_csso_tos" ]; then
     echo "[preflight] REFUSED: keycloakDatabase.imageName is built on $_csso_tos, the database $_csso_cl runs an image built on $_csso_ros: another OS variant can change text sorting and damage indexes, so it is a step to take on purpose; set the image of the same variant ($_csso_ros)" >&2; return 1
   fi
-  if [ -z "$_csso_ros" ] || [ -z "$_csso_tos" ]; then
-    echo "[preflight] OS variant of the running image unknown, not compared"
-  fi
+  if [ -z "$_csso_ros" ] && [ -z "$_csso_tos" ]; then echo "[preflight] OS variant of neither image known, not compared"
+  elif [ -z "$_csso_ros" ]; then echo "[preflight] OS variant of the running image unknown, not compared"
+  elif [ -z "$_csso_tos" ]; then echo "[preflight] OS variant of the target image unknown, not compared"; fi
   echo "[preflight] database image accepted: $_csso_tmaj.$_csso_tmin against the running $_csso_rmaj.$_csso_rmin"
 }

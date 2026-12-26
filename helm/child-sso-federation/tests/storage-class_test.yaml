@@ -2,6 +2,7 @@
 # and the Keycloak database. Empty = the CR is unchanged.
 suite: storageClass reaches the Openstack CR and the Keycloak database
 set:
+  keycloak.source: installer
   keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   baseHost: tenant.example.com
   openstack.project: p
@@ -34,20 +35,6 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: 'not a valid StorageClass name'
-  - it: the preflight Job decides the Keycloak class at run time and keeps an existing one
-    template: templates/10-job-preflight-image-freshness.yaml
-    documentSelector:
-      path: kind
-      value: ConfigMap
-    set:
-      storageClass: fast-ssd
-    asserts:
-      - matchRegex:
-          path: data["run.sh"]
-          pattern: 'KCSC="fast-ssd"'
-      - matchRegex:
-          path: data["run.sh"]
-          pattern: 'it keeps its storage class'
   - it: external mode, MariaDB takes the class and no Glance entry is written
     template: templates/61-job-openstack-instantiate.yaml
     documentSelector: {path: kind, value: ConfigMap}
@@ -65,28 +52,3 @@ tests:
       - notMatchRegex:
           path: data["openstack.yaml"]
           pattern: 'glance:'
-  - it: the Job tells NotFound from any other failed read and fails when the class did not get into the manifest
-    template: templates/10-job-preflight-image-freshness.yaml
-    documentSelector: {path: kind, value: ConfigMap}
-    set:
-      storageClass: fast-ssd
-    asserts:
-      - matchRegex:
-          path: data["run.sh"]
-          pattern: 'grep -q NotFound'
-      - matchRegex:
-          path: data["run.sh"]
-          pattern: 'cannot tell whether the Keycloak CR exists'
-      - matchRegex:
-          path: data["run.sh"]
-          pattern: 'did not get into the Keycloak manifest'
-  - it: the class variant of the Keycloak manifest is rendered from it, with the marker under storage, and the plain one has no class
-    template: templates/10-job-preflight-image-freshness.yaml
-    documentSelector: {path: kind, value: ConfigMap}
-    asserts:
-      - matchRegex:
-          path: data["keycloak-class.yaml"]
-          pattern: '\n      storage:\n        size: 2Gi\n        storageClass: __KCSC__\n'
-      - notMatchRegex:
-          path: data["keycloak.yaml"]
-          pattern: 'storageClass'
