@@ -1,0 +1,61 @@
+suite: the provider configurations that network and volume tags use
+templates:
+  - templates/73-job-tenant-kogs.yaml
+release:
+  name: child-sso-federation
+  namespace: krateo-system
+values:
+  - ../ci/render-values.yaml
+set:
+  openstack.tenantServiceUser.enabled: true
+tests:
+  - it: provider charts without the tag kinds get no tag configuration, no right for it, and the job says so
+    set:
+      charts.neutronKog.version: "0.4.1"
+      charts.cinderKog.version: "0.1.0"
+    asserts:
+      - notMatchRegex: {path: 'data["configurations.yaml"]', pattern: 'NeutronTagConfiguration|VolumeMetadataItemConfiguration'}
+        documentSelector: {path: kind, value: ConfigMap}
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'neutrontagconfigurations|volumemetadataitemconfigurations'}
+        documentSelector: {path: kind, value: ConfigMap}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'no NeutronTagConfiguration: neutron provider chart 0\.4\.1 has no tag kind'}
+        documentSelector: {path: kind, value: ConfigMap}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'no VolumeMetadataItemConfiguration: cinder provider chart 0\.1\.0 has no tag kind'}
+        documentSelector: {path: kind, value: ConfigMap}
+      - notContains:
+          path: rules
+          content: {apiGroups: [tenant.network.openstack.krateo.io], resources: [neutrontagconfigurations], verbs: [get, create, patch, update]}
+          any: true
+        documentSelector: {path: kind, value: Role}
+  - it: provider charts that serve the tag kinds get both configurations, under the names the others have
+    set:
+      charts.neutronKog.version: "0.6.3"
+      charts.cinderKog.version: "0.2.1"
+    asserts:
+      - matchRegex: {path: 'data["configurations.yaml"]', pattern: 'kind: NeutronTagConfiguration\nmetadata:\n  name: neutron-config\n  namespace: krateo-system'}
+        documentSelector: {path: kind, value: ConfigMap}
+      - matchRegex: {path: 'data["configurations.yaml"]', pattern: 'kind: VolumeMetadataItemConfiguration\nmetadata:\n  name: cinder-config\n  namespace: krateo-system'}
+        documentSelector: {path: kind, value: ConfigMap}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'for crd in [^\n]*neutrontagconfigurations\.[^ ]+ volumemetadataitemconfigurations\.'}
+        documentSelector: {path: kind, value: ConfigMap}
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'has no tag kind'}
+        documentSelector: {path: kind, value: ConfigMap}
+      - contains:
+          path: rules
+          content: {apiGroups: [tenant.network.openstack.krateo.io], resources: [neutrontagconfigurations], verbs: [get, create, patch, update]}
+        documentSelector: {path: kind, value: Role}
+      - contains:
+          path: rules
+          content: {apiGroups: [tenant.blockstorage.openstack.krateo.io], resources: [volumemetadataitemconfigurations], verbs: [get, create, patch, update]}
+        documentSelector: {path: kind, value: Role}
+  - it: one provider with the kind and one without get one configuration
+    set:
+      charts.neutronKog.version: "0.6.1"
+      charts.cinderKog.version: "0.2.0"
+    asserts:
+      - matchRegex: {path: 'data["configurations.yaml"]', pattern: 'kind: NeutronTagConfiguration'}
+        documentSelector: {path: kind, value: ConfigMap}
+      - notMatchRegex: {path: 'data["configurations.yaml"]', pattern: 'VolumeMetadataItemConfiguration'}
+        documentSelector: {path: kind, value: ConfigMap}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'cinder provider chart 0\.2\.0 has no tag kind'}
+        documentSelector: {path: kind, value: ConfigMap}

@@ -6,6 +6,13 @@
 {{- $cg := $t.kogs.cinder.resourceGroup }}
 {{- $nc := $t.configurationNames.neutron }}
 {{- $cc := $t.configurationNames.cinder }}
+{{- /* The tag kinds (NeutronTag, VolumeMetadataItem) and their configurations exist from these provider chart versions on. Older
+       releases of them put a kind added by an upgrade in the default API group, so these are the floors. Decided from the pinned
+       version, never from a probe: a CRD that is not there yet and one that never comes look the same, and this Job runs once. */}}
+{{- $nv := .Values.charts.neutronKog.version | toString }}
+{{- $cv := .Values.charts.cinderKog.version | toString }}
+{{- $tagN := semverCompare ">=0.6.1-0" $nv }}
+{{- $tagC := semverCompare ">=0.2.1-0" $cv }}
 # Tenant instances of neutron-kog and cinder-kog (openstack.tenantServiceUser.enabled). Each KOG has ONE auth
 # bridge per install, so these are installs of their own: the bridge mounts the project-scoped clouds Secret, and
 # EVERY restdefinition is moved to a tenant API group so the CRDs never collide with a platform instance of the
@@ -40,6 +47,16 @@ rules:
   - apiGroups: [{{ $cg | quote }}]
     resources: ["volumeconfigurations"]
     verbs: ["get", "create", "patch", "update"]
+  {{- if $tagN }}
+  - apiGroups: [{{ $ng | quote }}]
+    resources: ["neutrontagconfigurations"]
+    verbs: ["get", "create", "patch", "update"]
+  {{- end }}
+  {{- if $tagC }}
+  - apiGroups: [{{ $cg | quote }}]
+    resources: ["volumemetadataitemconfigurations"]
+    verbs: ["get", "create", "patch", "update"]
+  {{- end }}
   - apiGroups: [""]
     resources: ["secrets"]
     verbs: ["get", "create", "patch", "update"]
@@ -153,6 +170,20 @@ spec:
     bearer:
       tokenRef: { name: tenant-kog-token, namespace: %[1]s, key: token }
 ` $ns $ng $nc $cg $cc }}
+{{- $crds := list (printf "neutronnetworkconfigurations.%s" $ng) (printf "neutronsubnetconfigurations.%s" $ng) (printf "neutronrouterconfigurations.%s" $ng) (printf "neutronrouterinterfaceconfigurations.%s" $ng) (printf "volumeconfigurations.%s" $cg) }}
+{{- $tagNotes := "" }}
+{{- if $tagN }}
+{{- $configs = printf "%s---\napiVersion: %s/v1alpha1\nkind: NeutronTagConfiguration\nmetadata:\n  name: %s\n  namespace: %s\nspec:\n  authentication:\n    bearer:\n      tokenRef: { name: tenant-kog-token, namespace: %s, key: token }\n" $configs $ng $nc $ns $ns }}
+{{- $crds = append $crds (printf "neutrontagconfigurations.%s" $ng) }}
+{{- else }}
+{{- $tagNotes = printf "echo \"[tenant-kogs] no NeutronTagConfiguration: neutron provider chart %s has no tag kind to configure (from 0.6.1)\"\n" $nv }}
+{{- end }}
+{{- if $tagC }}
+{{- $configs = printf "%s---\napiVersion: %s/v1alpha1\nkind: VolumeMetadataItemConfiguration\nmetadata:\n  name: %s\n  namespace: %s\nspec:\n  authentication:\n    bearer:\n      tokenRef: { name: tenant-kog-token, namespace: %s, key: token }\n" $configs $cg $cc $ns $ns }}
+{{- $crds = append $crds (printf "volumemetadataitemconfigurations.%s" $cg) }}
+{{- else }}
+{{- $tagNotes = printf "%secho \"[tenant-kogs] no VolumeMetadataItemConfiguration: cinder provider chart %s has no tag kind to configure (from 0.2.1)\"\n" $tagNotes $cv }}
+{{- end }}
 {{- $script := printf `set -eu
 NS="%[1]s"
 wait_crd() {
@@ -177,8 +208,8 @@ for crd in %[2]s; do
 done
 echo "[tenant-kogs] applying the per-kind Configurations"
 kubectl apply --server-side --force-conflicts -f /manifests/configurations.yaml
-echo "[tenant-kogs] done"
-` $ns (join " " (list (printf "neutronnetworkconfigurations.%s" $ng) (printf "neutronsubnetconfigurations.%s" $ng) (printf "neutronrouterconfigurations.%s" $ng) (printf "neutronrouterinterfaceconfigurations.%s" $ng) (printf "volumeconfigurations.%s" $cg))) (.Values.waitTimeoutSeconds | int) }}
+%[4]secho "[tenant-kogs] done"
+` $ns (join " " $crds) (.Values.waitTimeoutSeconds | int) $tagNotes }}
 {{- $cmData := dict "neutron-kog.yaml" $neutronKogCR "cinder-kog.yaml" $cinderKogCR "configurations.yaml" $configs "run.sh" $script }}
 {{- $suffix := ($cmData | toYaml | sha256sum | trunc 8) }}
 apiVersion: v1
