@@ -577,6 +577,14 @@ With `tenantProjectBinding.enabled`, a tenant namespace (the label in `tenantPro
 
 The tag kinds (`NeutronTag`, `VolumeMetadataItem`) arrive with neutron-kog 0.6.1 and cinder-kog 0.2.1.
 
+**Upgrade in two steps.**
+
+1. Take the new version with tags and metadata still off: no tag keys published to the tenant blueprints (no ConfigMap
+   `cmp-tag-properties`), so no `NeutronTag` or `VolumeMetadataItem` object is created. Watch it. In this state going back
+   needs no step, and going forward again is clean.
+2. Then switch tags on. From here on, going back means deleting the tag and metadata objects first, which removes those
+   tags in OpenStack.
+
 **To go back cleanly, delete the tag and metadata objects first.** Going back and forward again is then clean.
 Deleting them also removes those tags in OpenStack; they can be created again after going forward.
 
