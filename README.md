@@ -577,13 +577,13 @@ With `tenantProjectBinding.enabled`, a tenant namespace (the label in `tenantPro
 
 The tag kinds (`NeutronTag`, `VolumeMetadataItem`) arrive with neutron-kog 0.6.1 and cinder-kog 0.2.1.
 
-- **Delete the tag and metadata objects first** for a clean way back and forward. Deleting them also removes those tags
-  in OpenStack; the blueprints create them again after going forward.
-- **With objects present**, going back leaves the new CRDs, their controllers and the objects in place; the objects
-  report `Ready: Unknown` until this version is applied again, and the removal of the two tag RestDefinitions stays
-  pending. Going forward, the tenant KOG job completes that removal and the composition controller creates the
-  RestDefinitions again; the objects are Ready again after a few minutes. The CRDs, the objects and the tags in OpenStack stay
-  as they are.
+**To go back cleanly, delete the tag and metadata objects first.** Going back and forward again is then clean.
+Deleting them also removes those tags in OpenStack; they can be created again after going forward.
+
+If objects are still there when you go back, the new CRDs, their controllers and the objects stay in place, and the
+objects report `Ready: Unknown`. Going forward again, the two tenant compositions report one child not ready (the tag
+RestDefinition, whose removal is pending while objects exist). Delete the tag and metadata objects: the compositions
+become Ready and the objects can be created again.
 
 ## Platform and tenant neutron instances
 
