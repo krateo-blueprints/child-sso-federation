@@ -573,6 +573,18 @@ KOGs.
 
 With `tenantProjectBinding.enabled`, a tenant namespace (the label in `tenantProjectBinding.tenantLabel`) gets a ConfigMap `project-binding-<namespace>` in this release's namespace. It names the provider configurations of the namespace's project, written by this policy; a tenant's own rights end at its namespace, so it can't change it. It is written when the namespace is created with the label, and again when the label arrives or changes to the tenant value; any other change of a namespace triggers nothing. If the label is taken away the binding stays until the namespace goes (only the platform sets this label). The ConfigMap is owned by its Namespace, so deleting the namespace deletes it. The policy's write access goes to the account in `tenantProjectBinding.rbac.backgroundController` (default `kyverno-background-controller` in namespace `kyverno`, the account Kyverno's chart creates for a release and namespace named `kyverno`). Kyverno's chart already lets its background controller write ConfigMaps in every namespace, so this Role and RoleBinding are not what makes the policy work on that chart; they keep it working on a Kyverno that does not grant that. If Kyverno runs under another release name or namespace, set both values.
 
+## Going back to an earlier version (tag kinds)
+
+The tag kinds (`NeutronTag`, `VolumeMetadataItem`) arrive with neutron-kog 0.6.1 and cinder-kog 0.2.1.
+
+- **Delete the tag and metadata objects first** for a clean way back and forward. Deleting them also removes those tags
+  in OpenStack; the blueprints create them again after going forward.
+- **With objects present**, going back leaves the new CRDs, their controllers and the objects in place; the objects
+  report `Ready: Unknown` until this version is applied again, and the removal of the two tag RestDefinitions stays
+  pending. Going forward, the tenant KOG job completes that removal and the composition controller creates the
+  RestDefinitions again; the objects are Ready again after a few minutes. The CRDs, the objects and the tags in OpenStack stay
+  as they are.
+
 ## Platform and tenant neutron instances
 
 Off by default (`openstack.platformNeutron.enabled: false`; a default render, and a render with only

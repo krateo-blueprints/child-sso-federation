@@ -34,6 +34,9 @@ rules:
   - apiGroups: ["core.krateo.io"]
     resources: ["compositiondefinitions"]
     verbs: ["get", "list", "patch", "update"]
+  - apiGroups: ["ogen.krateo.io"]
+    resources: ["restdefinitions"]
+    verbs: ["get", "list", "patch"]
   - apiGroups: [{{ $ng | quote }}]
     resources: ["neutronnetworkconfigurations", "neutronsubnetconfigurations", "neutronrouterconfigurations", "neutronrouterinterfaceconfigurations", "neutrontagconfigurations"]
     verbs: ["get", "create", "patch", "update"]
@@ -195,13 +198,24 @@ done
 echo "[tenant-kogs] instantiating the tenant KOG Compositions (server-side apply, idempotent)"
 kubectl apply --server-side --force-conflicts -f /manifests/neutron-kog.yaml
 kubectl apply --server-side --force-conflicts -f /manifests/cinder-kog.yaml
+# Going back to an earlier version removes the tag kinds from the KOG releases; with tag objects present the removal of
+# their RestDefinitions stays pending, and applying this version again cannot cancel it. Completing it keeps the CRD and
+# the objects, and the composition controller then creates the RestDefinition again.
+pending=$(kubectl -n "$NS" get restdefinitions.ogen.krateo.io -o jsonpath='{range .items[?(@.metadata.deletionTimestamp)]}{.metadata.name}{"\n"}{end}')
+for rd in $pending; do
+  case "$rd" in
+    %[4]s-*-tag|%[5]s-*-volume-metadata-item)
+      echo "[tenant-kogs] completing the pending removal of restdefinition $rd"
+      kubectl -n "$NS" patch restdefinitions.ogen.krateo.io "$rd" --type merge -p '{"metadata":{"finalizers":null}}' ;;
+  esac
+done
 for crd in %[2]s; do
   wait_crd "$crd" "the KOG has not generated it from its restdefinitions; check the oasgen provider and the KOG Composition"
 done
 echo "[tenant-kogs] applying the per-kind Configurations"
 kubectl apply --server-side --force-conflicts -f /manifests/configurations.yaml
 echo "[tenant-kogs] done"
-` $ns (join " " (list (printf "neutronnetworkconfigurations.%s" $ng) (printf "neutronsubnetconfigurations.%s" $ng) (printf "neutronrouterconfigurations.%s" $ng) (printf "neutronrouterinterfaceconfigurations.%s" $ng) (printf "neutrontagconfigurations.%s" $ng) (printf "volumeconfigurations.%s" $cg) (printf "volumemetadataitemconfigurations.%s" $cg))) (.Values.waitTimeoutSeconds | int) }}
+` $ns (join " " (list (printf "neutronnetworkconfigurations.%s" $ng) (printf "neutronsubnetconfigurations.%s" $ng) (printf "neutronrouterconfigurations.%s" $ng) (printf "neutronrouterinterfaceconfigurations.%s" $ng) (printf "neutrontagconfigurations.%s" $ng) (printf "volumeconfigurations.%s" $cg) (printf "volumemetadataitemconfigurations.%s" $cg))) (.Values.waitTimeoutSeconds | int) $t.kogs.neutron.name $t.kogs.cinder.name }}
 {{- $cmData := dict "neutron-kog.yaml" $neutronKogCR "cinder-kog.yaml" $cinderKogCR "configurations.yaml" $configs "run.sh" $script }}
 {{- $suffix := ($cmData | toYaml | sha256sum | trunc 8) }}
 apiVersion: v1

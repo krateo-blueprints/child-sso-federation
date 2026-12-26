@@ -1,0 +1,34 @@
+suite: the tenant KOG job completes a pending removal of the tag RestDefinitions
+templates:
+  - templates/73-job-tenant-kogs.yaml
+set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  baseHost: tenant.example.com
+  openstack.project: acme
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  mfa.username: u
+  mfa.adminGroup: g
+  openstack.tenantServiceUser.enabled: true
+tests:
+  - it: only a RestDefinition of the two tag kinds that is being removed is completed, before the CRD waits
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: 'items\[\?\(@\.metadata\.deletionTimestamp\)\]'
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: 'tenant-neutron-kog-\*-tag\|tenant-cinder-kog-\*-volume-metadata-item\)'
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: '(?s)completing the pending removal.*for crd in neutronnetworkconfigurations'
+  - it: the job may read and patch restdefinitions of its own namespace, nothing more on them
+    documentSelector: {path: kind, value: Role}
+    asserts:
+      - contains:
+          path: rules
+          content:
+            apiGroups: ["ogen.krateo.io"]
+            resources: ["restdefinitions"]
+            verbs: ["get", "list", "patch"]
