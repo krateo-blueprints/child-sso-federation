@@ -57,7 +57,7 @@ Run-specific values are inputs, never baked defaults. The render fails with a me
 
 **Before you upgrade.** Versions before this change defaulted `openstack.underlayMTU` to `1460` and left `authBridge.osInterface` to the operator charts' own default, `internal`. Both are now required, so a render without them fails. Set `openstack.osInterface: internal` and `openstack.underlayMTU: 1460` first to keep today's behaviour; the platform that installs this chart must pass both before it pins this version. The operator charts this chart installs declare `authBridge.osInterface` and use it as `OS_INTERFACE` from keystone-kog 0.4.4, neutron-kog 0.3.0 and cinder-kog 0.1.0, the pins here; lower the pins below those and the key is dropped.
 
-**Operator charts: keystone 0.5.0, neutron 0.4.1.** The keystone operator (`charts.keystoneKog`) moves from 0.4.4 to 0.5.0 and the neutron operator (`charts.neutronKog`) from 0.3.0 to 0.4.1 (the 0.4.0 tag exists but its chart was never published); the `compositionApiVersions` follow (`v0-5-0`, `v0-4-1`). Both now require `authBridge.osInterface` and have no default for it. This chart already passes `openstack.osInterface` to every operator instance it renders (keystone in the preflight, neutron platform and tenant instances, cinder), in own and in external mode, and has refused a render without it since the version that made it required. So an upgrade from 0.2.0 needs no new value: rendering 0.2.0's own `ci/render-values.yaml` with this chart differs from 0.2.0's render only in the generated secrets, the keystone operator pin and apiVersion (`0.4.4` -> `0.5.0`, `v0-4-4` -> `v0-5-0`), and the image digests added since. An Openstack operator Composition created by an older version of this chart carries `osInterface` already (it was rendered into it); a Composition created before 0.2.0 has the operator's old default `internal` written by the 0.2.0 upgrade step above. Nothing is left empty in any of the renders checked (own and external mode, with and without the platform and tenant neutron instances). Not tested: a live upgrade of an existing Composition from the 0.4.4 to the 0.5.0 chart. The keystone 0.5.0 feature "application credential secret from a Secret (`secret_ref`)" is not used by this chart: it enables no application-credential RestDefinition.
+**Operator charts: keystone 0.5.0, neutron 0.4.1** (neutron 0.6.3 and cinder 0.2.1 since the tag kinds; see the tenant KOG section). The keystone operator (`charts.keystoneKog`) moves from 0.4.4 to 0.5.0 and the neutron operator (`charts.neutronKog`) from 0.3.0 to 0.4.1 (the 0.4.0 tag exists but its chart was never published); the `compositionApiVersions` follow (`v0-5-0`, `v0-4-1`). Both now require `authBridge.osInterface` and have no default for it. This chart already passes `openstack.osInterface` to every operator instance it renders (keystone in the preflight, neutron platform and tenant instances, cinder), in own and in external mode, and has refused a render without it since the version that made it required. So an upgrade from 0.2.0 needs no new value: rendering 0.2.0's own `ci/render-values.yaml` with this chart differs from 0.2.0's render only in the generated secrets, the keystone operator pin and apiVersion (`0.4.4` -> `0.5.0`, `v0-4-4` -> `v0-5-0`), and the image digests added since. An Openstack operator Composition created by an older version of this chart carries `osInterface` already (it was rendered into it); a Composition created before 0.2.0 has the operator's old default `internal` written by the 0.2.0 upgrade step above. Nothing is left empty in any of the renders checked (own and external mode, with and without the platform and tenant neutron instances). Not tested: a live upgrade of an existing Composition from the 0.4.4 to the 0.5.0 chart. The keystone 0.5.0 feature "application credential secret from a Secret (`secret_ref`)" is not used by this chart: it enables no application-credential RestDefinition.
 
 **One OpenStack version (`openstack.compositionVersion`).** The `Openstack` object the instantiate job applies has the apiVersion `composition.krateo.io/vX-Y-Z`, derived from `openstack.compositionVersion` (`0.3.77` gives `v0-3-77`; core-provider serves a chart version `X.Y.Z` under that version). Set it to the chart version of the `Openstack` CompositionDefinition the platform registers, so the object can only address a version the platform serves. There is no default and no second place for the version: with `openstack.instantiate=true` the render fails naming the key when it is missing, and fails when it is below the floor of what is rendered:
 
@@ -526,8 +526,8 @@ What the chart renders when enabled:
   `openstack.tenantServiceUser.cloudsSecret` (default `tenant-openstack-clouds`, key `clouds.yaml`, cloud
   `openstack.tenantServiceUser.cloudName`, default `tenant`). It verifies the credential gets a token scoped to the project whose
   roles are exactly `[member]`.
-- `73-job-tenant-kogs.yaml` plus two CompositionDefinitions (`00`): tenant instances of neutron-kog (pinned 0.4.1; tag kinds since 0.3.0)
-  (`OpenstackNeutronOperatorKog`) and cinder-kog 0.1.0 (`OpenstackCinderProviderKog`), whose `authBridge.cloudsSecret`
+- `73-job-tenant-kogs.yaml` plus two CompositionDefinitions (`00`): tenant instances of neutron-kog (pinned 0.6.3; tag-set kinds since 0.3.0, the single-tag kind `NeutronTag` since 0.6.0)
+  (`OpenstackNeutronOperatorKog`) and cinder-kog 0.2.1 (`OpenstackCinderProviderKog`, with `VolumeMetadataItem`), whose `authBridge.cloudsSecret`
   is that Secret. A KOG has one auth bridge per install and a Configuration cannot pick another, so these are installs
   of their own. **Every** `restdefinitions.*.resourceGroup` is moved to `tenant.network.openstack.krateo.io` (neutron) and
   `tenant.blockstorage.openstack.krateo.io` (cinder), so their CRDs never collide with a platform instance of the same KOG
@@ -572,6 +572,27 @@ KOGs.
 ## Tenant project binding
 
 With `tenantProjectBinding.enabled`, a tenant namespace (the label in `tenantProjectBinding.tenantLabel`) gets a ConfigMap `project-binding-<namespace>` in this release's namespace. It names the provider configurations of the namespace's project, written by this policy; a tenant's own rights end at its namespace, so it can't change it. It is written when the namespace is created with the label, and again when the label arrives or changes to the tenant value; any other change of a namespace triggers nothing. If the label is taken away the binding stays until the namespace goes (only the platform sets this label). The ConfigMap is owned by its Namespace, so deleting the namespace deletes it. The policy's write access goes to the account in `tenantProjectBinding.rbac.backgroundController` (default `kyverno-background-controller` in namespace `kyverno`, the account Kyverno's chart creates for a release and namespace named `kyverno`). Kyverno's chart already lets its background controller write ConfigMaps in every namespace, so this Role and RoleBinding are not what makes the policy work on that chart; they keep it working on a Kyverno that does not grant that. If Kyverno runs under another release name or namespace, set both values.
+
+## Going back to an earlier version (tag kinds)
+
+The tag kinds (`NeutronTag`, `VolumeMetadataItem`) arrive with neutron-kog 0.6.3 and cinder-kog 0.2.1.
+
+**Upgrade in two steps.**
+
+1. Take the new version with tags and metadata still off: no tag keys published to the tenant blueprints (no ConfigMap
+   `cmp-tag-properties`), so no `NeutronTag` or `VolumeMetadataItem` object is created (the two tag definitions exist after the
+   upgrade all the same). Watch it. In this state going back
+   needs no step, and going forward again is clean.
+2. Then switch tags on. From here on, going back means deleting the tag and metadata objects first, which removes those
+   tags in OpenStack.
+
+**To go back cleanly, delete the tag and metadata objects first.** Going back and forward again is then clean.
+Deleting them also removes those tags in OpenStack; they can be created again after going forward.
+
+If objects are still there when you go back, the new CRDs, their controllers and the objects stay in place, and the
+objects report `Ready: Unknown`. Going forward again, the two tenant compositions report one child not ready (the tag
+RestDefinition, whose removal is pending while objects exist). Delete the tag and metadata objects: the compositions
+become Ready and the objects can be created again.
 
 ## Platform and tenant neutron instances
 

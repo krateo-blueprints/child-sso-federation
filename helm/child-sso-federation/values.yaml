@@ -212,7 +212,8 @@ openstack:
     # makes a tag set's name equal its resource id, unique per namespace; admitting a single namespace also stops one resource
     # being tagged from two. Empty -> `namespace`, where the tenant Configurations live. Tag CRs created elsewhere are refused.
     tagNamespace: ""
-    # Name of the Configurations the tenant blueprints reference (all four network kinds share one name).
+    # Name of the Configurations the tenant blueprints reference (all the network kinds, the tag kind included, share one name; so do the
+    # volume kinds).
     configurationNames:
       neutron: neutron-config
       cinder: cinder-config
@@ -275,7 +276,7 @@ keycloak:
 
 # Published charts registered as CompositionDefinitions / instantiated.
 # Each pinned operator chart declares authBridge.osInterface in its values.schema.json and uses it as OS_INTERFACE: keystone 0.5.0
-# (helm/.../values.schema.json, auth-bridge-deployment.yaml:51), neutron 0.4.1 and cinder 0.1.0. A pin older than those would drop the key.
+# (helm/.../values.schema.json, auth-bridge-deployment.yaml:51), neutron 0.4.1 and cinder 0.1.0. A pin older than those would drop the key. neutron 0.6.3 and cinder 0.2.1 add the kinds that put a composition's tags on a network and a volume.
 charts:
   keycloak:
     url: "oci://ghcr.io/krateo-blueprints/charts/keycloak"
@@ -289,13 +290,15 @@ charts:
   # Only used when openstack.tenantServiceUser.enabled.
   neutronKog:
     url: "oci://ghcr.io/krateo-blueprints/charts/openstack-neutron-operator-kog"
-    version: "0.4.1"
+    version: "0.6.3"
     # Digest of that tag's OCI manifest. core-provider pulls by version only; hack/validate-neutron-kog.py (CI) pulls the chart
-    # by version AND this digest, so a retagged or replaced 0.4.1 fails the check. (0.4.0 was tagged but its chart never published.)
-    digest: "sha256:4304ebaaf2f7576c93aff8ad598084ddf45866f366e3353de28188fa35e10f19"
+    # by version AND this digest, so a retagged or replaced 0.6.3 fails the check. (0.4.0 was tagged but its chart never published.)
+    digest: "sha256:9127713edd0ea6574de290703288af147000b4e0311d6229b415cdebd4918ece"
   cinderKog:
     url: "oci://ghcr.io/krateo-blueprints/charts/openstack-cinder-provider-kog"
-    version: "0.1.0"
+    version: "0.2.1"
+    # Digest of that tag's OCI manifest, checked by hack/validate-cinder-kog.py the same way.
+    digest: "sha256:7e2b05250f5fa438409288ae26d2798dac1f0b2f439218998f3d590110c412b2"
 
 # The openstack umbrella chart is not registered by this chart (its CompositionDefinition belongs to whoever installs the
 # platform); this chart only instantiates the Openstack CR, whose apiVersion is derived from openstack.compositionVersion
@@ -308,8 +311,8 @@ compositionApiVersions:
   keycloak: "composition.krateo.io/v0-1-3"
   keycloakConfigKog: "composition.krateo.io/v0-4-3"
   keystoneKog: "composition.krateo.io/v0-5-0"
-  neutronKog: "composition.krateo.io/v0-4-1"
-  cinderKog: "composition.krateo.io/v0-1-0"
+  neutronKog: "composition.krateo.io/v0-6-3"
+  cinderKog: "composition.krateo.io/v0-2-1"
   # apiVersions of the objects the keystone KOG generates (its OpenAPI document's version and the
   # per-kind Configuration): the Keystone federation objects declared in 10-job-preflight.
   keystoneIdentity: "identity.openstack.krateo.io/v3-0"

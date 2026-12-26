@@ -252,6 +252,10 @@ jobs:
           set -euo pipefail
           sed -i "s/CHART_VERSION/0.0.0/g" helm/child-sso-federation/Chart.yaml
           python3 -I hack/validate-neutron-kog.py helm/child-sso-federation
+      - name: validate the tenant cinder-kog Composition
+        run: |
+          set -euo pipefail
+          python3 -I hack/validate-cinder-kog.py helm/child-sso-federation
 
   # Every operator object this chart writes (keycloak, keycloak-config-kog, keystone, neutron twice, cinder) is checked,
   # key by key, against the values.schema.json of the operator chart pinned for it. core-provider builds each object's CRD

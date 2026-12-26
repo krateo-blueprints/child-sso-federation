@@ -50,13 +50,13 @@ tests:
           path: spec.chart
           value:
             url: oci://ghcr.io/krateo-blueprints/charts/openstack-neutron-operator-kog
-            version: "0.4.1"
+            version: "0.6.3"
       - documentIndex: 4
         equal:
           path: spec.chart
           value:
             url: oci://ghcr.io/krateo-blueprints/charts/openstack-cinder-provider-kog
-            version: "0.1.0"
+            version: "0.2.1"
   - it: flag on lets both new service accounts read CRDs
     template: templates/01-rbac-crd-reader.yaml
     documentIndex: 1
@@ -164,10 +164,10 @@ tests:
           pattern: 'cloudsSecret: tenant-openstack-clouds\n    osCloud: tenant\n'
       - matchRegex:
           path: data["neutron-kog.yaml"]
-          pattern: 'apiVersion: composition\.krateo\.io/v0-4-1\n'
+          pattern: 'apiVersion: composition\.krateo\.io/v0-6-3\n'
       - matchRegex:
           path: data["cinder-kog.yaml"]
-          pattern: 'apiVersion: composition\.krateo\.io/v0-1-0\n'
+          pattern: 'apiVersion: composition\.krateo\.io/v0-2-1\n'
   - it: EVERY neutron restdefinition is moved to the tenant group
     template: templates/73-job-tenant-kogs.yaml
     set:
@@ -178,7 +178,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["neutron-kog.yaml"]
-          pattern: '    network:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    subnet:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    router:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    router_interface:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    port:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    security_group:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    security_group_rule:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    floatingip:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    network_tags:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    subnet_tags:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    router_tags:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io'
+          pattern: '    network:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    subnet:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    router:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    router_interface:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    port:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    security_group:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    security_group_rule:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    floatingip:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    tag:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    network_tags:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    subnet_tags:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io\n    router_tags:\n      enabled: true\n      resourceGroup: tenant\.network\.openstack\.krateo\.io'
       - notMatchRegex:
           path: data["neutron-kog.yaml"]
           pattern: 'resourceGroup: network\.openstack'
@@ -215,7 +215,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["cinder-kog.yaml"]
-          pattern: 'volume:\n      enabled: true\n      resourceGroup: tenant\.blockstorage\.openstack\.krateo\.io'
+          pattern: 'volume:\n      enabled: true\n      resourceGroup: tenant\.blockstorage\.openstack\.krateo\.io\n    volume_metadata_item:\n      enabled: true\n      resourceGroup: tenant\.blockstorage\.openstack\.krateo\.io'
       - notMatchRegex:
           path: data["cinder-kog.yaml"]
           pattern: 'resourceGroup: blockstorage\.openstack'
@@ -239,6 +239,12 @@ tests:
       - matchRegex:
           path: data["configurations.yaml"]
           pattern: 'kind: NeutronRouterInterfaceConfiguration\nmetadata:\n  name: neutron-config\n'
+      - matchRegex:
+          path: data["configurations.yaml"]
+          pattern: 'apiVersion: tenant\.network\.openstack\.krateo\.io/v1alpha1\nkind: NeutronTagConfiguration\nmetadata:\n  name: neutron-config\n'
+      - matchRegex:
+          path: data["configurations.yaml"]
+          pattern: 'apiVersion: tenant\.blockstorage\.openstack\.krateo\.io/v1alpha1\nkind: VolumeMetadataItemConfiguration\nmetadata:\n  name: cinder-config\n'
       - matchRegex:
           path: data["configurations.yaml"]
           pattern: 'apiVersion: tenant\.blockstorage\.openstack\.krateo\.io/v1alpha1\nkind: VolumeConfiguration\nmetadata:\n  name: cinder-config\n'
