@@ -24,7 +24,7 @@ if isinstance(clients,list):
 body={
  "clientId":"kubernetes","name":"Kubernetes (child apiserver OIDC, step-up)","enabled":True,
  "protocol":"openid-connect","publicClient":True,"standardFlowEnabled":True,
- "directAccessGrantsEnabled":True,"implicitFlowEnabled":False,
+ "directAccessGrantsEnabled":False,"implicitFlowEnabled":False,
  "redirectUris":["http://localhost:8000","http://localhost:8000/*"],"webOrigins":["+"],
  "attributes":{"access.token.lifespan":"300"},
  "authenticationFlowBindingOverrides":{"browser":FID},
