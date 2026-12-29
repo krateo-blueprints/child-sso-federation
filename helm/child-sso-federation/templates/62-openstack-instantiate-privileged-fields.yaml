@@ -1,0 +1,34 @@
+{{- /* The job of 61-job-openstack-instantiate.yaml; rendered with it and not without it. */ -}}
+{{- if .Values.openstack.instantiate }}
+{{- $ns := include "child-sso.namespace" . }}
+{{- $sa := "csso-openstack-instantiate" }}
+---
+# The job may use the order's privileged fields: in the order's namespace only, for the job's ServiceAccount only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $sa }}-privileged-fields
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["approvals.openstack.krateo.io"]
+    resources: ["privilegedfields"]
+    verbs: ["update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $sa }}-privileged-fields
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $sa }}-privileged-fields
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ $ns }}
+{{- end }}

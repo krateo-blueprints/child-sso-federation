@@ -1,0 +1,58 @@
+# The job may use the order's privileged fields: a Role and RoleBinding of the chart's own, in the order's namespace,
+# rendered with the job and not without it.
+suite: the order job's right to the privileged fields
+templates:
+  - templates/61-job-openstack-instantiate.yaml
+  - templates/62-openstack-instantiate-privileged-fields.yaml
+set:
+  namespace: tenant-ns
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: renders one Role and one RoleBinding, nothing more
+    template: templates/62-openstack-instantiate-privileged-fields.yaml
+    asserts:
+      - hasDocuments: {count: 2}
+  - it: the Role gives update on privilegedfields and nothing else, in the order's namespace
+    template: templates/62-openstack-instantiate-privileged-fields.yaml
+    documentIndex: 0
+    asserts:
+      - isKind: {of: Role}
+      - equal: {path: metadata.name, value: csso-openstack-instantiate-privileged-fields}
+      - equal: {path: metadata.namespace, value: tenant-ns}
+      - equal:
+          path: rules
+          value:
+            - apiGroups: ["approvals.openstack.krateo.io"]
+              resources: ["privilegedfields"]
+              verbs: ["update"]
+  - it: the subject is exactly the job's account
+    template: templates/62-openstack-instantiate-privileged-fields.yaml
+    documentIndex: 1
+    asserts:
+      - isKind: {of: RoleBinding}
+      - equal: {path: metadata.namespace, value: tenant-ns}
+      - equal: {path: roleRef, value: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: csso-openstack-instantiate-privileged-fields}}
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: csso-openstack-instantiate
+              namespace: tenant-ns
+  - it: the job runs as that account
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - equal: {path: spec.template.spec.serviceAccountName, value: csso-openstack-instantiate}
+  - it: nothing of it without the job
+    set:
+      openstack.instantiate: false
+    template: templates/62-openstack-instantiate-privileged-fields.yaml
+    asserts:
+      - hasDocuments: {count: 0}
