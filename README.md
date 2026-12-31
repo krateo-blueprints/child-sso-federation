@@ -523,7 +523,8 @@ The Job that creates the Openstack object waits for the ConfigMap; if it cannot 
 
 To end a person's access, take both steps in Keycloak: disable the person and end their sessions. Then disable the Keystone account in addition; blocking in
 Keystone alone does not end sign-in. With `keystone.backchannelLogout.enabled` Keycloak tells Horizon when a session ends, and Horizon closes it; without the
-switch, and for tokens used through the API, access lasts until the token ends.
+switch, and for tokens used through the API, access lasts until
+the Apache module's session and the token have ended.
 Do not enable the Keystone account again within an hour of the block unless the person may have access again.
 
 These settings of the Openstack object apply when it is created, so an existing one keeps what it has:
