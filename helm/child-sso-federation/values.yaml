@@ -145,9 +145,9 @@ openstack:
   # alone, also one that somebody else set next to ours. A change of these fields makes Keystone roll one pod (about two minutes) and
   # restarts the customer's OpenStack control plane once; see the README section "Keeping an existing Openstack CR in step".
   reconcileOwnedFields: false
-  # memberLastingCredentials: may a member create EC2 and general credentials in Keystone? They do not end by themselves. true (default): yes, as
-  # Keystone allows it. false: only an administrator (Keystone policy); trusts stay allowed, Heat needs them. identityProvider.mode own; in mode
-  # external the policy is fixed. Applies to an Openstack CR created from now on; an existing one is never re-patched.
+  # memberLastingCredentials: may a member create application, EC2 and general credentials in Keystone? They do not end by themselves. true
+  # (default): yes, as Keystone allows it. false: only an administrator (Keystone policy). Trusts stay allowed in both cases: Heat uses a trust to act
+  # for the owner of a stack. identityProvider.mode own; in mode external the policy is fixed. Applies to an Openstack CR created from now on; an existing one is never re-patched.
   memberLastingCredentials: true
   # consoleRequiresAcr: the Horizon console asks for a level at every sign-in. A level name of the platform's step-up ladder (for example gold);
   # empty (default) changes nothing and the rendered objects are the same as without this key. Only with identityProvider.mode external, otherwise

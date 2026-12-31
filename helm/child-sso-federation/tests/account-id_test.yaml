@@ -65,11 +65,29 @@ tests:
       - hasDocuments: {count: 1}
       - equal: {path: metadata.name, value: csso-account-id}
       - notExists: {path: data}
-  - it: the Openstack object carries the mark, a one hour token and no credential policy
+  - it: the order Job asks for the state before it creates, and may only read it
     template: templates/61-job-openstack-instantiate.yaml
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
-      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '\n  annotations:\n(    #.*\n)*    child-sso-federation\.krateo\.io/account-id: subject\nspec:\n'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: '\nOS_FILE=/manifests/openstack\.yaml\ncsso_account_id_mark "\$NS" "\$OS_RES" "\$OS_FILE" \d+ \|\| exit 1\nOS_FILE=\$CSSO_OS_FILE\nif csso_first_apply kubectl create -f "\$OS_FILE"; then\n'}
+  - it: the order Job may read the ConfigMap, nothing more
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector: {path: kind, value: Role}
+    asserts:
+      - contains: {path: rules, content: {apiGroups: [""], resources: ["configmaps"], resourceNames: ["csso-account-id"], verbs: ["get"]}}
+  - it: without the preflight Job there is no state to wait for
+    set:
+      preflight.enabled: false
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'csso_account_id_mark'}
+  - it: the Openstack object has a one hour token, a one minute module session, no fixed mark and no credential policy
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'account-id'}
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '\n          OIDCSessionMaxDuration 60\n          <VirtualHost '}
       - matchRegex: {path: 'data["openstack.yaml"]', pattern: '\n          token:\n(            #.*\n)*            expiration: 3600\n'}
       - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'policy:'}
   - it: memberLastingCredentials false - only an administrator creates them, trusts are not mentioned
@@ -80,7 +98,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["openstack.yaml"]
-          pattern: '\n        policy:\n          "identity:ec2_create_credential": "rule:admin_required"\n          "identity:create_credential": "rule:admin_required"\n          "identity:update_credential": "rule:admin_required"\n        software:\n'
+          pattern: '\n        policy:\n          "identity:create_application_credential": "rule:admin_required"\n          "identity:ec2_create_credential": "rule:admin_required"\n          "identity:create_credential": "rule:admin_required"\n          "identity:update_credential": "rule:admin_required"\n        software:\n'
       - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'trust:|create_trust'}
   - it: mode external - no state, no decision, no mark
     set: &ext
@@ -109,3 +127,4 @@ tests:
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
       - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'admin_required|account-id'}
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'csso_account_id_mark'}

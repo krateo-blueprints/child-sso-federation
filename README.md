@@ -506,7 +506,8 @@ The preflight Job decides it, by the first of these that applies:
 2. The `IdentityMapping` `keycloak-mapping` exists: it keeps its form.
 3. No Openstack object exists: a new installation, the subject.
 4. The ConfigMap already says it.
-5. Every Openstack object carries the annotation `child-sso-federation.krateo.io/account-id: subject`, written when this chart creates it: the subject.
+5. Every Openstack object carries the annotation `child-sso-federation.krateo.io/account-id: subject`, written when this chart
+   creates it and the ConfigMap says `subject`: the subject.
 6. `keystone.accountId`.
 
 Otherwise, or when the API server answers anything but a clear yes or no, the Job fails with a sentence that says what to do, and writes no federation
@@ -516,11 +517,14 @@ object. `keystone.accountId` (`subject` or `username`) is only for that case; it
 versions write the subject only with that switch; without it each person would get a new account. Keycloak then also calls Horizon's logout address,
 which an Openstack object created without the switch does not answer.
 
-Two settings of the Openstack object apply when it is created, so an existing one keeps what it has:
+The Job that creates the Openstack object waits for the ConfigMap; if it cannot read it, it creates nothing and says so.
 
-- a Keystone token lasts one hour (`conf.keystone.token.expiration: 3600`);
-- `openstack.memberLastingCredentials` (default `true`): `false` lets only an administrator create EC2 and general credentials, which do not end by
-  themselves. Trusts stay allowed, because Heat uses them.
+These settings of the Openstack object apply when it is created, so an existing one keeps what it has:
+
+- a Keystone token lasts one hour (`conf.keystone.token.expiration: 3600`), and the Apache module's own session one minute (`OIDCSessionMaxDuration 60`):
+  after that a browser goes back to Keycloak, which signs the person in again without a question while their session there exists;
+- `openstack.memberLastingCredentials` (default `true`): `false` lets only an administrator create application, EC2 and general credentials, which do
+  not end by themselves. Trusts stay allowed in both cases: Heat uses a trust to act for the owner of a stack.
 
 ## Back-channel logout (off by default)
 

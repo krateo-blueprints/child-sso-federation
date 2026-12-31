@@ -21,6 +21,8 @@ for k, v in cm["data"].items(): open(d + "/" + k, "w").write(v)
 PY
 kubectl get crd openstacks.composition.krateo.io >/dev/null 2>&1 && { fail "the CRD exists already: the late-arrival case needs a cluster without it"; exit 1; }
 sudo rm -rf /manifests; sudo mkdir -p /manifests; sudo cp "$W/openstack.yaml" "$W/owned-fields.json" /manifests/
+# the preflight Job, not part of this proof, records how accounts are identified; the order Job reads it
+kubectl -n $NS create configmap csso-account-id --from-literal=accountId=subject --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 
 echo "== 1. the Job starts with no Openstack CRD in the cluster; the CompositionDefinition arrives 45 s later"
 T0=$(date +%s)

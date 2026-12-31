@@ -23,15 +23,22 @@ if [ "$1" = "-n" ]; then shift 2; fi
 case "$1" in
   create)
     if [ -f "$STATE/spec" ]; then echo 'Error from server (AlreadyExists): openstacks.composition.krateo.io "openstack" already exists' >&2; exit 1; fi
-    cp /manifests/openstack.yaml "$STATE/spec" 2>/dev/null || cp "$MANIFEST" "$STATE/spec"
+    cp "$3" "$STATE/spec" 2>/dev/null || cp "$MANIFEST" "$STATE/spec"
     grep -q 'krateo.io/created-by: child-sso-federation' "$STATE/spec" && echo child-sso-federation > "$STATE/label"
     exit 0 ;;
+  annotate)   # --local -f FILE KEY=VALUE -o yaml: prints the manifest with the annotation, asks no server
+    awk -v kv="$5" '{print} /^metadata:$/ && !d {split(kv, a, "="); print "  annotations: {" a[1] ": " a[2] "}"; d=1}' "$MANIFEST"; exit 0 ;;
   label)
     echo "$4" | sed 's/^krateo.io\/created-by=//' > "$STATE/label"; exit 0 ;;
   get)
     if [ "$2" = "crd" ]; then
       case "$*" in *served*) echo true ;; *Established*) echo True ;; esac; exit 0
     fi
+    if [ "$2" = configmap ]; then
+      [ -f "$STATE/noread" ] && { echo 'Error from server (Forbidden): configmaps is forbidden' >&2; exit 1; }
+      if [ -f "$STATE/account" ]; then cat "$STATE/account"; else printf subject; fi; exit 0
+    fi
+    case "$*" in *"-o name"*) [ -f "$STATE/spec" ] && exit 0; echo 'Error from server (NotFound): openstack not found' >&2; exit 1 ;; esac
     [ -f "$STATE/label" ] && tr -d '\n' < "$STATE/label"; exit 0 ;;
 esac
 echo "unexpected kubectl $*" >&2; exit 2
@@ -93,7 +100,27 @@ class Instantiate(unittest.TestCase):
         r, calls, _ = self.run_job()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.read("label").strip(), "child-sso-federation")
-        self.assertTrue([c for c in calls if " get " not in c][0].startswith("create -f"), calls)
+        self.assertTrue([c for c in calls if " get " not in c and "annotate --local" not in c][0].startswith("create -f"), calls)
+        self.assertEqual(yaml.safe_load(self.read("spec"))["metadata"]["annotations"], {"child-sso-federation.krateo.io/account-id": "subject"})
+
+    def account(self, name, value=""):
+        open(os.path.join(self.state, name), "w").write(value)
+
+    def test_accounts_by_user_name_no_mark(self):
+        self.account("account", "username")
+        r, calls, _ = self.run_job()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("annotations", yaml.safe_load(self.read("spec"))["metadata"])
+
+    def test_state_missing_or_unreadable_creates_nothing(self):
+        for name, value, extra, text in (("account", "", ["--set", "waitTimeoutSeconds=0"], "TIMEOUT"), ("account", "x", [], "unknown value"),
+                                         ("noread", "", [], "cannot read the ConfigMap csso-account-id")):
+            self.account(name, value)
+            r, calls, _ = self.run_job(*extra)
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn(text, r.stderr)
+            self.assertIn("was not created", r.stderr)
+            self.assertIsNone(self.read("spec"))
 
     def test_own_cr_is_untouched(self):
         r, calls, _ = self.run_job(spec="SPEC-BEFORE", label="child-sso-federation")

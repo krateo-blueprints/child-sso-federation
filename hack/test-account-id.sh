@@ -9,6 +9,8 @@ cat > "$T/kubectl" <<'K'
 # F_MAPCRD, F_MAP, F_OSCRD, F_LIST, F_STATE: `no` (NotFound), `err` (Forbidden) or empty (there). RULES, MARKS, STATE: the jsonpath answers.
 answer() { case "$1" in no) echo "Error from server (NotFound): x not found" >&2; exit 1;; err) echo "Error from server (Forbidden): x is forbidden" >&2; exit 1;; esac; }
 case "$*" in
+  *"annotate --local"*) echo marked ;;
+  *"get openstacks openstack -o name"*) answer "${F_OS:-}"; echo ok ;;
   *patch*) printf '%s\n' "$*" >> "$PATCHES"; exit 0 ;;
   *"crd identitymappings"*) answer "${F_MAPCRD:-}"; echo ok ;;
   *"crd openstacks"*) answer "${F_OSCRD:-}"; echo ok ;;
@@ -65,5 +67,21 @@ done
 : > "$T/patches"
 got=$(PATCHES="$T/patches" PATH="$T:$PATH" /bin/sh -euc ". $D/account-id.sh; CSSO_ACCOUNT_ID=; if csso_account_id_record ns; then echo recorded; else echo not-recorded; fi" 2>&1)
 if [ "$got" = not-recorded ] && [ ! -s "$T/patches" ]; then echo "PASS  an empty decision is not recorded"; else echo "FAIL  an empty decision: $got"; fails=$((fails+1)); fi
+# files/account-id-mark.sh: which manifest the order Job creates
+m() { # m <marked|plain|refused> <what> [VAR=value...]
+  local want=$1 what=$2 got; shift 2
+  got=$(env "$@" CSSO_RETRY_SECONDS=0 CSSO_POLL_SECONDS=1 PATH="$T:$PATH" /bin/sh -euc ". $D/lib-kube.sh; . $D/account-id-mark.sh; csso_account_id_mark ns openstacks FILE 1 >&2 || { echo refused; exit 0; }; if [ \"\$CSSO_OS_FILE\" = FILE ]; then echo plain; else cat \"\$CSSO_OS_FILE\"; rm -f \"\$CSSO_OS_FILE\"; fi" 2>"$T/err")
+  if [ "$got" = "$want" ] && ! grep -q "unexpected call" "$T/err"; then echo "PASS  mark: $what"; else echo "FAIL  mark: $what (got '$got', expected '$want')"; sed 's/^/      /' "$T/err"; fails=$((fails+1)); fi
+}
+m marked  "recorded subject"                         F_OS=no STATE=subject
+m plain   "recorded user name: no mark"              F_OS=no STATE=username
+m plain   "the object exists: nothing else is asked" F_STATE=err
+m refused "nothing recorded in time"                 F_OS=no STATE=
+m refused "an unknown record"                        F_OS=no STATE=x
+m refused "the record cannot be read"                F_OS=no F_STATE=err
+m refused "no ConfigMap"                             F_OS=no F_STATE=no
+m refused "the object cannot be read"                F_OS=err STATE=subject
+# the object was deleted and made again while accounts are identified by the user name; later the mapping and the record are lost
+c refused  false "" "made again under the user name, everything else lost: not guessed" F_MAP=no MARKS=openstack=
 echo "== account id: $fails failing"
 [ "$fails" = 0 ]
