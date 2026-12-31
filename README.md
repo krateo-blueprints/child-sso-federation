@@ -573,26 +573,34 @@ KOGs.
 
 With `tenantProjectBinding.enabled`, a tenant namespace (the label in `tenantProjectBinding.tenantLabel`) gets a ConfigMap `project-binding-<namespace>` in this release's namespace. It names the provider configurations of the namespace's project, written by this policy; a tenant's own rights end at its namespace, so it can't change it. It is written when the namespace is created with the label, and again when the label arrives or changes to the tenant value; any other change of a namespace triggers nothing. If the label is taken away the binding stays until the namespace goes (only the platform sets this label). The ConfigMap is owned by its Namespace, so deleting the namespace deletes it. The policy's write access goes to the account in `tenantProjectBinding.rbac.backgroundController` (default `kyverno-background-controller` in namespace `kyverno`, the account Kyverno's chart creates for a release and namespace named `kyverno`). Kyverno's chart already lets its background controller write ConfigMaps in every namespace, so this Role and RoleBinding are not what makes the policy work on that chart; they keep it working on a Kyverno that does not grant that. If Kyverno runs under another release name or namespace, set both values.
 
+## Tags on networks and volumes
+
+The tag kinds (`NeutronTag`, `VolumeMetadataItem`) arrive with neutron-kog 0.6.3 and cinder-kog 0.2.1, the tenant
+KOG instances of `openstack.tenantServiceUser.enabled`. With the
+openstack-network and openstack-volume blueprints, the labels of a composition whose keys are listed in the ConfigMap
+`cmp-tag-properties` become tags (`key=value`) on its network and metadata on its volume. Adding, changing and removing
+such a label is followed in OpenStack. Tags and metadata that somebody else set are left as they are.
+
+**Updating needs no step.** Existing networks, subnets and volumes stay the same objects, with the same OpenStack id and
+content, and the tags of existing compositions appear once the update is done.
+
 ## Going back to an earlier version (tag kinds)
 
-The tag kinds (`NeutronTag`, `VolumeMetadataItem`) arrive with neutron-kog 0.6.3 and cinder-kog 0.2.1.
+**Delete the tag and metadata objects first, without taking the key list away.** The list may be used elsewhere in the
+platform too.
 
-**Upgrade in two steps.**
+1. Pause the network and volume compositions that have tags (annotation `krateo.io/paused=true`), so their objects are
+   not created again.
+2. Delete their `NeutronTag` and `VolumeMetadataItem` objects. This removes those tags and metadata in OpenStack.
+3. Go back, then remove the annotation.
 
-1. Take the new version with tags and metadata still off: no tag keys published to the tenant blueprints (no ConfigMap
-   `cmp-tag-properties`), so no `NeutronTag` or `VolumeMetadataItem` object is created (the two tag definitions exist after the
-   upgrade all the same). Watch it. In this state going back
-   needs no step, and going forward again is clean.
-2. Then switch tags on. From here on, going back means deleting the tag and metadata objects first, which removes those
-   tags in OpenStack.
+Going forward again afterwards is clean, and the tags come back.
 
-**To go back cleanly, delete the tag and metadata objects first.** Going back and forward again is then clean.
-Deleting them also removes those tags in OpenStack; they can be created again after going forward.
-
-If objects are still there when you go back, the new CRDs, their controllers and the objects stay in place, and the
-objects report `Ready: Unknown`. Going forward again, the two tenant compositions report one child not ready (the tag
-RestDefinition, whose removal is pending while objects exist). Delete the tag and metadata objects: the compositions
-become Ready and the objects can be created again.
+**Known limit: objects still there.** If you go back with tag or metadata objects in place, the new kinds, their
+controllers and the objects stay, and the tags stay in OpenStack. Going forward again, the two tenant KOG compositions
+are not Ready, because the removal of the tag RestDefinitions is still waiting for those objects. To repair it, the
+objects have to go: the tested way is to delete the ConfigMap `cmp-tag-properties`, wait until the objects are gone and
+the compositions are Ready, and create it again. While it is away, whatever else reads that list is without it.
 
 ## Platform and tenant neutron instances
 
