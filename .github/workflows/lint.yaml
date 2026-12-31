@@ -28,6 +28,8 @@ jobs:
         run: python3 -I -m unittest discover -s tests -v
       - name: database image check against a fake kubectl (hack/test-db-image-check.sh)
         run: bash hack/test-db-image-check.sh
+      - name: how accounts are identified, against a fake kubectl (hack/test-account-id.sh)
+        run: bash hack/test-account-id.sh
       - name: helm unittest
         run: |
           set -euo pipefail

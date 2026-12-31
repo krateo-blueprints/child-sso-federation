@@ -1,0 +1,111 @@
+suite: the account id comes from the subject
+templates:
+  - templates/05-account-id-state.yaml
+  - templates/10-job-preflight-image-freshness.yaml
+  - templates/61-job-openstack-instantiate.yaml
+set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.77"
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: the declared mapping takes the id from the subject, in both rules
+    set:
+      keystone.groups.reader: rd
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex:
+          path: data["keystone-identity.yaml"]
+          pattern: 'rules:\n      - local:\n          - user:\n              id: "\{2\}"\n              name: "\{0\}"\n              email: "\{1\}"\n(.*\n)*        remote:\n          - type: OIDC-preferred_username\n          - type: OIDC-email\n          - type: OIDC-sub\n          - type: OIDC-groups\n(.*\n)*      - local:\n          - user:\n              id: "\{2\}"\n(.*\n)*          - type: OIDC-email\n          - type: OIDC-sub\n'
+  - it: the form an existing installation keeps has no id and no subject
+    set:
+      keystone.groups.reader: rd
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex:
+          path: data["keystone-identity-username.yaml"]
+          pattern: 'kind: IdentityMapping\n(.*\n)*          - user:\n              name: "\{0\}"\n              email: "\{1\}"\n'
+      - notMatchRegex: {path: 'data["keystone-identity-username.yaml"]', pattern: 'OIDC-sub|id: "\{2\}"'}
+  - it: the Job decides before it waits and again before it writes
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: '\ncsso_account_id "\$NS" "false" "" \|\| exit 1\ncsso_account_id_record "\$NS" \|\| exit 1\n(.*\n)*wait_version (.*\n)*csso_account_id "\$NS" "false" "" \|\| exit 1\ncsso_account_id_record "\$NS" \|\| exit 1\nIDENTITY=/manifests/keystone-identity\.yaml\nif \[ "\$CSSO_ACCOUNT_ID" = username \]; then IDENTITY=/manifests/keystone-identity-username\.yaml; fi\ncsso_apply_or_die kubectl apply --server-side --force-conflicts -f "\$IDENTITY"\n'
+  - it: the switch and the stated value reach the Job
+    set:
+      keystone.backchannelLogout.enabled: true
+      keystone.accountId: username
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: '\ncsso_account_id "\$NS" "true" "username" \|\| exit 1\n'}
+  - it: the schema refuses another value
+    set:
+      keystone.accountId: email
+    template: templates/10-job-preflight-image-freshness.yaml
+    asserts:
+      - failedTemplate: {errorPattern: "accountId"}
+  - it: the Job may read Openstack objects and read and patch its own ConfigMap
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector: {path: kind, value: Role}
+    asserts:
+      - contains: {path: rules, content: {apiGroups: ["composition.krateo.io"], resources: ["openstacks"], verbs: ["get", "list"]}}
+      - contains: {path: rules, content: {apiGroups: [""], resources: ["configmaps"], resourceNames: ["csso-account-id"], verbs: ["get", "patch"]}}
+  - it: the ConfigMap of the state is rendered without data
+    template: templates/05-account-id-state.yaml
+    asserts:
+      - hasDocuments: {count: 1}
+      - equal: {path: metadata.name, value: csso-account-id}
+      - notExists: {path: data}
+  - it: the Openstack object carries the mark, a one hour token and no credential policy
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '\n  annotations:\n(    #.*\n)*    child-sso-federation\.krateo\.io/account-id: subject\nspec:\n'}
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '\n          token:\n(            #.*\n)*            expiration: 3600\n'}
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'policy:'}
+  - it: memberLastingCredentials false - only an administrator creates them, trusts are not mentioned
+    set:
+      openstack.memberLastingCredentials: false
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: '\n        policy:\n          "identity:ec2_create_credential": "rule:admin_required"\n          "identity:create_credential": "rule:admin_required"\n          "identity:update_credential": "rule:admin_required"\n        software:\n'
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'trust:|create_trust'}
+  - it: mode external - no state, no decision, no mark
+    set: &ext
+      tenantUser.username: ""
+      identityProvider.mode: external
+      identityProvider.external.issuer: https://sso.example.test/realms/main
+      identityProvider.external.clientId: child-acme.one-os
+      identityProvider.external.group: /child:acme.one:member
+      identityProvider.external.sessionSeconds: 1800
+    template: templates/05-account-id-state.yaml
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: mode external - the Job applies the one manifest
+    set: *ext
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notExists: {path: 'data["keystone-identity-username.yaml"]'}
+      - notMatchRegex: {path: 'data["run.sh"]', pattern: 'csso_account_id'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: '\nIDENTITY=/manifests/keystone-identity\.yaml\ncsso_apply_or_die '}
+  - it: mode external - memberLastingCredentials changes nothing
+    set:
+      <<: *ext
+      openstack.memberLastingCredentials: false
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'admin_required|account-id'}

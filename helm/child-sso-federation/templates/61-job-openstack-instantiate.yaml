@@ -40,6 +40,13 @@
 {{- if not (contains $anchor $cr) }}{{ fail "keystone.backchannelLogout: anchor not found in files/openstack-cr.yaml" }}{{ end }}
 {{- $cr = $cr | replace $anchor (printf "%s          local_settings:\n" $block) }}
 {{- end }}
+{{- /* openstack.memberLastingCredentials false: only an administrator creates EC2 and general credentials, which do not end by themselves. Trusts are
+       not touched: Heat needs them. identityProvider.mode external has its own policy in its CR file. */ -}}
+{{- if and (not (include "child-sso.external" .)) (eq (toString .Values.openstack.memberLastingCredentials) "false") }}
+{{- $panchor := "        software:\n          apache2:\n" }}
+{{- if ne (len (splitList $panchor $cr)) 2 }}{{ fail "openstack.memberLastingCredentials: anchor not found in files/openstack-cr.yaml" }}{{ end }}
+{{- $cr = $cr | replace $panchor (printf "        policy:\n          \"identity:ec2_create_credential\": \"rule:admin_required\"\n          \"identity:create_credential\": \"rule:admin_required\"\n          \"identity:update_credential\": \"rule:admin_required\"\n%s" $panchor) }}
+{{- end }}
 {{- /* identityProvider.mode external: the CR of files/openstack-cr-external.yaml replaces the one above entirely. The issuer, client id,
        key set and token lifetime are the platform's (identityProvider.external); the back-channel receiver is always on (signing out of the
        platform ends the access) and keystone.backchannelLogout.enabled has no effect. The receiver forwards to Keystone's in-cluster address. */ -}}
