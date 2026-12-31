@@ -318,10 +318,10 @@ before the timeout exit; use it to print a named cause (for example a CRD that i
 {{- define "child-sso.tsu.passwordSecret" -}}
 {{- .Values.openstack.tenantServiceUser.passwordSecret | default (printf "%s-password" (include "child-sso.tsu.name" .)) -}}
 {{- end -}}
-{{/* All eight neutron-kog restdefinitions, each moved to the tenant group (indented for the Composition spec). */}}
+{{/* All nine neutron-kog restdefinitions (the single-tag kind since 0.6.0), each moved to the tenant group (indented for the Composition spec). */}}
 {{- define "child-sso.tsu.neutronRds" -}}
 {{- $g := .Values.openstack.tenantServiceUser.kogs.neutron.resourceGroup -}}
-{{- range $rd := list "network" "subnet" "router" "router_interface" "port" "security_group" "security_group_rule" "floatingip" -}}
+{{- range $rd := list "network" "subnet" "router" "router_interface" "port" "security_group" "security_group_rule" "floatingip" "tag" -}}
 {{ printf "    %s:\n      enabled: true\n      resourceGroup: %s\n" $rd $g }}
 {{- end -}}
 {{- /* 0.3.0 added three tag kinds (enabled by default). Tenants use them: on, and in the tenant group like every other kind. */ -}}

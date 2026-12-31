@@ -35,10 +35,10 @@ rules:
     resources: ["compositiondefinitions"]
     verbs: ["get", "list", "patch", "update"]
   - apiGroups: [{{ $ng | quote }}]
-    resources: ["neutronnetworkconfigurations", "neutronsubnetconfigurations", "neutronrouterconfigurations", "neutronrouterinterfaceconfigurations"]
+    resources: ["neutronnetworkconfigurations", "neutronsubnetconfigurations", "neutronrouterconfigurations", "neutronrouterinterfaceconfigurations", "neutrontagconfigurations"]
     verbs: ["get", "create", "patch", "update"]
   - apiGroups: [{{ $cg | quote }}]
-    resources: ["volumeconfigurations"]
+    resources: ["volumeconfigurations", "volumemetadataitemconfigurations"]
     verbs: ["get", "create", "patch", "update"]
   - apiGroups: [""]
     resources: ["secrets"]
@@ -92,7 +92,10 @@ spec:
   restdefinitions:
     volume:
       enabled: true
-      resourceGroup: %s
+      resourceGroup: %[8]s
+    volume_metadata_item:
+      enabled: true
+      resourceGroup: %[8]s
 ` .Values.compositionApiVersions.cinderKog $t.kogs.cinder.name $ns $t.cloudsSecret $t.cloudName (include "child-sso.openstack.osInterface" . | quote) ($t.kogs.cinder.upstreamEndpoint | quote) $cg }}
 {{- $configs := printf `apiVersion: v1
 kind: Secret
@@ -143,6 +146,26 @@ spec:
     bearer:
       tokenRef: { name: tenant-kog-token, namespace: %[1]s, key: token }
 ---
+apiVersion: %[2]s/v1alpha1
+kind: NeutronTagConfiguration
+metadata:
+  name: %[3]s
+  namespace: %[1]s
+spec:
+  authentication:
+    bearer:
+      tokenRef: { name: tenant-kog-token, namespace: %[1]s, key: token }
+---
+apiVersion: %[4]s/v1alpha1
+kind: VolumeMetadataItemConfiguration
+metadata:
+  name: %[5]s
+  namespace: %[1]s
+spec:
+  authentication:
+    bearer:
+      tokenRef: { name: tenant-kog-token, namespace: %[1]s, key: token }
+---
 apiVersion: %[4]s/v1alpha1
 kind: VolumeConfiguration
 metadata:
@@ -178,7 +201,7 @@ done
 echo "[tenant-kogs] applying the per-kind Configurations"
 kubectl apply --server-side --force-conflicts -f /manifests/configurations.yaml
 echo "[tenant-kogs] done"
-` $ns (join " " (list (printf "neutronnetworkconfigurations.%s" $ng) (printf "neutronsubnetconfigurations.%s" $ng) (printf "neutronrouterconfigurations.%s" $ng) (printf "neutronrouterinterfaceconfigurations.%s" $ng) (printf "volumeconfigurations.%s" $cg))) (.Values.waitTimeoutSeconds | int) }}
+` $ns (join " " (list (printf "neutronnetworkconfigurations.%s" $ng) (printf "neutronsubnetconfigurations.%s" $ng) (printf "neutronrouterconfigurations.%s" $ng) (printf "neutronrouterinterfaceconfigurations.%s" $ng) (printf "neutrontagconfigurations.%s" $ng) (printf "volumeconfigurations.%s" $cg) (printf "volumemetadataitemconfigurations.%s" $cg))) (.Values.waitTimeoutSeconds | int) }}
 {{- $cmData := dict "neutron-kog.yaml" $neutronKogCR "cinder-kog.yaml" $cinderKogCR "configurations.yaml" $configs "run.sh" $script }}
 {{- $suffix := ($cmData | toYaml | sha256sum | trunc 8) }}
 apiVersion: v1

@@ -1,0 +1,27 @@
+suite: the Job may create the configurations that network and volume tags use
+templates:
+  - templates/73-job-tenant-kogs.yaml
+release:
+  name: child-sso-federation
+  namespace: krateo-system
+values:
+  - ../ci/render-values.yaml
+set:
+  openstack.tenantServiceUser.enabled: true
+tests:
+  - it: the Job has the rights for the two tag configurations, in the tenant groups
+    asserts:
+      - contains:
+          path: rules
+          content:
+            apiGroups: [tenant.network.openstack.krateo.io]
+            resources: [neutronnetworkconfigurations, neutronsubnetconfigurations, neutronrouterconfigurations, neutronrouterinterfaceconfigurations, neutrontagconfigurations]
+            verbs: [get, create, patch, update]
+        documentSelector: {path: kind, value: Role}
+      - contains:
+          path: rules
+          content:
+            apiGroups: [tenant.blockstorage.openstack.krateo.io]
+            resources: [volumeconfigurations, volumemetadataitemconfigurations]
+            verbs: [get, create, patch, update]
+        documentSelector: {path: kind, value: Role}
