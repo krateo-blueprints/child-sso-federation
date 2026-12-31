@@ -493,6 +493,8 @@ leaves `componentValues.horizon` and `componentValues.keystone` free-form, so th
 
 The account id comes from the subject: Keystone identifies a person by the OIDC `sub` of the child's Keycloak. Name and email are mapped beside it.
 
+Roles come from the group mapping at every sign-in; one granted by hand is withdrawn at the next. Give access through the groups.
+
 An installation made by an earlier version identifies accounts by the user name, and keeps doing so on every update: a change would give each person
 a new account (see "Migration" below). The ConfigMap `csso-account-id` says which one an installation uses:
 
@@ -552,7 +554,7 @@ project is granted again to the new user at that login. Roles come from the grou
 sign-in; one granted by hand is withdrawn at the next. Anything owned by the
 old user (key pairs, application credentials, user-scoped resources) stays with the old shadow user and does not
 follow. Enable the switch on a deployment with no such state, or move it across first. In the same step, disable the
-accounts identified by the user name; keep them until you no longer need the way back.
+accounts identified by the user name, because they stay enabled together with their EC2 credentials and trusts; keep them until you no longer need the way back.
 
 ## Tenant OpenStack credentials
 
