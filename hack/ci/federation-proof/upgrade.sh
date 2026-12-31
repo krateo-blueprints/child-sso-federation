@@ -42,6 +42,7 @@ kubectl -n $NS delete job -l app.kubernetes.io/name=child-sso-federation --ignor
 kubectl -n $NS get openstackkeystoneoperatorkogs.composition.krateo.io openstack-keystone-kog -o json | jq -c '.spec.restdefinitions|keys'
 
 log "upgrade: this chart's job 10 (KOG $(kog_version)) over the same Keystone"
+render "$CHART_DIR" 05-account-id-state.yaml | kubectl apply -f -
 render "$CHART_DIR" 10-job-preflight-image-freshness.yaml | apply_job_no_wait
 JOB=$(kubectl -n $NS get job -o name | grep csso-preflight | tail -1)
 # the same Composition object, now at the new apiVersion with the new spec (the same object an upgrade patches)

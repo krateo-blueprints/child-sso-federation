@@ -21,6 +21,7 @@ bridge_auth_watch_start
 
 log "apply the chart's preflight Job (job 10) before Keystone exists"
 render "$CHART_DIR" 01-rbac-crd-reader.yaml | kubectl apply -f -
+render "$CHART_DIR" 05-account-id-state.yaml | kubectl apply -f -
 render "$CHART_DIR" 10-job-preflight-image-freshness.yaml | apply_job_no_wait
 JOB=$(kubectl -n $NS get job -o name | grep csso-preflight)
 log "waiting for job 10 to apply the operator Composition CRs"

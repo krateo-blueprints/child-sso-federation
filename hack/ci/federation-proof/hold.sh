@@ -26,6 +26,7 @@ TOK=$(ks_token "$P1")
 proxy_arm before 2; log "armed: the first 2 POSTs to /v3/domains and /v3/projects answer 503 without reaching Keystone"
 
 render "$CHART_DIR" 01-rbac-crd-reader.yaml | kubectl apply -f -
+render "$CHART_DIR" 05-account-id-state.yaml | kubectl apply -f -
 render "$CHART_DIR" 10-job-preflight-image-freshness.yaml | apply_job_no_wait
 JOB=$(kubectl -n $NS get job -o name | grep csso-preflight)
 until kubectl -n $NS get openstackkeystoneoperatorkogs.composition.krateo.io openstack-keystone-kog >/dev/null 2>&1; do sleep 3; done

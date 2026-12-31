@@ -27,6 +27,7 @@ get() { curl -fsS --max-time 20 -H "X-Auth-Token: $TOK" "$KS_LOCAL/$1"; }
 ARM=${G2_ARM:-before}   # before: the 503 never reaches Keystone; after: Keystone commits the create, the answer (502) is lost
 proxy_arm "$ARM" 1; log "armed ($ARM): the first POST /v3/domains $([ "$ARM" = before ] && echo 'answers 503 and never reaches Keystone' || echo 'is forwarded and committed, then answered 502')"
 render "$CHART_DIR" 01-rbac-crd-reader.yaml | kubectl apply -f -
+render "$CHART_DIR" 05-account-id-state.yaml | kubectl apply -f -
 render "$CHART_DIR" 10-job-preflight-image-freshness.yaml | apply_job_no_wait
 JOB=$(kubectl -n $NS get job -o name | grep csso-preflight)
 until kubectl -n $NS get openstackkeystoneoperatorkogs.composition.krateo.io openstack-keystone-kog >/dev/null 2>&1; do sleep 3; done
