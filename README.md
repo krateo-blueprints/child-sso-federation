@@ -547,8 +547,9 @@ What a sign-out ends: the user's Horizon session, the Keystone session, and the 
 Migration: Keystone keys a federated user by (identity provider, protocol, `unique_id`) and derives its public
 user id from the domain and `unique_id`. Where the ConfigMap `csso-account-id` says `username`, `unique_id` is the user name; with
 the switch on it is the Keycloak `sub`. Each existing user of such an installation therefore gets a new shadow user at their next login. The mapped `member` role on the
-project is granted again to the new user at that login. Role assignments made by hand, and anything owned by the
-old user (key pairs, application credentials, user-scoped resources), stay with the old shadow user and do not
+project is granted again to the new user at that login. Roles come from the group mapping at every
+sign-in; one granted by hand is withdrawn at the next. Anything owned by the
+old user (key pairs, application credentials, user-scoped resources) stays with the old shadow user and does not
 follow. Enable the switch on a deployment with no such state, or move it across first. In the same step, disable the
 accounts identified by the user name; keep them until you no longer need the way back.
 
