@@ -519,6 +519,8 @@ which an Openstack object created without the switch does not answer.
 
 The Job that creates the Openstack object waits for the ConfigMap; if it cannot read it, it creates nothing and says so.
 
+To end a person's access, block the person in Keycloak first. Disabling the Keystone account comes in addition, never instead.
+
 These settings of the Openstack object apply when it is created, so an existing one keeps what it has:
 
 - a Keystone token lasts one hour (`conf.keystone.token.expiration: 3600`), and the Apache module's own session one minute (`OIDCSessionMaxDuration 60`):
