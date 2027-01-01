@@ -569,8 +569,8 @@ spec:
           "identity:update_credential": "rule:admin_required"
 ```
 
-In `identityProvider.mode: external` the setting has no effect: nobody creates or changes these credentials there, nor creates trusts. An Openstack
-object created before 0.5.10 has no rule for changing one; `"identity:update_credential": "!"`, added in the same place, sets it.
+In `identityProvider.mode: external` the setting has no effect: nobody creates or changes these credentials there, nor creates trusts. To add the
+rule for changing one to an existing object, put `"identity:update_credential": "!"` in the same place.
 
 CI proves this (`hack/ci/credentials-proof`) with a real Keystone and a real Heat, and with the Job against the real Openstack kind.
 
