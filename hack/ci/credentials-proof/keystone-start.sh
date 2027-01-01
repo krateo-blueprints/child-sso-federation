@@ -8,7 +8,7 @@ cp /rendered/wsgi.py /var/www/cgi-bin/keystone/wsgi.py
 cp /rendered/wsgi-keystone.conf /rendered/oidc-secrets.conf /rendered/security.conf /etc/apache2/conf-enabled/
 : > /etc/apache2/ports.conf
 # OVERLAY 1: what a pod gets from elsewhere: the database, no memcached, no message queue.
-# OVERLAY 2: application credentials as an authentication method, so that the proof can sign in with one.
+# OVERLAY 2: only with ADD_METHOD (step 3): one more sign-in method. Otherwise auth.methods is what the chart rendered.
 python3 - <<'PY'
 import configparser, os
 c = configparser.RawConfigParser(strict=False)
@@ -17,7 +17,9 @@ c.read("/etc/keystone/keystone.conf")
 c["database"]["connection"] = "mysql+pymysql://root:%s@mariadb/keystone" % os.environ["DB_PASSWORD"]
 c["cache"]["enabled"] = "false"
 c["DEFAULT"].pop("transport_url", None)
-c["auth"]["methods"] += ",application_credential"
+if os.environ.get("ADD_METHOD"):
+    c["auth"]["methods"] += "," + os.environ["ADD_METHOD"]
+print("sign-in methods: " + c["auth"]["methods"])
 c.write(open("/etc/keystone/keystone.conf", "w"))
 PY
 keystone-manage db_sync

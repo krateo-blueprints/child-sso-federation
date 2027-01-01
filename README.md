@@ -243,7 +243,7 @@ What this chart does with it:
   there exists, and an open Horizon session keeps working past `moduleSessionSeconds` because it uses its Keystone token, not
   the module's session (both proven).
 - **No way in that outlives the group.** The Keystone policy denies creating application credentials, trusts, EC2 credentials
-  and credentials, and changing a credential that exists (`"!"`): each would otherwise keep working after the group is gone. `sessionSeconds` is capped at 3600
+  and credentials, and changing a credential that exists (`"!"`): each could otherwise outlive the group. `sessionSeconds` is capped at 3600
   because Horizon ends its own session after 3600 s of idle time, so a longer token would not be honoured by the session.
 - **Signing out everywhere.** Keycloak's admin call "log out all sessions of a user" (`POST /admin/realms/{realm}/users/{id}/logout`)
   sends one back-channel logout token per client, not one per session. Measured with Keycloak 26: a user with three sessions at the
@@ -376,7 +376,7 @@ The Keystone operator must accept `schema_version` in `IdentityMapping` (keyston
 | difference | why |
 |---|---|
 | Keystone's database is a MariaDB container; cache off; no message queue (`transport_url` removed) | no Galera, Memcached or RabbitMQ on a runner; sign-in does not use them |
-| `application_credential` added to Keystone's auth methods, and an empty policy until the chart's is installed | to create the credential-minting objects the policy case denies and the control case allows |
+| `application_credential` added to Keystone's auth methods, and an empty policy until the chart's is installed | the control case creates these credentials and signs in with an application credential, which the chart's own sign-in methods do not allow |
 | Apache module debug logging on | to show which session the module deleted |
 | Horizon: SQLite, in-memory cache, a fixed `SECRET_KEY`, Keystone's URL, no asset compression, extra logging | no database, Memcached or built assets on a runner |
 | the issuer is a Keycloak with a throwaway CA, reached at a name the containers resolve; the route Keycloak to Horizon is plain HTTP in a container network | no ingress, no cert-manager |
@@ -547,7 +547,10 @@ changes one through `/v3/credentials`, where a change replaces the content. This
   only for their own: Keystone ties it to the person who asks.
 - **What a member keeps:** signing in, working in the project, listing and deleting their own credentials, and trusts. Heat uses a trust to act for
   the owner of a stack, so stacks that scale by themselves work.
-- **Credentials that exist** are not changed: they stay listed and keep working until they are deleted or reach their end date.
+- **Using one.** Keystone's sign-in methods in the Openstack object (`conf.keystone.auth.methods: password,token,openid`) have none for application
+  credentials: one can be created, but nobody signs in with it, an administrator neither. A request signed with an EC2 credential is accepted.
+- **Credentials that exist** are not changed: they stay listed until they are deleted. If you add `application_credential` to the sign-in methods, the
+  application credentials that exist can be used from then on, also a member's: list them and delete what should not be used first.
 - **`true`** leaves Keystone's own rules: a member creates credentials for their own account.
 
 | installation | on an update to 0.5.10 |
