@@ -28,6 +28,7 @@ post() { curl -fsS --max-time 20 -H "X-Auth-Token: $TOK" -H 'Content-Type: appli
 get() { curl -fsS --max-time 20 -H "X-Auth-Token: $TOK" "$KS_LOCAL/$1"; }
 
 render "$CHART_DIR" 01-rbac-crd-reader.yaml | kubectl apply -f -
+render "$CHART_DIR" 05-account-id-state.yaml | kubectl apply -f -
 render "$CHART_DIR" 10-job-preflight-image-freshness.yaml | apply_job_no_wait
 JOB=$(kubectl -n $NS get job -o name | grep csso-preflight)
 until kubectl -n $NS get openstackkeystoneoperatorkogs.composition.krateo.io openstack-keystone-kog >/dev/null 2>&1; do sleep 3; done

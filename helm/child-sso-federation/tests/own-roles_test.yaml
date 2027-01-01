@@ -23,7 +23,7 @@ tests:
           pattern: 'id: keycloak_mapping\n  mapping:\n    schema_version: "3.0"\n    rules:\n'
       - matchRegex:
           path: data["keystone-identity.yaml"]
-          pattern: 'name: member\n +remote:\n +- type: OIDC-preferred_username\n +- type: OIDC-email\n +- type: OIDC-groups\n +any_one_of:\n +- "g"\n'
+          pattern: 'name: member\n +remote:\n +- type: OIDC-preferred_username\n +- type: OIDC-email\n +- type: OIDC-sub\n +- type: OIDC-groups\n +any_one_of:\n +- "g"\n'
       - notMatchRegex:
           path: data["keystone-identity.yaml"]
           pattern: 'reader|name: admin'

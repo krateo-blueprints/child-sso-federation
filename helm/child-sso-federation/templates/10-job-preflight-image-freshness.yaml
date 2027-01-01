@@ -37,6 +37,14 @@ rules:
     resources: ["clusters"]
     resourceNames: ["keycloak-db"]
     verbs: ["get"]
+  # how accounts are identified (files/account-id.sh): is there an Openstack object, and the ConfigMap that records the answer
+  - apiGroups: ["composition.krateo.io"]
+    resources: ["openstacks"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["csso-account-id"]
+    verbs: ["get", "patch"]
 {{- end }}
   # the Keystone federation objects, declared as the keystone KOG's resources, and the placeholder
   # bearer token their Configurations reference.
@@ -182,15 +190,12 @@ spec:
 {{- /* The Keystone federation objects, declared as the keystone KOG's resources. Applied once the
        KOG has generated their CRDs; from then on the KOG's controllers reconcile them against
        Keystone, so they are created when Keystone appears and again if Keystone is recreated. */ -}}
-{{- /* Back-channel logout: the logout token's `sub` is matched against Keystone's federated unique_id, so the mapping sets
-       the user id from the OIDC `sub` (mod_auth_openidc exposes it as OIDC-sub, next to the OIDC-preferred_username and
-       OIDC-email this mapping already reads). Off: the mapping is unchanged. */ -}}
-{{- $mapUserId := "" }}
-{{- $mapRemoteSub := "" }}
-{{- if .Values.keystone.backchannelLogout.enabled }}
-{{- $mapUserId = "              id: \"{2}\"\n" }}
-{{- $mapRemoteSub = "          - type: OIDC-sub\n" }}
-{{- end }}
+{{- /* The account id comes from the subject: the mapping sets the user id from the OIDC `sub` (mod_auth_openidc exposes it as OIDC-sub, next to
+       the OIDC-preferred_username and OIDC-email this mapping already reads). Back-channel logout matches the logout token's `sub` against it.
+       keystone-identity.yaml carries that form. keystone-identity-username.yaml is the same without these two lines, for an installation whose
+       accounts are identified by the user name: the Job (files/account-id.sh) decides which one it applies. */ -}}
+{{- $mapUserId := "              id: \"{2}\"\n" }}
+{{- $mapRemoteSub := "          - type: OIDC-sub\n" }}
 {{- /* identityProvider.mode own: who is let in is decided by the realm's groups (README, "Roles"), as in external mode: member group -> member,
        reader group (not in the member group) -> reader, nobody else. Before, every account of the realm got member. schema_version 3.0 withdraws a role the
        mapping no longer gives. Not evaluated in external mode (its own groups are identityProvider.external.*). */ -}}
@@ -363,6 +368,7 @@ spec:
   protocol:
     mapping_id: keycloak_mapping
 ` $ns .Values.compositionApiVersions.keystoneIdentity $domain $project $issuer .Values.compositionApiVersions.keystoneIdentityConfiguration $mapUserId $mapRemoteSub $ownMemberRemote $ownReaderRule }}
+{{- $identityByNameCR := $identityCR | replace $mapUserId "" | replace $mapRemoteSub "" }}
 {{- $external := include "child-sso.external" . }}
 {{- /* identityProvider.mode external: the same Keystone federation objects for the platform's own issuer. The identity provider is
        `platform`; a user is admitted by the groups claim (any_one_of the one configured group, matched as one value) and gets the
@@ -553,9 +559,20 @@ spec:
 {{- /* keycloak.source installer: the platform installer applies the Keycloak object and the Keycloak config KOG object, so this Job writes neither: a second writer would fight it. The database image is still compared with the running database. */ -}}
 {{- $kcFromInstaller := eq ((.Values.keycloak | default dict).source | default "profile") "installer" }}
 {{- if and (not $external) $kcFromInstaller }}{{ $kcApply = $dbCheck }}{{ end }}
+{{- /* identityProvider.mode own: how accounts are identified, decided at the start of the Job (before it waits for anything, so that an Openstack
+       object made meanwhile does not look like an earlier installation) and again right before the federation objects are written. */ -}}
+{{- $idDecide := "" }}
+{{- $idFile := "IDENTITY=/manifests/keystone-identity.yaml\n" }}
+{{- if not $external }}
+{{- $idCall := printf "csso_account_id \"$NS\" %s %s || exit 1\ncsso_account_id_record \"$NS\" || exit 1\n" (.Values.keystone.backchannelLogout.enabled | default false | toString | quote) (.Values.keystone.accountId | default "" | quote) }}
+{{- $idDecide = printf "%s\n%s" (.Files.Get "files/account-id.sh") $idCall }}
+{{- $idFile = printf "%sIDENTITY=/manifests/keystone-identity.yaml\nif [ \"$CSSO_ACCOUNT_ID\" = username ]; then IDENTITY=/manifests/keystone-identity-username.yaml; fi\n" $idCall }}
+{{- end }}
 {{- $script := printf `set -eu
 NS="%[1]s"
-echo "[preflight] clearing Crossplane external-create-pending guard on federation CDs"
+# (the shared functions csso_wait_crd, csso_first_apply and csso_apply_or_die come from files/lib-kube.sh)
+%[7]s
+%[8]secho "[preflight] clearing Crossplane external-create-pending guard on federation CDs"
 for cd in %[2]s; do
   if kubectl -n "$NS" get compositiondefinition "$cd" >/dev/null 2>&1; then
     kubectl -n "$NS" annotate compositiondefinition "$cd" krateo.io/external-create-pending- >/dev/null 2>&1 || true
@@ -566,8 +583,6 @@ for cd in %[2]s; do
 done
 # A CRD that exists is not a CRD that serves the version applied below: on an upgrade the old
 # version is served until core-provider has regenerated the CRD for the new chart.
-# (the shared functions csso_wait_crd, csso_first_apply and csso_apply_or_die come from files/lib-kube.sh, below)
-%[7]s
 wait_version() { csso_wait_crd "$1" "$2" %[3]d || exit 1; }
 echo "[preflight] waiting for Composition CRDs generated by the fresh controllers"
 %[5]swait_version openstackkeystoneoperatorkogs.composition.krateo.io "%[4]s"
@@ -586,10 +601,10 @@ done
 # Declared, not driven: the KOG's controllers create each object in Keystone when Keystone answers,
 # and again if Keystone is recreated. Nothing here calls Keystone, so Keystone need not exist yet.
 echo "[preflight] declaring the Keystone federation objects"
-csso_apply_or_die kubectl apply --server-side --force-conflicts -f /manifests/keystone-identity.yaml
+%[9]scsso_apply_or_die kubectl apply --server-side --force-conflicts -f "$IDENTITY"
 echo "[preflight] done"
-` $ns (join " " .Values.preflight.clearPendingCompositionDefinitions) (int .Values.waitTimeoutSeconds) (.Values.compositionApiVersions.keystoneKog | trimPrefix "composition.krateo.io/") $kcWait $kcApply (.Files.Get "files/lib-kube.sh") }}
-{{- $cmData := dict "keycloak.yaml" $keycloakCR "keycloak-class.yaml" $keycloakClassCR "config-kog.yaml" $configKogCR "keystone-kog.yaml" $keystoneKogCR "keystone-identity.yaml" $identityCR "run.sh" $script }}
+` $ns (join " " .Values.preflight.clearPendingCompositionDefinitions) (int .Values.waitTimeoutSeconds) (.Values.compositionApiVersions.keystoneKog | trimPrefix "composition.krateo.io/") $kcWait $kcApply (.Files.Get "files/lib-kube.sh") $idDecide $idFile }}
+{{- $cmData := dict "keycloak.yaml" $keycloakCR "keycloak-class.yaml" $keycloakClassCR "config-kog.yaml" $configKogCR "keystone-kog.yaml" $keystoneKogCR "keystone-identity.yaml" $identityCR "keystone-identity-username.yaml" $identityByNameCR "run.sh" $script }}
 {{- if and (not $external) $kcFromInstaller }}{{ $cmData = omit $cmData "keycloak.yaml" "keycloak-class.yaml" "config-kog.yaml" }}{{ end }}
 {{- if $external }}{{ $cmData = dict "keystone-kog.yaml" $keystoneKogCR "keystone-identity.yaml" $identityCR "run.sh" $script }}{{ end }}
 {{- $suffix := ($cmData | toYaml | sha256sum | trunc 8) }}

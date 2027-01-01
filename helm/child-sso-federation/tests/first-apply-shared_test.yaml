@@ -19,7 +19,7 @@ tests:
       - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_first_apply\(\) \{'}
       - matchRegex: {path: 'data["run.sh"]', pattern: 'wait_version\(\) \{ csso_wait_crd "\$1" "\$2" 1234 \|\| exit 1; \}'}
       - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_apply_or_die kubectl apply --server-side --force-conflicts -f /manifests/keystone-kog.yaml'}
-      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_apply_or_die kubectl apply --server-side --force-conflicts -f /manifests/keystone-identity.yaml'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_apply_or_die kubectl apply --server-side --force-conflicts -f "\$IDENTITY"'}
       - notMatchRegex: {path: 'data["run.sh"]', pattern: '(^|\n)kubectl apply'}
   - it: the instantiate Job carries the same functions, waits for the served version of the CR it creates, and creates through the repeated first apply
     template: templates/61-job-openstack-instantiate.yaml
@@ -27,5 +27,5 @@ tests:
     asserts:
       - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_first_apply\(\) \{'}
       - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_wait_crd openstacks\.composition\.krateo\.io "v0-3-77" 1234 \|\| exit 1'}
-      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_first_apply kubectl create -f /manifests/openstack\.yaml'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_first_apply kubectl create -f "\$OS_FILE"'}
       - notMatchRegex: {path: 'data["run.sh"]', pattern: '(^|\n)if out=\$\(kubectl create'}

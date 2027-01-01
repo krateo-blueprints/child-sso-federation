@@ -51,6 +51,9 @@ spec:
             sso_callback_template: /etc/keystone/sso_callback_template.html
           auto_provisioning:
             enabled: true
+          token:
+            # one hour
+            expiration: 3600
         software:
           apache2:
             a2enmod:
@@ -68,6 +71,9 @@ spec:
           OIDCProviderMetadataURL https://__KEYCLOAK_HOST__/realms/__REALM__/.well-known/openid-configuration
           OIDCClientID keystone
           OIDCRedirectURI https://__KEYSTONE_HOST__/v3/auth/OS-FEDERATION/identity_providers/keycloak/protocols/openid/redirect_uri
+          # The module's own session is short; without this it lives 8 hours, and a browser would get a new Keystone token from it without
+          # Keycloak being asked. Keycloak signs a person in again silently while their session there exists. As in openstack-cr-external.yaml.
+          OIDCSessionMaxDuration 60
           <VirtualHost *:{{ $portInt }}>
             WSGIDaemonProcess keystone-public processes=1 threads=1 user=keystone group=keystone display-name=%{GROUP}
             WSGIProcessGroup keystone-public

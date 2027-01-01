@@ -40,6 +40,13 @@
 {{- if not (contains $anchor $cr) }}{{ fail "keystone.backchannelLogout: anchor not found in files/openstack-cr.yaml" }}{{ end }}
 {{- $cr = $cr | replace $anchor (printf "%s          local_settings:\n" $block) }}
 {{- end }}
+{{- /* openstack.memberLastingCredentials false: only an administrator creates application, EC2 and general credentials, which do not end by themselves.
+       Trusts stay allowed: Heat uses them. identityProvider.mode external has its own policy in its CR file. */ -}}
+{{- if and (not (include "child-sso.external" .)) (eq (toString .Values.openstack.memberLastingCredentials) "false") }}
+{{- $panchor := "        software:\n          apache2:\n" }}
+{{- if ne (len (splitList $panchor $cr)) 2 }}{{ fail "openstack.memberLastingCredentials: anchor not found in files/openstack-cr.yaml" }}{{ end }}
+{{- $cr = $cr | replace $panchor (printf "        policy:\n          \"identity:create_application_credential\": \"rule:admin_required\"\n          \"identity:ec2_create_credential\": \"rule:admin_required\"\n          \"identity:create_credential\": \"rule:admin_required\"\n          \"identity:update_credential\": \"rule:admin_required\"\n%s" $panchor) }}
+{{- end }}
 {{- /* identityProvider.mode external: the CR of files/openstack-cr-external.yaml replaces the one above entirely. The issuer, client id,
        key set and token lifetime are the platform's (identityProvider.external); the back-channel receiver is always on (signing out of the
        platform ends the access) and keystone.backchannelLogout.enabled has no effect. The receiver forwards to Keystone's in-cluster address. */ -}}
@@ -111,6 +118,8 @@
 {{- $audit := "      conf:\n        logging:\n          loggers:\n            keys: [root, keystone, oslo_messaging_notification]\n          logger_oslo_messaging_notification:\n            handlers: [stdout]\n            level: INFO\n            qualname: oslo.messaging.notification\n            propagate: 0\n        keystone:\n          oslo_messaging_notifications:\n            driver: log\n          DEFAULT:\n            notification_format: cadf\n            notification_opt_out: \"\"\n" }}
 {{- $cr = $cr | replace $kconf $audit }}
 {{- end }}
+{{- /* The state of templates/05-account-id-state.yaml exists under the same condition; without it the object is created without a mark. */ -}}
+{{- $mark := and .Values.preflight.enabled (not (include "child-sso.external" .)) }}
 # W5 — openstack-instantiate: apply the Openstack CR with the FINAL federation
 # componentValues. GET-before-create -> applied ONCE, the spec is NEVER replaced or re-patched as a whole (this is
 # what dodges the fernet churn + umbrella Horizon-prune deadlock). The CR carries
@@ -135,6 +144,13 @@ rules:
   - apiGroups: ["composition.krateo.io"]
     resources: ["openstacks"]
     verbs: [{{ if or .Values.openstack.adoptExisting .Values.openstack.reconcileOwnedFields .Values.openstack.reconcileConsole .Values.openstack.console.websso.reconcile }}"get", "list", "create", "patch"{{ else }}"get", "list", "create"{{ end }}]
+{{- if $mark }}
+  # how accounts are identified, recorded by the preflight Job (files/account-id-mark.sh): read only
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["csso-account-id"]
+    verbs: ["get"]
+{{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -201,6 +217,8 @@ subjects:
 {{- if $rw }}
 {{- $finish = $finish | replace "  exit 0\n}" "  csso_reconcile_websso || exit 1\n  exit 0\n}" }}
 {{- end }}
+{{- $markCall := "" }}
+{{- if $mark }}{{ $markCall = printf "csso_account_id_mark \"$NS\" \"$OS_RES\" \"$OS_FILE\" %d || exit 1\nOS_FILE=$CSSO_OS_FILE\n" (int .Values.waitTimeoutSeconds) }}{{ end }}
 {{- $script := printf `set -eu
 NS="%[1]s"
 OS_RES="openstacks.%[3]s.composition.krateo.io"
@@ -219,7 +237,8 @@ fi
 # The CRD must serve the version the CR names AND be Established: on an upgrade core-provider serves the new version some time after this
 # Job starts, and the first create is repeated for a short limited time while the API server does not yet know the type (files/lib-kube.sh).
 csso_wait_crd openstacks.composition.krateo.io "%[3]s" %[4]d || exit 1
-if csso_first_apply kubectl create -f /manifests/openstack.yaml; then
+OS_FILE=/manifests/openstack.yaml
+%[8]sif csso_first_apply kubectl create -f "$OS_FILE"; then
   echo "[openstack-instantiate] created the Openstack CR with FINAL federation componentValues (once)"
   finish
 fi
@@ -240,7 +259,7 @@ if [ -z "$have" ] && [ "$ADOPT" = "true" ]; then
 fi
 echo "[openstack-instantiate] an Openstack CR 'openstack' exists in $NS that this chart did not create ($KEY is '${have:-absent}'); the federation settings were NOT applied. Delete it so this job can create it, or, if an older version of this job created it, set openstack.adoptExisting=true to label it as ours (an assertion by the operator; the spec is not changed)" >&2
 exit 1
-` $ns (.Values.openstack.adoptExisting | default false | toString) (include "child-sso.openstack.compositionVersion" . | trimPrefix "composition.krateo.io/") (int .Values.waitTimeoutSeconds) (ternary "on" "off" (.Values.openstack.auditNotifications.enabled | default false)) $finish ($any | toString) }}
+` $ns (.Values.openstack.adoptExisting | default false | toString) (include "child-sso.openstack.compositionVersion" . | trimPrefix "composition.krateo.io/") (int .Values.waitTimeoutSeconds) (ternary "on" "off" (.Values.openstack.auditNotifications.enabled | default false)) $finish ($any | toString) $markCall }}
 {{- if $any }}
 {{-   $parts := list (.Files.Get "files/lib-kube.sh") }}
 {{-   if $reconcile }}{{ $parts = append $parts (.Files.Get "files/reconcile-owned.sh") }}{{ end }}
@@ -257,6 +276,7 @@ exit 1
 {{- else }}
 {{- $script = printf "%s\n%s" (.Files.Get "files/lib-kube.sh") $script }}
 {{- end }}
+{{- if $mark }}{{ $script = printf "%s\n%s" (.Files.Get "files/account-id-mark.sh") $script }}{{ end }}
 {{- /* storageClass: the claims of the new instance's database (mariadb.volume.class_name) and, when the CR selects Glance (mode own: profile identity), of the
        image store (glance.volume.class_name). Written into the CR as it is created; the CR is never re-patched, so an existing instance keeps its claims.
        The umbrella passes componentValues.<component> to the component's own Composition, whose schema declares volume.class_name (mariadb 0.3.37, glance 0.3.45 or later). */ -}}

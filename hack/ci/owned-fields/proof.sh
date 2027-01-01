@@ -15,6 +15,9 @@ rm -rf "$W/chart"; cp -R "$ROOT/helm/child-sso-federation" "$W/chart"; sed -i.ba
 BASE=(--set keycloakDatabase.imageName="$PIN" --set baseHost=tenant.example.com --set openstack.project=p --set mfa.username=u --set mfa.adminGroup=g --set openstack.compositionVersion="$VER"
       --set openstack.osInterface=internal --set openstack.underlayMTU=1460)
 
+# the preflight Job, not part of this proof, records how accounts are identified; the order Job reads it
+kubectl -n $NS create configmap csso-account-id --from-literal=accountId=subject --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+
 # render NAME AUDIT RECONCILE -> $W/NAME/{openstack.yaml,run.sh,owned-fields.json,cr.json}
 render() {
   local n=$1 audit=$2 rec=$3; mkdir -p "$W/$n"

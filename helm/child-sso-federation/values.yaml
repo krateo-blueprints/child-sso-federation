@@ -145,6 +145,10 @@ openstack:
   # alone, also one that somebody else set next to ours. A change of these fields makes Keystone roll one pod (about two minutes) and
   # restarts the customer's OpenStack control plane once; see the README section "Keeping an existing Openstack CR in step".
   reconcileOwnedFields: false
+  # memberLastingCredentials: may a member create application, EC2 and general credentials in Keystone? They do not end by themselves. true
+  # (default): yes, as Keystone allows it. false: only an administrator (Keystone policy). Trusts stay allowed in both cases: Heat uses a trust to act
+  # for the owner of a stack. identityProvider.mode own; in mode external the policy is fixed. Applies to an Openstack CR created from now on; an existing one is never re-patched.
+  memberLastingCredentials: true
   # consoleRequiresAcr: the Horizon console asks for a level at every sign-in. A level name of the platform's step-up ladder (for example gold);
   # empty (default) changes nothing and the rendered objects are the same as without this key. Only with identityProvider.mode external, otherwise
   # the render refuses; needs openstack >= 0.3.83. Set, the Openstack CR gets `Require claim acr:<level>` instead of `Require valid-user` in the two
@@ -250,6 +254,10 @@ keystone:
   groups:
     member: ""
     reader: ""
+  # accountId: `subject`, `username` or empty (the default). identityProvider.mode own. The account id comes from the subject (OIDC `sub`); an
+  # installation made by an earlier version keeps the user name. The preflight Job finds out which one it is and records it in the ConfigMap
+  # csso-account-id. Set this only when that Job says it cannot tell (README, "Account id"). It never changes an existing mapping.
+  accountId: ""
   # OIDC Back-Channel Logout: signing out of the platform ends the user's Horizon and Keystone sessions.
   # OFF by default, because the Horizon receiver (POST /auth/backchannel-logout/) is itself off by default and
   # the migration below must be a deliberate choice. Enabling it does three things:
@@ -259,9 +267,10 @@ keystone:
   #  - the Openstack object sets componentValues.horizon.conf.horizon.backchannel_logout (the receiver itself:
   #    issuer, audience keystone, JWKS url, forward url to Keystone's mod_auth_openidc); CI validates these keys
   #    against the horizon chart of the openstack version pinned in openstack.compositionVersion;
-  #  - the Keystone federation mapping sets the user id from the OIDC `sub`, so the logout token's `sub`
-  #    matches the federated user's unique_id. MIGRATION: this changes the identity of every existing
-  #    federated user; Keystone creates a new shadow user on their next login (see README).
+  #  - an installation whose accounts are identified by the user name (ConfigMap csso-account-id) changes to the
+  #    subject, so the logout token's `sub` matches the federated user's unique_id. MIGRATION: this changes the
+  #    identity of every existing federated user; Keystone creates a new shadow user on their next login (see
+  #    README, "Account id"). An installation that uses the subject already does not change.
   backchannelLogout:
     enabled: false
 

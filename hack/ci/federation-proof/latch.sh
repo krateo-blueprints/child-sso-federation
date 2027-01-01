@@ -30,6 +30,7 @@ post() { curl -fsS --max-time 20 -H "X-Auth-Token: $TOK" -H 'Content-Type: appli
 if [ "$KIND" = project ]; then proxy_arm before 1000 /v3/domains; log "armed: the first 1000 POSTs to /v3/domains answer 503 (projects are NOT held: the project create must reach Keystone)"
 else proxy_arm before 1000; log "armed: the first 1000 POSTs to /v3/domains and /v3/projects answer 503 (the domain never gets created by its CR)"; fi
 render "$CHART_DIR" 01-rbac-crd-reader.yaml | kubectl apply -f -
+render "$CHART_DIR" 05-account-id-state.yaml | kubectl apply -f -
 render "$CHART_DIR" 10-job-preflight-image-freshness.yaml | apply_job_no_wait
 JOB=$(kubectl -n $NS get job -o name | grep csso-preflight)
 until kubectl -n $NS get openstackkeystoneoperatorkogs.composition.krateo.io openstack-keystone-kog >/dev/null 2>&1; do sleep 3; done

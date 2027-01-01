@@ -489,6 +489,54 @@ not declare is an error, because the API server refuses such an object. **What t
 leaves `componentValues.horizon` and `componentValues.keystone` free-form, so the keys under them (the Apache blocks, `conf.keystone`, Horizon's
 `local_settings`, the audit settings) are not checked against anything by this job. The script prints that list on every run.
 
+## Account id (`identityProvider.mode: own`)
+
+The account id comes from the subject: Keystone identifies a person by the OIDC `sub` of the child's Keycloak. Name and email are mapped beside it.
+
+Roles come from the group mapping at every sign-in; one granted by hand is withdrawn at the next. Give access through the groups.
+
+An installation made by an earlier version identifies accounts by the user name, and keeps doing so on every update: a change would give each person
+a new account (see "Migration" below). The ConfigMap `csso-account-id` says which one an installation uses:
+
+```
+kubectl -n <namespace> get configmap csso-account-id -o jsonpath='{.data.accountId}: {.data.message}'
+```
+
+The preflight Job decides it, by the first of these that applies:
+
+1. `keystone.backchannelLogout.enabled: true`: the subject.
+2. The `IdentityMapping` `keycloak-mapping` exists: it keeps its form.
+3. No Openstack object exists: a new installation, the subject.
+4. The ConfigMap already says it.
+5. Every Openstack object carries the annotation `child-sso-federation.krateo.io/account-id: subject`, written when this chart
+   creates it and the ConfigMap says `subject`: the subject.
+6. `keystone.accountId`.
+
+Otherwise, or when the API server answers anything but a clear yes or no, the Job fails with a sentence that says what to do, and writes no federation
+object. `keystone.accountId` (`subject` or `username`) is only for that case; it never changes an existing mapping.
+
+**Before you go back to an earlier chart version** on an installation that uses the subject, set `keystone.backchannelLogout.enabled: true`. Earlier
+versions write the subject only with that switch; without it each person would get a new account. Keycloak then also calls Horizon's logout address,
+which an Openstack object created without the switch does not answer.
+
+The Job that creates the Openstack object waits for the ConfigMap; if it cannot read it, it creates nothing and says so.
+
+To end a person's access, take both steps in Keycloak: disable the person and end their sessions. Then disable the Keystone account. All three steps belong
+together. With `keystone.backchannelLogout.enabled` Keycloak tells Horizon when a session ends, and Horizon closes it; without the
+switch, and for tokens used through the API, access lasts until
+the Apache module's session and the token have ended.
+
+**New installations: set `keystone.backchannelLogout.enabled: true` from the start**, before the first install. Otherwise an open Horizon page stays usable
+until its token ends. Existing installations should first read "Migration" under "Back-channel logout".
+Enable the Keystone account again only when the person may have access again.
+
+These settings of the Openstack object apply when it is created, so an existing one keeps what it has:
+
+- a Keystone token lasts one hour (`conf.keystone.token.expiration: 3600`), and the Apache module's own session one minute (`OIDCSessionMaxDuration 60`):
+  after that a browser goes back to Keycloak, which signs the person in again without a question while their session there exists;
+- `openstack.memberLastingCredentials` (default `true`): `false` lets only an administrator create application, EC2 and general credentials, which do
+  not end by themselves. Trusts stay allowed in both cases: Heat uses a trust to act for the owner of a stack.
+
 ## Back-channel logout (off by default)
 
 `keystone.backchannelLogout.enabled: true` makes signing out of the platform end the user's Horizon and Keystone
@@ -499,17 +547,20 @@ sessions, through OIDC Back-Channel Logout from Keycloak to Horizon's receiver
   (`http://horizon-int.<namespace>.svc:80/auth/backchannel-logout/`, from `namespace`) and
   `backchannel.logout.session.required: "true"`;
 - the Openstack object: `componentValues.horizon.conf.horizon.backchannel_logout` enabled, with the issuer, audience `keystone`, the realm's JWKS URL, and the forward URL (Keystone's in-cluster address, the path of its `OIDCRedirectURI`, plus `?logout=backchannel`). Horizon's session engine must stay the database one, which is its default. The Openstack object is applied once at creation, so set the switch before the first install; for an existing install, set `conf.horizon.backchannel_logout` on its Openstack object yourself;
-- the Keystone federation mapping: the user id is set from `OIDC-sub` (`"id": "{2}"`), so the logout token's `sub`
-  equals the federated user's `unique_id`. Name and email are mapped as before.
+- the Keystone federation mapping: an installation whose accounts are identified by the user name changes to the subject, so the
+  logout token's `sub` equals the federated user's `unique_id`. An installation that uses the subject already does not change
+  (see "Account id").
 
 What a sign-out ends: the user's Horizon session, the Keystone session, and the browser's WebSSO Keystone token, which the receiver revokes. Only other Keystone tokens, such as application credentials or tokens issued through the CLI, live until they expire.
 
 Migration: Keystone keys a federated user by (identity provider, protocol, `unique_id`) and derives its public
-user id from the domain and `unique_id`. Today `unique_id` is the user name; with the switch on it is the Keycloak
-`sub`. Each existing user therefore gets a new shadow user at their next login. The mapped `member` role on the
-project is granted again to the new user at that login. Role assignments made by hand, and anything owned by the
-old user (key pairs, application credentials, user-scoped resources), stay with the old shadow user and do not
-follow. Enable the switch on a deployment with no such state, or move it across first.
+user id from the domain and `unique_id`. Where the ConfigMap `csso-account-id` says `username`, `unique_id` is the user name; with
+the switch on it is the Keycloak `sub`. Each existing user of such an installation therefore gets a new shadow user at their next login. The mapped `member` role on the
+project is granted again to the new user at that login. Roles come from the group mapping at every
+sign-in; one granted by hand is withdrawn at the next. Anything owned by the
+old user (key pairs, application credentials, user-scoped resources) stays with the old shadow user and does not
+follow. Enable the switch on a deployment with no such state, or move it across first. In the same step, disable the
+accounts identified by the user name, because they stay enabled together with their EC2 credentials and trusts; keep them until you no longer need the way back.
 
 ## Tenant OpenStack credentials
 

@@ -1,0 +1,11 @@
+{{- if and .Values.preflight.enabled (not (include "child-sso.external" .)) }}
+# How this installation identifies accounts in Keystone: `accountId` is subject or username, `message` says it in a sentence. The preflight Job
+# writes both (files/account-id.sh). No `data` here, so that an upgrade leaves what the Job wrote.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: csso-account-id
+  namespace: {{ include "child-sso.namespace" . }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+{{- end }}
