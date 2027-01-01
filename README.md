@@ -243,7 +243,7 @@ What this chart does with it:
   there exists, and an open Horizon session keeps working past `moduleSessionSeconds` because it uses its Keystone token, not
   the module's session (both proven).
 - **No way in that outlives the group.** The Keystone policy denies creating application credentials, trusts, EC2 credentials
-  and credentials (`"!"`): each would otherwise keep working after the group is gone. `sessionSeconds` is capped at 3600
+  and credentials, and changing a credential that exists (`"!"`): each would otherwise keep working after the group is gone. `sessionSeconds` is capped at 3600
   because Horizon ends its own session after 3600 s of idle time, so a longer token would not be honoured by the session.
 - **Signing out everywhere.** Keycloak's admin call "log out all sessions of a user" (`POST /admin/realms/{realm}/users/{id}/logout`)
   sends one back-channel logout token per client, not one per session. Measured with Keycloak 26: a user with three sessions at the
@@ -534,8 +534,45 @@ These settings of the Openstack object apply when it is created, so an existing 
 
 - a Keystone token lasts one hour (`conf.keystone.token.expiration: 3600`), and the Apache module's own session one minute (`OIDCSessionMaxDuration 60`):
   after that a browser goes back to Keycloak, which signs the person in again without a question while their session there exists;
-- `openstack.memberLastingCredentials` (default `true`): `false` lets only an administrator create application, EC2 and general credentials, which do
-  not end by themselves. Trusts stay allowed in both cases: Heat uses a trust to act for the owner of a stack.
+- `openstack.memberLastingCredentials` (default `false`, since 0.5.10): only an administrator creates application, EC2 and general credentials;
+  `true` lets a member create them too. See the next section.
+
+## Who creates credentials (`openstack.memberLastingCredentials`)
+
+In `identityProvider.mode: own` only an administrator creates application, EC2 and general credentials in Keystone, and only an administrator
+changes one through `/v3/credentials`, where a change replaces the content. This is four rules in Keystone's policy (`rule:admin_required`) in the Openstack object this chart creates.
+
+- **With an end date too.** An application credential can carry an end date, but Keystone's rule looks at who asks, not at the date: a member cannot create
+  one with an end date either. An administrator creates an EC2 or a general credential also for somebody else's account, an application credential
+  only for their own: Keystone ties it to the person who asks.
+- **What a member keeps:** signing in, working in the project, listing and deleting their own credentials, and trusts. Heat uses a trust to act for
+  the owner of a stack, so stacks that scale by themselves work.
+- **Credentials that exist** are not changed: they stay listed and keep working until they are deleted or reach their end date.
+- **`true`** leaves Keystone's own rules: a member creates credentials for their own account.
+
+| installation | on an update to 0.5.10 |
+|---|---|
+| the Openstack object exists | nothing changes, whatever the value says: the chart creates the object once and does not write this setting later (`openstack.reconcileOwnedFields` does not cover it) |
+| no Openstack object yet, or it is deleted and created again | the object is created with the new default; set `openstack.memberLastingCredentials: true` before, to keep Keystone's own rules |
+
+To use the rules on an existing object, add them to it; Keystone then rolls its pod:
+
+```yaml
+spec:
+  componentValues:
+    keystone:
+      conf:
+        policy:
+          "identity:create_application_credential": "rule:admin_required"
+          "identity:ec2_create_credential": "rule:admin_required"
+          "identity:create_credential": "rule:admin_required"
+          "identity:update_credential": "rule:admin_required"
+```
+
+In `identityProvider.mode: external` the setting has no effect: nobody creates or changes these credentials there, nor creates trusts. An Openstack
+object created before 0.5.10 has no rule for changing one; `"identity:update_credential": "!"`, added in the same place, sets it.
+
+CI proves this (`hack/ci/credentials-proof`) with a real Keystone and a real Heat, and with the Job against the real Openstack kind.
 
 ## Back-channel logout (off by default)
 

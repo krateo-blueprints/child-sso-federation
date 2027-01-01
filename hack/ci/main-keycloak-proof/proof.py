@@ -276,6 +276,7 @@ POLICY = """"identity:create_application_credential": "!"
 "identity:create_trust": "!"
 "identity:ec2_create_credential": "!"
 "identity:create_credential": "!"
+"identity:update_credential": "!"
 """
 if RENDERED:
     POLICY = open(os.path.join(RENDERED, "ks", "policy.yaml")).read()   # the chart's own policy.yaml
@@ -354,6 +355,12 @@ def case_g(kcadm, uid, gids, at, proj):
     result("g-control", default_allows and login_refused and survives and trust_survives,
            f"default policy: create results={ {k: v.status_code for k, v in a.items()} }; after group removal and sign-out: sign-in refused={login_refused}, "
            f"the application credential still authenticates={survives}; {why}")
+    # a credential that exists before the policy: with the default policy its owner replaces its content
+    _, t0, _, _ = websso(Browser(), "frank")
+    st0, uid0 = scoped(t0)
+    old = ks("POST", "/credentials", st0, json={"credential": {"user_id": uid0, "type": "cert", "project_id": proj, "blob": "first"}}).json()["credential"]["id"]
+    upd = ks("PATCH", f"/credentials/{old}", st0, json={"credential": {"blob": "second"}}).status_code
+    result("g-update-control", upd == 200, f"default policy: the owner changes an existing credential: {upd}")
     # the policy of the tenant: the three are refused for a member
     p = subprocess.run(["docker", "exec", "-i", "keystone", "sh", "-c", "cat > /etc/keystone/policy.yaml && chmod a+r /etc/keystone/policy.yaml"],
                        input=POLICY, text=True, capture_output=True)
@@ -365,6 +372,12 @@ def case_g(kcadm, uid, gids, at, proj):
     still_ok = requests.get(f"{KS_ADMIN}/auth/projects", headers={"X-Auth-Token": st3}, timeout=30).status_code == 200
     result("g", p.returncode == 0 and all(c == 403 for c in codes.values()) and still_ok,
            f"tenant policy, member with access: create results={codes}; ordinary use still works={still_ok}")
+    upd = ks("PATCH", f"/credentials/{old}", st3, json={"credential": {"blob": "third"}})
+    adm = ks("PATCH", f"/credentials/{old}", ks_admin_token(), json={"credential": {"blob": "fourth"}}).status_code
+    now = ks("GET", f"/credentials/{old}", st3)
+    blob = now.json()["credential"]["blob"] if now.status_code == 200 else None
+    result("g-update", uid3 == uid0 and upd.status_code == 403 and "update_credential" in upd.text and adm == 403 and blob == "second",
+           f"tenant policy, a credential that exists: change by its owner={upd.status_code}, by an administrator={adm}; still listed with its content unchanged={blob == 'second'}")
 
 
 def case_e2(kcadm, uid, gids):

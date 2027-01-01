@@ -61,11 +61,13 @@ spec:
             expiration: __SESSION_SECONDS__
         # Nobody (not even a member) creates a credential that outlives the group: an application credential, a trust and an
         # EC2 credential are each a permanent way in that signing out and losing the group do not end. "!" is the rule nobody satisfies.
+        # update_credential: an update replaces the content of a credential that exists.
         policy:
           "identity:create_application_credential": "!"
           "identity:create_trust": "!"
           "identity:ec2_create_credential": "!"
           "identity:create_credential": "!"
+          "identity:update_credential": "!"
         software:
           apache2:
             a2enmod:
