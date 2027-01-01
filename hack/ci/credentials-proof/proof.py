@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The cases of run.sh: proof.py setup | member | default | method. Prints one PASS/FAIL line per case, exits 1 if one failed. No credential is printed.
+"""The cases of run.sh: proof.py setup | member | default | older. Prints one PASS/FAIL line per case, exits 1 if one failed. No credential is printed.
 
 setup    the identities: a tenant project whose members and administrators get their role through a group, as the sign-in does it, and Heat's own
 member   Keystone with openstack.memberLastingCredentials true: the member creates every kind
 default  the same Keystone with the chart's default
-method   the same again with the sign-in method application_credential, which the chart does not render
+older    the same again with the sign-in methods an older Openstack object has: no application_credential
 """
 import base64, datetime, hashlib, hmac, json, os, subprocess, sys, time
 import urllib.parse as up
@@ -110,9 +110,13 @@ def changes(tok, s):
             "EC2": call("PATCH", ec2_path(s["ec2"]), tok, {"credential": {"blob": json.dumps({"access": s["ec2"]["access"], "secret": "f" * 32})}})}
 
 
-def app_login(ac):
+def app_signin(ac):
     return requests.post(KS + "/auth/tokens", timeout=30, json={"auth": {"identity": {"methods": ["application_credential"],
-        "application_credential": {"id": ac["id"], "secret": ac["secret"]}}}}).status_code
+        "application_credential": {"id": ac["id"], "secret": ac["secret"]}}}})
+
+
+def app_login(ac):
+    return app_signin(ac).status_code
 
 
 def ec2_login(ec2, tok=None):
@@ -203,7 +207,7 @@ def member():
         print("MEASURED  %s: the answer to a request with an end date %s one" % (k, "names" if b.get("expires_at") else "does not name"))
     ec2 = a["EC2, without an end date"].json()["credential"]
     r = [app_login(c) for c in app]
-    result(r == [401, 401], "nobody signs in with an application credential, the chart's sign-in methods have none for it: %s" % r)
+    result(r == [201, 201], "the member signs in with them: %s" % r)
     r = ec2_login(ec2)
     result(r.status_code == 200, "the EC2 credential's signature is accepted: %s" % r.status_code)
     k = r.headers.get("X-Subject-Token", "")
@@ -233,7 +237,7 @@ def default():
     n = rows(uid)
     result(n == s["rows"] and n[1] >= 6, "their rows in Keystone's database are the same as before (%d rows, one checksum)" % n[1])
     r = [app_login(c) for c in s["app"]]
-    result(r == [401, 401], "the existing application credentials do not sign in, as before: %s" % r)
+    result(r == [201, 201], "the existing application credentials still sign in: %s" % r)
     r = ec2_login(s["ec2"]).status_code
     result(r == 200, "the existing EC2 credential's signature is still accepted: %s" % r)
     result(call("GET", "/auth/projects", t).status_code == 200, "ordinary use: the member signs in and reads their projects")
@@ -242,8 +246,15 @@ def default():
     a = attempts(ta, ids["ada"], proj)
     result(all(c == 201 for c in codes(a).values()), "an administrator creates every kind: %s" % codes(a))
     own = a["application, without an end date"].json()["application_credential"]
-    r = [app_login(own), ec2_login(a["EC2, with an end date"].json()["credential"]).status_code]
-    result(r == [401, 200], "using them: the administrator's application credential does not sign in either, their EC2 signature is accepted: %s" % r)
+    r = app_signin(own); j = r.json().get("token", {}); roles = [x["name"] for x in j.get("roles", [])]
+    result(r.status_code == 201 and j["project"]["id"] == proj and j["user"]["id"] == ids["ada"] and "admin" in roles,
+           "the administrator signs in with a new application credential: %s, as themselves, in the project, roles %s" % (r.status_code, sorted(roles)))
+    k = r.headers.get("X-Subject-Token", "")
+    result([call("GET", "/projects/" + proj, k).status_code, call("GET", "/projects/" + proj, "0" * 32).status_code] == [200, 401], "... and that token reads the project; a made-up one does not")
+    r = app_login(dict(own, secret="f" * 32))
+    result(r == 401, "... with a wrong secret nobody signs in: %s" % r)
+    r = ec2_login(a["EC2, with an end date"].json()["credential"]).status_code
+    result(r == 200, "the administrator's EC2 signature is accepted: %s" % r)
     s["own"] = {k: own[k] for k in ("id", "secret")}; save(s)
     mine = {"general": a["general, without an end date"].json()["credential"]["id"], "ec2": a["EC2, without an end date"].json()["credential"]}
     c = changes(ta, mine)
@@ -265,18 +276,17 @@ def default():
          call("DELETE", "/users/%s/credentials/OS-EC2/%s" % (uid, s["ec2"]["access"]), token("mia")).status_code,
          call("DELETE", "/credentials/" + s["general"], token("mia")).status_code]
     result(d == [204, 204, 204], "the member deletes their own existing credentials: %s" % d)
-
-
-def method():
-    s = json.load(open(STATE)); ids = s["ids"]
-    r = app_login(s["own"])
-    result(r == 201, "the administrator's application credential, made before the method was there, now signs in: %s" % r)
     r = [app_login(c) for c in s["app"]]
-    result(r[1] == 201, "so does the member's that still exists: %s" % r[1])
-    result(r[0] in (401, 404), "the member's that was deleted does not: %s" % r[0])
+    result(r[0] in (401, 404) and r[1] == 201, "the deleted application credential does not sign in, the one that is left does: %s" % r)
+
+
+def older():
+    s = json.load(open(STATE)); ids = s["ids"]
+    r = [app_login(s["own"]), app_login(s["app"][1])]
+    result(r == [401, 401], "control: without the method neither the administrator's nor the member's application credential signs in: %s" % r)
     a = attempts(token("mia"), ids["mia"], ids["project"])
     result(refused(a), "the member is still refused every kind: %s" % codes(a))
 
 
-{"setup": setup, "member": member, "default": default, "method": method}[sys.argv[1]]()
+{"setup": setup, "member": member, "default": default, "older": older}[sys.argv[1]]()
 sys.exit(1 if failed else 0)

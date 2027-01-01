@@ -13,6 +13,7 @@
 {{- $cr = $cr | replace "__UNDERLAY_MTU__" (include "child-sso.openstack.underlayMTU" .) }}
 {{- $cr = $cr | replace "__CP_LABEL_KEY__" (include "child-sso.openstack.controlPlaneNodeLabel.key" .) | replace "__CP_LABEL_VALUE__" (include "child-sso.openstack.controlPlaneNodeLabel.value" .) }}
 {{- $cr = $cr | replace "__KEYSTONE_IMAGE__" .Values.keystoneImage }}
+{{- if not (include "child-sso.external" .) }}{{ $cr = $cr | replace "__AUTH_METHODS__" (include "child-sso.openstack.authMethods" .) }}{{ end }}
 {{- $cr = $cr | replace "__REALM__" .Values.realm }}
 {{- $cr = $cr | replace "__KEYCLOAK_HOST__" $keycloak }}
 {{- $cr = $cr | replace "__KEYSTONE_HOST__" $keystone }}

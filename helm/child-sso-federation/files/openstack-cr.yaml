@@ -42,7 +42,7 @@ spec:
       conf:
         keystone:
           auth:
-            methods: password,token,openid
+            methods: __AUTH_METHODS__
           openid:
             remote_id_attribute: HTTP_OIDC_ISS
           federation:

@@ -104,6 +104,26 @@ helm.sh/chart: child-sso-federation-{{ .Chart.Version }}
 {{- if and (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+$" $v) (semverCompare (printf ">=%s" .min) $v) -}}true{{- end -}}
 {{- end -}}
 
+{{/* -------- Keystone's sign-in methods (conf.keystone.auth.methods), identityProvider.mode own --------
+     The list replaces Keystone's own, so a method that is not in it does not work. application_credential: who may create one is
+     openstack.memberLastingCredentials. ec2credential exists from OpenStack 2026.2 (openstack 0.4.0) on, where an EC2 signature needs it, also the ones
+     Heat's alarms and signals carry; an older Keystone does not know it. So the release of keystoneImage, read from its tag, has to fit. New methods go
+     at the end. Mode external has its own list in files/openstack-cr-external.yaml. */}}
+{{- define "child-sso.openstack.authMethods" -}}
+{{- $v := .Values.openstack.compositionVersion | toString -}}
+{{- $img := .Values.keystoneImage | toString -}}
+{{- $rel := regexFind ":[0-9]{4}\\.[0-9]+(-|@|$)" $img | trimPrefix ":" | trimSuffix "-" | trimSuffix "@" -}}
+{{- $ec2 := false -}}
+{{- if $rel -}}{{- $ec2 = semverCompare ">=2026.2.0" (printf "%s.0" $rel) -}}{{- end -}}
+{{- if include "child-sso.openstack.atLeast" (dict "v" $v "min" "0.4.0") -}}
+{{- if not $ec2 -}}{{- fail (printf "keystoneImage %q does not fit openstack.compositionVersion %s: from 0.4.0 on Keystone gets the sign-in method ec2credential, which exists from OpenStack 2026.2 on. Name an image whose tag starts with 2026.2 or later, or a version below 0.4.0" $img $v) -}}{{- end -}}
+password,token,openid,application_credential,ec2credential
+{{- else -}}
+{{- if $ec2 -}}{{- fail (printf "keystoneImage %q does not fit openstack.compositionVersion %s: below 0.4.0 Keystone does not get the sign-in method ec2credential, which OpenStack 2026.2 and later need for an EC2 signature. Name an image whose tag starts with 2026.1, or version 0.4.0 or later" $img $v) -}}{{- end -}}
+password,token,openid,application_credential
+{{- end -}}
+{{- end -}}
+
 {{/* -------- openstack.caBundleRef: a private CA for the identity provider, by NAME only --------
      Empty (the default): nothing is set. Set: {kind, name, key} of a ConfigMap or Secret in the Openstack object's namespace that holds the
      CA certificate (PEM). The chart never reads or copies the bundle: it passes the reference into the Openstack object, at both places the

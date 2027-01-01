@@ -1,0 +1,61 @@
+# conf.keystone.auth.methods of a new Openstack object (identityProvider.mode own): application_credential, and ec2credential from OpenStack 2026.2
+# (openstack 0.4.0) on. The release of keystoneImage has to fit the version. hack/ci/credentials-proof signs in with what is rendered here.
+suite: Keystone's sign-in methods
+templates:
+  - templates/61-job-openstack-instantiate.yaml
+set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  baseHost: tenant.example.com
+  openstack.project: p
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.83"
+  mfa.username: u
+  mfa.adminGroup: g
+tests:
+  - it: the chart's defaults add application_credential, at the end
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '\n          auth:\n            methods: password,token,openid,application_credential\n'}
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: '__AUTH_METHODS__|ec2credential'}
+  - it: from 0.4.0 on also ec2credential
+    set:
+      openstack.compositionVersion: "0.4.0"
+      keystoneImage: registry.example.test:5000/keystone-oidc:2026.2-example-0.3.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '\n            methods: password,token,openid,application_credential,ec2credential\n'}
+  - it: 0.4.0 with an image of 2026.1 is refused
+    set:
+      openstack.compositionVersion: "0.4.0"
+    asserts:
+      - failedTemplate: {errorPattern: 'keystoneImage .*2026\.1.* does not fit openstack\.compositionVersion 0\.4\.0: .*ec2credential'}
+  - it: 0.4.0 with an image whose release cannot be read is refused
+    set:
+      openstack.compositionVersion: "0.4.0"
+      keystoneImage: registry.example.test:5000/keystone-oidc@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    asserts:
+      - failedTemplate: {errorPattern: 'does not fit openstack\.compositionVersion 0\.4\.0'}
+  - it: below 0.4.0 an image of 2026.2 is refused
+    set:
+      keystoneImage: registry.example.test/keystone-oidc:2026.2
+    asserts:
+      - failedTemplate: {errorPattern: 'keystoneImage .*2026\.2.* does not fit openstack\.compositionVersion 0\.3\.83: .*ec2credential'}
+  - it: below 0.4.0 an image whose release cannot be read is accepted
+    set:
+      keystoneImage: registry.example.test:5000/keystone-oidc:example
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '\n            methods: password,token,openid,application_credential\n'}
+  - it: identityProvider.mode external has no method for credentials
+    set:
+      tenantUser.username: ""
+      identityProvider.mode: external
+      identityProvider.external.issuer: https://sso.example.test/realms/main
+      identityProvider.external.clientId: child-acme.one-os
+      identityProvider.external.group: /child:acme.one:member
+      identityProvider.external.sessionSeconds: 1800
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '\n            methods: password,token,openid\n'}
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: '__AUTH_METHODS__|application_credential,|ec2credential,'}

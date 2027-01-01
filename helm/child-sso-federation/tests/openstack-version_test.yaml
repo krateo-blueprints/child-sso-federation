@@ -21,6 +21,7 @@ tests:
   - it: another version gives another apiVersion, with multi-digit parts
     set:
       openstack.compositionVersion: "1.12.100"
+      keystoneImage: registry.example.test/keystone-oidc:2026.2-example
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
       - matchRegex: {path: 'data["openstack.yaml"]', pattern: 'apiVersion: composition\.krateo\.io/v1-12-100\n'}

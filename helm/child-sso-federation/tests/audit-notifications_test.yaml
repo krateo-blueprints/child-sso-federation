@@ -22,7 +22,7 @@ tests:
       openstack.auditNotifications.enabled: true
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
-      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '      conf:\n        logging:\n          loggers:\n            keys: \[root, keystone, oslo_messaging_notification\]\n          logger_oslo_messaging_notification:\n            handlers: \[stdout\]\n            level: INFO\n            qualname: oslo.messaging.notification\n            propagate: 0\n        keystone:\n          oslo_messaging_notifications:\n            driver: log\n          DEFAULT:\n            notification_format: cadf\n            notification_opt_out: ""\n          auth:\n            methods: password,token,openid\n'}
+      - matchRegex: {path: 'data["openstack.yaml"]', pattern: '      conf:\n        logging:\n          loggers:\n            keys: \[root, keystone, oslo_messaging_notification\]\n          logger_oslo_messaging_notification:\n            handlers: \[stdout\]\n            level: INFO\n            qualname: oslo.messaging.notification\n            propagate: 0\n        keystone:\n          oslo_messaging_notifications:\n            driver: log\n          DEFAULT:\n            notification_format: cadf\n            notification_opt_out: ""\n          auth:\n            methods: password,token,openid,application_credential\n'}
   - it: external mode, off by default
     set:
       identityProvider.mode: external

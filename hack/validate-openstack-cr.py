@@ -100,6 +100,9 @@ if EXTERNAL:
 else:
     assert ks["oidc"]["clientSecretRef"]["name"]
     print("OK  secrets only via oidc.clientSecretRef / oidc.cryptoPassphraseRef")
+methods = ks["conf"]["keystone"]["auth"]["methods"]
+assert methods == "password,token,openid" + ("" if EXTERNAL else ",application_credential"), "sign-in methods: " + methods
+print("OK  sign-in methods", methods)
 
 assert "blueprintContract" not in spec and "capabilities" not in json.dumps(spec)
 print("OK  CR sets no blueprintContract / capabilities")
