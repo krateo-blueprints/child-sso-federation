@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What an update does to an Openstack object that exists, and what a new one gets (openstack.memberLastingCredentials). The Job's own run.sh, rendered
+# What an update does to an Openstack object that exists, and what a new one gets (openstack.memberLastingCredentials and the sign-in methods). The Job's own run.sh, rendered
 # by the published previous chart and by this one, runs unchanged against the REAL Openstack kind (../owned-fields/kind-core-provider.sh ran
 # first; nothing reconciles the object, so what is read back is what the API server stored).
 #   needs: kubectl, helm, jq, python3 with PyYAML, sudo.   Prints PASS/FAIL lines; exit status = number of FAIL lines.
@@ -32,8 +32,9 @@ job() { # job NAME: the Job's script with its files where the Job has them
 }
 os() { kubectl -n $NS get openstack openstack -o json; }
 policy() { os | jq -cS '.spec.componentValues.keystone.conf.policy // "none"'; }
+methods() { os | jq -r .spec.componentValues.keystone.conf.keystone.auth.methods; }
 rv() { os | jq -r .metadata.resourceVersion; }
-spec() { os | jq -S .spec; }
+spec() { os | jq -S '.spec | del(.componentValues.keystone.conf.keystone.auth.methods)'; }
 reset() { kubectl -n $NS delete openstack openstack --ignore-not-found --wait >/dev/null; }
 RULES='{"identity:create_application_credential":"rule:admin_required","identity:create_credential":"rule:admin_required","identity:ec2_create_credential":"rule:admin_required","identity:update_credential":"rule:admin_required"}'
 kubectl -n $NS create configmap csso-account-id --from-literal=accountId=subject --dry-run=client -o yaml | kubectl apply -f - >/dev/null
@@ -43,19 +44,21 @@ render new-fields new --set openstack.reconcileOwnedFields=true --set openstack.
 echo "== 1. the object was created by $PREVIOUS, then the update"
 reset; job old; check "created by $PREVIOUS: no credential rules ($(policy))" [ "$(policy)" = '"none"' ]
 R=$(rv); job new; check "after the update the object is the same (resourceVersion $R)" [ "$(rv)" = "$R" ]
+check "... with the sign-in methods it had ($(methods))" [ "$(methods)" = password,token,openid ]
 job new-fields; check "with openstack.reconcileOwnedFields the audit fields are written (the object did change)" [ "$(rv)" != "$R" ]
-check "... and still no credential rules" [ "$(policy)" = '"none"' ]
+check "... and still no credential rules, and the same sign-in methods" [ "$(policy) $(methods)" = '"none" password,token,openid' ]
 echo "== 2. the four rules added by hand to the existing object, as the README says"
 kubectl -n $NS patch openstack openstack --type=merge -p "{\"spec\":{\"componentValues\":{\"keystone\":{\"conf\":{\"policy\":$RULES}}}}}" >/dev/null
 R=$(rv); check "the API server stores them" [ "$(policy)" = "$RULES" ]
 job new; check "and the next run leaves them" [ "$(policy) $(rv)" = "$RULES $R" ]
 echo "== 3. no object yet: the new default"
 reset; job new; check "created with the four rules" [ "$(policy)" = "$RULES" ]
+check "... and the sign-in method for application credentials ($(methods))" [ "$(methods)" = password,token,openid,application_credential ]
 R=$(rv); job old; check "back to $PREVIOUS: the object is the same" [ "$(rv)" = "$R" ]
 job new-true; check "the value true on an existing object changes nothing" [ "$(rv)" = "$R" ]
 echo "== 4. control: no object yet, the setting true"
 reset; job new-true; check "created without credential rules" [ "$(policy)" = '"none"' ]
-check "and the whole object is what $PREVIOUS creates" [ "$(spec | sha256sum)" = "$(reset; job old >/dev/null; spec | sha256sum)" ]
+check "and apart from the sign-in methods the whole object is what $PREVIOUS creates" [ "$(spec | sha256sum)" = "$(reset; job old >/dev/null; spec | sha256sum)" ]
 echo "== 5. identityProvider.mode external: an object of $PREVIOUS keeps its four rules, a new one gets five"
 EXT=(--set identityProvider.mode=external --set identityProvider.external.issuer=https://sso.example.test/realms/main --set identityProvider.external.clientId=child-example
      --set identityProvider.external.group=/example --set identityProvider.external.sessionSeconds=1800)
@@ -64,4 +67,5 @@ denied() { os | jq -r '.spec.componentValues.keystone.conf.policy | [to_entries[
 reset; job old-ext; R=$(rv); check "created by $PREVIOUS: four rules ($(denied))" [ "$(denied)" = 4 ]
 job new-ext; check "after the update the object is the same" [ "$(rv)" = "$R" ]
 reset; job new-ext; check "created by this chart: five rules, update_credential among them" [ "$(denied) $(os | jq -r '.spec.componentValues.keystone.conf.policy["identity:update_credential"]')" = '5 !' ]
+check "... and no sign-in method for credentials ($(methods))" [ "$(methods)" = password,token,openid ]
 echo "== done FAILS=$FAILS"; exit $FAILS

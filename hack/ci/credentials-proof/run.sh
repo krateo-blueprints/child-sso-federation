@@ -3,7 +3,7 @@
 # chart renders, and that a real Heat still acts for the owner of a stack. On docker.
 #   1. Keystone with the setting true (Keystone's own rules): a member creates all of them. They are the existing credentials of step 2.
 #   2. the same Keystone (same database and keys) with the chart's default: a member is refused, an administrator is not, what exists is unchanged.
-#   3. step 2 with the sign-in method application_credential, which the chart does not render: what using one depends on.
+#   3. control: step 2 with the sign-in methods an Openstack object of chart 0.5.10 or older has (password,token,openid): an application credential does not sign in.
 # PLANT=1: step 2 runs with the setting true as well. The script must then fail, on the member's refusals.
 # Needs: docker, helm, python3 with requests and PyYAML, sudo (hosts file). OSB_DIR = checkout of krateo-blueprints/krateo-openstack-blueprint.
 set -euo pipefail
@@ -33,11 +33,11 @@ docker run -d --name mariadb --network credentials-proof -e MARIADB_ROOT_PASSWOR
 docker run -d --name rabbitmq --hostname rabbitmq --network credentials-proof -e RABBITMQ_DEFAULT_USER=heat -e RABBITMQ_DEFAULT_PASS="$SERVICE_PASSWORD" -e RABBITMQ_DEFAULT_VHOST=heat "$RABBIT_IMAGE" >/dev/null
 wait_for mariadb docker exec -e MYSQL_PWD="$DB_PASSWORD" mariadb mariadb -h127.0.0.1 -uroot -e 'create database if not exists heat'
 wait_for rabbitmq docker exec rabbitmq rabbitmq-diagnostics -q check_port_connectivity
-keystone() { # keystone <default|member> [METHOD]: the same database and keys, the configuration rendered for that value, with one more sign-in method
+keystone() { # keystone <default|member> [METHODS]: the same database and keys, the configuration rendered for that value, METHODS: with that list of sign-in methods
   docker rm -f keystone >/dev/null 2>&1 || true
   docker run -d --name keystone --network credentials-proof --network-alias keystone-api.openstack.svc.cluster.local -p 5000:5000 \
     -v "$W/work:/work:ro" -v "$W/rendered/$1/ks:/rendered:ro" -v ks-fernet:/etc/keystone/fernet-keys -v ks-credential:/etc/keystone/credential-keys \
-    -e ADD_METHOD="${2-}" -e DB_PASSWORD -e ADMIN_PASSWORD -e OIDC_CLIENT_SECRET -e OIDC_CRYPTO_PASSPHRASE --entrypoint /work/keystone-start.sh "$KEYSTONE_IMAGE" >/dev/null
+    -e METHODS="${2-}" -e DB_PASSWORD -e ADMIN_PASSWORD -e OIDC_CLIENT_SECRET -e OIDC_CRYPTO_PASSPHRASE --entrypoint /work/keystone-start.sh "$KEYSTONE_IMAGE" >/dev/null
   wait_for "keystone ($1)" curl -fsS http://keystone:5000/v3
   docker exec keystone grep -E '^methods' /etc/keystone/keystone.conf
   echo "policy in the container: $(docker exec keystone cat /etc/keystone/policy.yaml | tr '\n' ' ')"
@@ -59,7 +59,7 @@ python3 "$HERE/proof.py" member || rc=1
 echo "== 2. the same Keystone with $([ "${PLANT:-}" = 1 ] && echo 'the setting true again (PLANT=1: this step must fail)' || echo "the chart's default")"
 keystone "$([ "${PLANT:-}" = 1 ] && echo member || echo default)"
 python3 "$HERE/proof.py" default || rc=1
-echo "== 3. the same Keystone with the sign-in method application_credential added"
-keystone default application_credential
-python3 "$HERE/proof.py" method || rc=1
+echo "== 3. control: the same Keystone with the sign-in methods of an older Openstack object"
+keystone default password,token,openid
+python3 "$HERE/proof.py" older || rc=1
 echo "== done, exit $rc"; exit $rc

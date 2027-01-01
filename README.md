@@ -547,11 +547,15 @@ changes one through `/v3/credentials`, where a change replaces the content. This
   only for their own: Keystone ties it to the person who asks.
 - **What a member keeps:** signing in, working in the project, listing and deleting their own credentials, and trusts. Heat uses a trust to act for
   the owner of a stack, so stacks that scale by themselves work.
-- **Using one.** Keystone's sign-in methods in the Openstack object (`conf.keystone.auth.methods: password,token,openid`) have none for application
-  credentials: one can be created, but nobody signs in with it, an administrator neither. A request signed with an EC2 credential is accepted.
-- **Credentials that exist** are not changed: they stay listed until they are deleted. If you add `application_credential` to the sign-in methods, the
-  application credentials that exist can be used from then on, also a member's: list them and delete what should not be used first.
-- **`true`** leaves Keystone's own rules: a member creates credentials for their own account.
+- **Using one.** An Openstack object created from 0.5.11 on has the sign-in method for application credentials
+  (`conf.keystone.auth.methods: password,token,openid,application_credential`), and from OpenStack 0.4.0 (release 2026.2) on also `ec2credential`, which an
+  EC2 signature needs there. The release in the tag of `keystoneImage` has to fit `openstack.compositionVersion`, otherwise the render is refused. An
+  object created before keeps its list: an EC2 signature is accepted, an application credential does not sign in.
+- **Credentials that exist** are not changed: they stay listed until they are deleted. If you add `application_credential` to the sign-in methods of an
+  existing object, the application credentials that exist can be used from then on, also a member's: list them and delete what should not be used first. The
+  same holds for an object that is deleted and created again on the same database.
+- **`true`** leaves Keystone's own rules: a member creates credentials for their own account. On an object created from 0.5.11 on, with `true` a
+  member's application credential also signs in.
 
 | installation | on an update to 0.5.10 |
 |---|---|
