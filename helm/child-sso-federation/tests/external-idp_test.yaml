@@ -89,7 +89,7 @@ tests:
       - notMatchRegex:
           path: data["keystone-identity.yaml"]
           pattern: 'keycloak_mapping|OIDC-email'
-  - it: the Openstack CR holds Keystone and Horizon only, a public client, no secret, and the four credential-minting rules denied
+  - it: the Openstack CR holds Keystone and Horizon only, a public client, no secret, and the five credential-minting rules denied
     template: templates/61-job-openstack-instantiate.yaml
     documentSelector:
       path: kind
@@ -118,7 +118,7 @@ tests:
           pattern: 'expiration: 1800\n'
       - matchRegex:
           path: data["openstack.yaml"]
-          pattern: 'policy:\n(          "identity:(create_application_credential|create_trust|ec2_create_credential|create_credential)": "!"\n){4}'
+          pattern: 'policy:\n(          "identity:(create_application_credential|create_trust|ec2_create_credential|create_credential|update_credential)": "!"\n){5}'
       - matchRegex:
           path: data["openstack.yaml"]
           pattern: 'backchannel_logout:\n *enabled: true\n *issuer: https://sso\.example\.test/realms/main\n'

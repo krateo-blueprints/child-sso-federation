@@ -91,11 +91,12 @@ if EXTERNAL:
     assert "keycloak" not in json.dumps(spec).lower(), "external mode CR names the own Keycloak"
     assert spec["enabled"] == ["keystone", "horizon"] and "profile" not in spec, "external mode must enable exactly keystone and horizon"
     pol = ks["conf"]["policy"]
-    want = {"identity:create_application_credential", "identity:create_trust", "identity:ec2_create_credential", "identity:create_credential"}
-    assert set(pol) == want and set(pol.values()) == {"!"}, "policy must deny exactly the four credential-minting rules: %r" % pol
+    want = {"identity:create_application_credential", "identity:create_trust", "identity:ec2_create_credential", "identity:create_credential",
+            "identity:update_credential"}
+    assert set(pol) == want and set(pol.values()) == {"!"}, "policy must deny exactly the five credential rules: %r" % pol
     assert ks["conf"]["keystone"]["token"]["expiration"] == 1800
     assert "console" not in json.dumps(spec["componentValues"]["horizon"]) or '"projectId"' not in json.dumps(spec["componentValues"]["horizon"])
-    print("OK  external mode: public client (no secret, PKCE S256), keystone+horizon only, the four credential rules denied, token life set")
+    print("OK  external mode: public client (no secret, PKCE S256), keystone+horizon only, the five credential rules denied, token life set")
 else:
     assert ks["oidc"]["clientSecretRef"]["name"]
     print("OK  secrets only via oidc.clientSecretRef / oidc.cryptoPassphraseRef")

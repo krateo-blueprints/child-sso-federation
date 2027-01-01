@@ -82,17 +82,14 @@ tests:
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
       - notMatchRegex: {path: 'data["run.sh"]', pattern: 'csso_account_id_mark'}
-  - it: the Openstack object has a one hour token, a one minute module session, no fixed mark and no credential policy
+  - it: the Openstack object has a one hour token, a one minute module session and no fixed mark
     template: templates/61-job-openstack-instantiate.yaml
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
       - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'account-id'}
       - matchRegex: {path: 'data["openstack.yaml"]', pattern: '\n          OIDCSessionMaxDuration 60\n          <VirtualHost '}
       - matchRegex: {path: 'data["openstack.yaml"]', pattern: '\n          token:\n(            #.*\n)*            expiration: 3600\n'}
-      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'policy:'}
-  - it: memberLastingCredentials false - only an administrator creates them, trusts are not mentioned
-    set:
-      openstack.memberLastingCredentials: false
+  - it: by default only an administrator creates credentials, trusts are not mentioned
     template: templates/61-job-openstack-instantiate.yaml
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
@@ -100,6 +97,23 @@ tests:
           path: data["openstack.yaml"]
           pattern: '\n        policy:\n          "identity:create_application_credential": "rule:admin_required"\n          "identity:ec2_create_credential": "rule:admin_required"\n          "identity:create_credential": "rule:admin_required"\n          "identity:update_credential": "rule:admin_required"\n        software:\n'
       - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'trust:|create_trust'}
+  - it: memberLastingCredentials without a value is the default
+    set:
+      openstack.memberLastingCredentials: null
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex:
+          path: data["openstack.yaml"]
+          pattern: '\n        policy:\n          "identity:create_application_credential": "rule:admin_required"\n          "identity:ec2_create_credential": "rule:admin_required"\n          "identity:create_credential": "rule:admin_required"\n          "identity:update_credential": "rule:admin_required"\n        software:\n'
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'trust:|create_trust'}
+  - it: memberLastingCredentials true - Keystone's own rules, no credential policy
+    set:
+      openstack.memberLastingCredentials: true
+    template: templates/61-job-openstack-instantiate.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["openstack.yaml"]', pattern: 'policy:'}
   - it: mode external - no state, no decision, no mark
     set: &ext
       tenantUser.username: ""
@@ -122,7 +136,7 @@ tests:
   - it: mode external - memberLastingCredentials changes nothing
     set:
       <<: *ext
-      openstack.memberLastingCredentials: false
+      openstack.memberLastingCredentials: true
     template: templates/61-job-openstack-instantiate.yaml
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
