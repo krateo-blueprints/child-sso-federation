@@ -59,6 +59,10 @@ metadata:
     {{- include "child-sso.labels" . | nindent 4 }}
   annotations:
     krateo.io/connector-verbose: "true"
+    {{- if .Values.openstack.tenantServiceUser.enabled }}
+    # kept by Helm when the service user is switched off: its definition must outlive its Composition; 77 removes it in order
+    helm.sh/resource-policy: keep
+    {{- end }}
 spec:
   chart:
     url: {{ .Values.charts.neutronKog.url | quote }}
@@ -75,6 +79,8 @@ metadata:
     {{- include "child-sso.labels" . | nindent 4 }}
   annotations:
     krateo.io/connector-verbose: "true"
+    # kept by Helm when the service user is switched off: its definition must outlive its Composition; 77 removes it in order
+    helm.sh/resource-policy: keep
 spec:
   chart:
     url: {{ .Values.charts.cinderKog.url | quote }}

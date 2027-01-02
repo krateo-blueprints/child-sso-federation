@@ -296,3 +296,39 @@ tests:
             - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: /devs}
             - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: "oidc:/devs"}
         documentIndex: 4
+  - it: the platform instance's Job makes its token under the name of its credentials, and may change that Secret only
+    template: templates/74-job-platform-neutron-kog.yaml
+    set:
+      openstack.platformNeutron.enabled: true
+      keystone.adminSecret: other-admin
+    asserts:
+      - documentSelector: {path: kind, value: ConfigMap}
+        matchRegex: {path: 'data["run.sh"]', pattern: '(?s)\ncsso_caller_token "\$NS" "other-admin-caller-token" \|\| exit 1\n.*-f /manifests/neutron-kog\.yaml'}
+      - documentIndex: 1
+        contains: {path: rules, content: {apiGroups: [""], resources: [secrets], resourceNames: [other-admin], verbs: [get]}}
+      - documentIndex: 1
+        contains: {path: rules, content: {apiGroups: [""], resources: [secrets], resourceNames: [other-admin-caller-token], verbs: [get, patch]}}
+      - documentIndex: 1
+        contains: {path: rules, content: {apiGroups: [""], resources: [secrets], verbs: [create]}}
+      - documentIndex: 1
+        lengthEqual: {path: rules, count: 5}
+  - it: the tenant instances' Job reads the clouds Secret and its token only
+    template: templates/73-job-tenant-kogs.yaml
+    documentIndex: 1
+    set:
+      openstack.tenantServiceUser.enabled: true
+      openstack.tenantServiceUser.cloudsSecret: other-clouds
+    asserts:
+      - contains: {path: rules, content: {apiGroups: [""], resources: [secrets], resourceNames: [other-clouds], verbs: [get]}}
+      - contains: {path: rules, content: {apiGroups: [""], resources: [secrets], resourceNames: [other-clouds-caller-token], verbs: [get, patch]}}
+      - contains: {path: rules, content: {apiGroups: [""], resources: [secrets], verbs: [create]}}
+      - lengthEqual: {path: rules, count: 8}
+  - it: every Configuration of the tenant names that Secret, whatever the clouds Secret is called
+    template: templates/73-job-tenant-kogs.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    set:
+      openstack.tenantServiceUser.enabled: true
+      openstack.tenantServiceUser.cloudsSecret: other-clouds
+    asserts:
+      - matchRegex: {path: 'data["configurations.yaml"]', pattern: '(?s)^([^%]*name: other-clouds-caller-token,[^%]*){7}$'}
+      - notMatchRegex: {path: 'data["configurations.yaml"]', pattern: 'tenant-kog-token'}

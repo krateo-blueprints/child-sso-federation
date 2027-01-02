@@ -27,13 +27,25 @@ tests:
       - notMatchRegex:
           path: data["run.sh"]
           pattern: 'until kubectl get crd "\$crd"'
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: '(?m)^csso_tenant_stopped "\$NS" 1234 \|\| exit 1$'
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: '(?m)^csso_tenant_settled "\$NS" openstackneutronoperatorkogs\.composition\.krateo\.io "[^"]+" 1234 \|\| exit 1$'
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: '(?m)^csso_tenant_settled "\$NS" openstackcinderproviderkogs\.composition\.krateo\.io "[^"]+" 1234 \|\| exit 1$'
   - it: the platform neutron job bounds its wait by waitTimeoutSeconds and names the CRD
     template: templates/74-job-platform-neutron-kog.yaml
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
       - matchRegex:
           path: data["run.sh"]
-          pattern: 'deadline=\$\(\( \$\(date \+%s\) \+ 1234 \)\)'
-      - matchRegex:
-          path: data["run.sh"]
-          pattern: 'wait_crd openstackneutronoperatorkogs\.composition\.krateo\.io "core-provider has not generated it'
+          pattern: 'csso_wait_crd openstackneutronoperatorkogs\.composition\.krateo\.io "v[0-9-]+" 1234 \|\| exit 1'
+  - it: the tenant KOG job waits until the version it applies is served
+    template: templates/73-job-tenant-kogs.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_wait_crd openstackneutronoperatorkogs\.composition\.krateo\.io "v[0-9-]+" 1234 \|\| exit 1'}
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_wait_crd openstackcinderproviderkogs\.composition\.krateo\.io "v[0-9-]+" 1234 \|\| exit 1'}

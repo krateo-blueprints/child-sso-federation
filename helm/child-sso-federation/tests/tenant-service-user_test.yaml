@@ -18,6 +18,16 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+  - it: the Job reads the keys the OpenStack blueprint's admin Secret has
+    template: templates/72-job-tenant-service-user.yaml
+    set: {openstack.tenantServiceUser.enabled: true}
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: K_USER, value: OS_USERNAME}}
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: K_PASS, value: OS_PASSWORD}}
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: K_PROJ, value: OS_PROJECT_NAME}}
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: K_UDOM, value: OS_USER_DOMAIN_NAME}}
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: K_PDOM, value: OS_PROJECT_DOMAIN_NAME}}
   - it: flag off renders no tenant kogs
     template: templates/73-job-tenant-kogs.yaml
     asserts:
@@ -251,7 +261,7 @@ tests:
       - notMatchRegex:
           path: data["configurations.yaml"]
           pattern: 'apiVersion: (network|blockstorage)\.openstack'
-  - it: the only Secret the kogs Job applies is the placeholder bearer token, not a credential
+  - it: the kogs Job's manifests hold no Secret, and it makes the token before the providers
     template: templates/73-job-tenant-kogs.yaml
     set:
       openstack.tenantServiceUser.enabled: true
@@ -259,9 +269,12 @@ tests:
       path: kind
       value: ConfigMap
     asserts:
-      - matchRegex:
+      - notMatchRegex:
           path: data["configurations.yaml"]
-          pattern: 'token: proxy-injects-real-token'
+          pattern: 'kind: Secret'
+      - matchRegex:
+          path: data["run.sh"]
+          pattern: '(?s)\ncsso_caller_token "\$NS" "tenant-openstack-clouds-caller-token" \|\| exit 1\n.*-f /manifests/neutron-kog\.yaml'
       - notMatchRegex:
           path: data["configurations.yaml"]
           pattern: '(?i)password'

@@ -28,7 +28,7 @@
 {{- if and $existing $existing.data (hasKey $existing.data "password") }}
 {{-   $pw = index $existing.data "password" | b64dec }}
 {{- else }}
-{{-   $pw = randAlphaNum 20 }}
+{{-   $pw = randAlphaNum 32 }}
 {{- end }}
 apiVersion: v1
 kind: Secret

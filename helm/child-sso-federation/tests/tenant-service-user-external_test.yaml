@@ -1,0 +1,73 @@
+suite: tenant service user with identityProvider.mode external
+templates:
+  - templates/00-compositiondefinitions.yaml
+  - templates/01-rbac-crd-reader.yaml
+  - templates/72-job-tenant-service-user.yaml
+  - templates/73-job-tenant-kogs.yaml
+  - templates/77-job-tenant-service-user-removal.yaml
+set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  baseHost: tenant.example.com
+  openstack.project: acme
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.83"
+  mfa.username: u
+  mfa.adminGroup: g
+  identityProvider.mode: external
+  identityProvider.external.issuer: https://sso.example.test/realms/main
+  identityProvider.external.clientId: child-acme.one-os
+  identityProvider.external.group: /child:acme.one:member
+  identityProvider.external.sessionSeconds: 1800
+tests:
+  - it: off (default), only the keystone definition and none of the service user's objects
+    asserts:
+      - hasDocuments: {count: 1}
+        template: templates/00-compositiondefinitions.yaml
+      - hasDocuments: {count: 0}
+        template: templates/72-job-tenant-service-user.yaml
+      - hasDocuments: {count: 0}
+        template: templates/73-job-tenant-kogs.yaml
+      - hasDocuments: {count: 0}
+        template: templates/77-job-tenant-service-user-removal.yaml
+  - it: on, the keystone, neutron and cinder definitions, and no Keycloak one
+    template: templates/00-compositiondefinitions.yaml
+    set: {openstack.tenantServiceUser.enabled: true}
+    asserts:
+      - hasDocuments: {count: 3}
+      - {documentIndex: 0, equal: {path: metadata.name, value: openstack-keystone-operator-kog}}
+      - {documentIndex: 1, equal: {path: metadata.name, value: openstack-neutron-operator-kog}}
+      - {documentIndex: 2, equal: {path: metadata.name, value: openstack-cinder-provider-kog}}
+  - it: on, the same user, domain, project and Secrets as in mode own
+    template: templates/72-job-tenant-service-user.yaml
+    documentSelector: {path: kind, value: Job}
+    set: {openstack.tenantServiceUser.enabled: true}
+    asserts:
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: SVC_NAME, value: acme-svc}}
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: DOMAIN, value: keycloak}}
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: PROJECT, value: acme}}
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: CLOUDS_SECRET, value: tenant-openstack-clouds}}
+  - it: on, both provider Compositions use the project-scoped Secret and the tenant groups
+    template: templates/73-job-tenant-kogs.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    set: {openstack.tenantServiceUser.enabled: true}
+    asserts:
+      - matchRegex: {path: 'data["neutron-kog.yaml"]', pattern: 'cloudsSecret: tenant-openstack-clouds\n'}
+      - matchRegex: {path: 'data["cinder-kog.yaml"]', pattern: 'cloudsSecret: tenant-openstack-clouds\n'}
+      - notMatchRegex: {path: 'data["neutron-kog.yaml"]', pattern: 'resourceGroup: network\.openstack'}
+      - notMatchRegex: {path: 'data["cinder-kog.yaml"]', pattern: 'resourceGroup: blockstorage\.openstack'}
+  - it: on, both Jobs wait for a removal that is still running
+    set: {openstack.tenantServiceUser.enabled: true}
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["ensure.sh"]', pattern: 'get pods -l csso\.krateo\.io/tenant-removal=true'}
+        template: templates/72-job-tenant-service-user.yaml
+      - matchRegex: {path: 'data["run.sh"]', pattern: 'get pods -l csso\.krateo\.io/tenant-removal=true'}
+        template: templates/73-job-tenant-kogs.yaml
+  - it: on, the two Jobs may read CRDs
+    template: templates/01-rbac-crd-reader.yaml
+    documentIndex: 1
+    set: {openstack.tenantServiceUser.enabled: true}
+    asserts:
+      - contains: {path: subjects, content: {kind: ServiceAccount, name: csso-tenant-service-user, namespace: krateo-system}}
+      - contains: {path: subjects, content: {kind: ServiceAccount, name: csso-tenant-kogs, namespace: krateo-system}}

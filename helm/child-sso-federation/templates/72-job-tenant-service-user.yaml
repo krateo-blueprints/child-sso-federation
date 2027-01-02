@@ -2,7 +2,6 @@
 {{- $ns := include "child-sso.namespace" . }}
 {{- $sa := "csso-tenant-service-user" }}
 {{- $t := .Values.openstack.tenantServiceUser }}
-{{- $k := .Values.keystone.keys }}
 # Tenant OpenStack service user (openstack.tenantServiceUser.enabled): a Keystone user that holds only
 # `member` on the tenant project, its password Secret (generated in-cluster by the Job, never rendered), and the
 # project-scoped clouds Secret the tenant KOG auth bridges mount. Idempotent; see files/tenant-service-user/ensure.sh.
@@ -29,6 +28,9 @@ rules:
   - apiGroups: ["apps"]
     resources: ["deployments"]
     verbs: ["get", "list", "watch", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -48,7 +50,8 @@ subjects:
 ---
 {{- $ensure := .Files.Get "files/tenant-service-user/ensure.sh" }}
 {{- $jq := .Files.Get "files/tenant-service-user/check-assignments.jq" }}
-{{- $suffix := (printf "%s%s" $ensure $jq | sha256sum | trunc 8) }}
+{{- /* A Job can't be changed, so whatever goes into it is in its name: a changed value makes a new Job instead of a failed upgrade. */}}
+{{- $suffix := (list $ensure $jq $t .Values.openstack.domain (include "child-sso.openstack.project" .) .Values.keystone.adminSecret .Values.inCluster.keystoneAuthUrl .Values.images .Values.waitTimeoutSeconds | toJson | sha256sum | trunc 8) }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -91,16 +94,18 @@ spec:
             - { name: DOMAIN, value: {{ .Values.openstack.domain | quote }} }
             - { name: PROJECT, value: {{ include "child-sso.openstack.project" . | quote }} }
             - { name: ADMIN_SECRET, value: {{ .Values.keystone.adminSecret | quote }} }
-            - { name: K_USER, value: {{ $k.username | quote }} }
-            - { name: K_PASS, value: {{ $k.password | quote }} }
-            - { name: K_PROJ, value: {{ $k.projectName | quote }} }
-            - { name: K_UDOM, value: {{ $k.userDomainName | quote }} }
-            - { name: K_PDOM, value: {{ $k.projectDomainName | quote }} }
+            # the keys of the OpenStack blueprint's admin Secret, the ones the auth bridge reads too
+            - { name: K_USER, value: OS_USERNAME }
+            - { name: K_PASS, value: OS_PASSWORD }
+            - { name: K_PROJ, value: OS_PROJECT_NAME }
+            - { name: K_UDOM, value: OS_USER_DOMAIN_NAME }
+            - { name: K_PDOM, value: OS_PROJECT_DOMAIN_NAME }
             - { name: SVC_NAME, value: {{ include "child-sso.tsu.name" . | quote }} }
             - { name: PW_SECRET, value: {{ include "child-sso.tsu.passwordSecret" . | quote }} }
             - { name: CLOUDS_SECRET, value: {{ $t.cloudsSecret | quote }} }
             - { name: CLOUD_NAME, value: {{ $t.cloudName | quote }} }
             - { name: REGION, value: {{ $t.region | quote }} }
+            - { name: WAIT_SECONDS, value: {{ .Values.waitTimeoutSeconds | int | quote }} }
           volumeMounts:
             - name: scripts
               mountPath: /scripts

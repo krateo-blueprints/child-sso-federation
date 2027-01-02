@@ -1,0 +1,228 @@
+{{- if include "child-sso.tsu.leftover" . }}
+{{- $ns := include "child-sso.namespace" . }}
+{{- $sa := "csso-tenant-removal" }}
+{{- $t := .Values.openstack.tenantServiceUser }}
+{{- $ng := $t.kogs.neutron.resourceGroup }}
+{{- $cg := $t.kogs.cinder.resourceGroup }}
+{{- $defs := list "openstack-cinder-provider-kog" }}
+{{- if not .Values.openstack.platformNeutron.enabled }}{{- $defs = append $defs "openstack-neutron-operator-kog" }}{{- end }}
+# The way back of openstack.tenantServiceUser.enabled: rendered only when the switch is off and something of the service user is
+# still there. It waits, removing nothing, while a network or volume order is left; see files/tenant-service-user/remove.sh.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: [{{ .Values.keystone.adminSecret | quote }}]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: [{{ include "child-sso.callerToken.tenant" . | quote }}, "tenant-kog-token", {{ $t.cloudsSecret | quote }}, {{ include "child-sso.tsu.passwordSecret" . | quote }}]
+    verbs: ["get", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["keystone-api"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["csso-tenant-removal-status"]
+    verbs: ["get", "patch"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create"]
+  - apiGroups: ["composition.krateo.io"]
+    resources: ["openstackneutronoperatorkogs"]
+    resourceNames: [{{ $t.kogs.neutron.name | quote }}]
+    verbs: ["get", "patch", "delete"]
+  - apiGroups: ["composition.krateo.io"]
+    resources: ["openstackcinderproviderkogs"]
+    resourceNames: [{{ $t.kogs.cinder.name | quote }}]
+    verbs: ["get", "patch", "delete"]
+  # their names carry the platform's own release name, which isn't known here; the policy below refuses every one outside the two tenant groups
+  - apiGroups: ["ogen.krateo.io"]
+    resources: ["restdefinitions"]
+    verbs: ["list", "delete"]
+  - apiGroups: ["core.krateo.io"]
+    resources: ["compositiondefinitions"]
+    resourceNames: {{ $defs | toJson }}
+    verbs: ["get", "delete"]
+  - apiGroups: [{{ $ng | quote }}]
+    resources: ["*"]
+    resourceNames: [{{ $t.configurationNames.neutron | quote }}]
+    verbs: ["get", "delete"]
+  - apiGroups: [{{ $cg | quote }}]
+    resources: ["*"]
+    resourceNames: [{{ $t.configurationNames.cinder | quote }}]
+    verbs: ["get", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $sa }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ $ns }}
+---
+# Orders live in any namespace, so they are counted in all of them. List only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $sa }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+rules:
+  - apiGroups: {{ list $ng $cg | toJson }}
+    resources: ["*"]
+    verbs: ["list"]
+  - apiGroups: ["composition.krateo.io"]
+    resources: ["openstacknetworks", "openstackvolumes"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $sa }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $sa }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ $ns }}
+---
+# This account deletes only definitions of the two tenant groups, whatever its Role allows. remove.sh deletes none before the policy is in force.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $sa }}-{{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    matchPolicy: Equivalent
+    resourceRules:
+      - apiGroups: ["ogen.krateo.io"]
+        apiVersions: ["*"]
+        operations: ["DELETE"]
+        resources: ["restdefinitions"]
+        scope: "*"
+  matchConditions:
+    - name: asked-by-the-removal
+      expression: {{ printf "request.userInfo.username == %s" (printf "system:serviceaccount:%s:%s" $ns $sa | quote) | quote }}
+  validations:
+    - expression: {{ printf "has(oldObject.spec) && has(oldObject.spec.resourceGroup) && oldObject.spec.resourceGroup in %s" (list $ng $cg | toJson) | quote }}
+      message: the removal of the tenant service user deletes only definitions of the two tenant groups
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $sa }}-{{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+spec:
+  policyName: {{ $sa }}-{{ $ns }}
+  validationActions: [Deny]
+---
+{{- $remove := .Files.Get "files/tenant-service-user/remove.sh" }}
+{{- $env := dict
+      "NS" $ns "RELEASE" .Release.Name "KS" .Values.inCluster.keystoneAuthUrl "DOMAIN" .Values.openstack.domain "ADMIN_SECRET" .Values.keystone.adminSecret
+      "K_USER" "OS_USERNAME" "K_PASS" "OS_PASSWORD" "K_PROJ" "OS_PROJECT_NAME" "K_UDOM" "OS_USER_DOMAIN_NAME" "K_PDOM" "OS_PROJECT_DOMAIN_NAME"
+      "SVC_NAME" (include "child-sso.tsu.name" .) "USER_DESCRIPTION" "Tenant OpenStack service user (member on one project)"
+      "PW_SECRET" (include "child-sso.tsu.passwordSecret" .) "CLOUDS_SECRET" $t.cloudsSecret "TOKEN_SECRET" (include "child-sso.callerToken.tenant" .)
+      "NG" $ng "CG" $cg "NKOG" $t.kogs.neutron.name "CKOG" $t.kogs.cinder.name
+      "NCFG" $t.configurationNames.neutron "CCFG" $t.configurationNames.cinder "DEFINITIONS" (join " " $defs) }}
+{{- $suffix := (printf "%s%s%s" $remove ($env | toJson) .Values.images.tools | sha256sum | trunc 8) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+data:
+  remove.sh: |-
+{{ $remove | indent 4 }}
+---
+# Where the removal stands: state (starting, waiting-for-orders, orders-unreadable, removing, late-orders, done), how many orders and provider objects
+# are in the way, a message and the time. The Job writes it; Helm only creates it and takes it away.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $sa }}-status
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+data: {}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $sa }}-{{ $suffix }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "child-sso.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: child-sso-federation
+        csso.krateo.io/tenant-removal: "true"
+    spec:
+      serviceAccountName: {{ $sa }}
+      restartPolicy: OnFailure
+      terminationGracePeriodSeconds: 10
+      containers:
+        - name: main
+          image: {{ .Values.images.tools | quote }}
+          imagePullPolicy: {{ .Values.images.toolsPullPolicy }}
+          command: ["/bin/sh", "/scripts/remove.sh"]
+          env:
+            - name: JOB
+              valueFrom: {fieldRef: {fieldPath: "metadata.labels['batch.kubernetes.io/job-name']"}}
+            - name: JOB_UID
+              valueFrom: {fieldRef: {fieldPath: "metadata.labels['batch.kubernetes.io/controller-uid']"}}
+            - { name: STATUS, value: {{ $sa }}-status }
+            {{- range $name, $value := $env }}
+            - { name: {{ $name }}, value: {{ $value | quote }} }
+            {{- end }}
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+      volumes:
+        - name: scripts
+          configMap:
+            name: {{ $sa }}
+{{- end }}

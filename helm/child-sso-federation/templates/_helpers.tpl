@@ -261,7 +261,7 @@ resets the SAME password/OTP every run (idempotent, never rotates).
 {{-   if and $ex $ex.data (hasKey $ex.data "KC_PASS") -}}
 {{-     $pw = index $ex.data "KC_PASS" | b64dec -}}
 {{-   else -}}
-{{-     $pw = randAlphaNum 24 -}}
+{{-     $pw = randAlphaNum 32 -}}
 {{-   end -}}
 {{-   if and $ex $ex.data (hasKey $ex.data "TOTP_SECRET") -}}
 {{-     $totp = index $ex.data "TOTP_SECRET" | b64dec -}}
@@ -317,6 +317,23 @@ before the timeout exit; use it to print a named cause (for example a CRD that i
 {{- end -}}
 {{- define "child-sso.tsu.passwordSecret" -}}
 {{- .Values.openstack.tenantServiceUser.passwordSecret | default (printf "%s-password" (include "child-sso.tsu.name" .)) -}}
+{{- end -}}
+{{/* "true" when the service user is switched off and something of it is still there: the password Secret (the first thing made and the last one
+     removed) or the volume provider's CompositionDefinition of this release. Empty where it was never on, so nothing is rendered there. */}}
+{{- define "child-sso.tsu.leftover" -}}
+{{- if not .Values.openstack.tenantServiceUser.enabled -}}
+{{- $ns := include "child-sso.namespace" . -}}
+{{- $project := .Values.openstack.project | default "" -}}
+{{- $there := false -}}
+{{- if or $project .Values.openstack.tenantServiceUser.name .Values.openstack.tenantServiceUser.passwordSecret -}}
+{{- if lookup "v1" "Secret" $ns (include "child-sso.tsu.passwordSecret" .) -}}{{- $there = true -}}{{- end -}}
+{{- end -}}
+{{- if not $there -}}
+{{- $cd := lookup "core.krateo.io/v1alpha1" "CompositionDefinition" $ns "openstack-cinder-provider-kog" -}}
+{{- if $cd -}}{{- if eq (dig "metadata" "annotations" "meta.helm.sh/release-name" "" $cd) .Release.Name -}}{{- $there = true -}}{{- end -}}{{- end -}}
+{{- end -}}
+{{- if $there -}}true{{- end -}}
+{{- end -}}
 {{- end -}}
 {{/* All nine neutron-kog restdefinitions (the single-tag kind since 0.6.0), each moved to the tenant group (indented for the Composition spec). */}}
 {{- define "child-sso.tsu.neutronRds" -}}
@@ -396,3 +413,8 @@ before the timeout exit; use it to print a named cause (for example a CRD that i
 {{- $l -}}
 {{- end -}}
 {{- end -}}
+
+{{/* -------- the Secrets with the token the OpenStack providers need --------
+     Named after the credentials Secret each bridge mounts, as the provider charts name them by default. */}}
+{{- define "child-sso.callerToken.admin" -}}{{- $c := .Values.keystone.adminSecret -}}{{- printf "%s-caller-token" (ternary (printf "%s-%s" ($c | trunc 231 | trimAll "-.") ($c | sha256sum | trunc 8)) $c (gt (len $c) 240)) -}}{{- end -}}
+{{- define "child-sso.callerToken.tenant" -}}{{- $c := .Values.openstack.tenantServiceUser.cloudsSecret -}}{{- printf "%s-caller-token" (ternary (printf "%s-%s" ($c | trunc 231 | trimAll "-.") ($c | sha256sum | trunc 8)) $c (gt (len $c) 240)) -}}{{- end -}}

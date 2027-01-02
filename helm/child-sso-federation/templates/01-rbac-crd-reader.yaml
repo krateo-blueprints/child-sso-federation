@@ -38,6 +38,11 @@ subjects:
     namespace: {{ $ns }}
 {{- end }}
 {{- end }}
+{{- if include "child-sso.tsu.leftover" . }}
+  - kind: ServiceAccount
+    name: csso-tenant-removal
+    namespace: {{ $ns }}
+{{- end }}
 {{- if .Values.openstack.platformNeutron.enabled }}
   - kind: ServiceAccount
     name: csso-platform-neutron-kog

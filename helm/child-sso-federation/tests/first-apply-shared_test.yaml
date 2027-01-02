@@ -29,3 +29,10 @@ tests:
       - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_wait_crd openstacks\.composition\.krateo\.io "v0-3-77" 1234 \|\| exit 1'}
       - matchRegex: {path: 'data["run.sh"]', pattern: 'csso_first_apply kubectl create -f "\$OS_FILE"'}
       - notMatchRegex: {path: 'data["run.sh"]', pattern: '(^|\n)if out=\$\(kubectl create'}
+  - it: the preflight Job makes the providers' token first, and no manifest holds a Secret
+    template: templates/10-job-preflight-image-freshness.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["run.sh"]', pattern: '(?s)\ncsso_caller_token "\$NS" "keystone-keystone-admin-caller-token" \|\| exit 1\n.*-f /manifests/keystone-kog\.yaml'}
+      - notMatchRegex: {path: 'data["keystone-identity.yaml"]', pattern: 'kind: Secret'}
+      - notMatchRegex: {path: 'data["keystone-identity-username.yaml"]', pattern: 'kind: Secret'}
