@@ -6,9 +6,21 @@ set -eu
 #   3. assigns `member` on <PROJECT> (idempotent);
 #   4. keeps the Keystone password and the project-scoped clouds Secret <CLOUDS_SECRET> equal to <PW_SECRET>.
 # Order on a password change (documented in the README): Keystone first, then the clouds Secret, then a
-# check that the new credential gets a project-scoped token, then the auth bridges restart. Tokens the
-# bridges already hold stay valid until they expire, so the gap between the first two steps is not an outage.
+# check that the new credential gets a project-scoped token, then the auth bridges restart. Keystone revokes every
+# token of a user the moment its password is set, so from the first step until a bridge has the new clouds file the
+# tenant's network and volume requests are refused; the providers repeat them.
 # No command below echoes the password; curl bodies and the clouds file go through files in a private dir.
+# A removal that is still running (the switch went off and on again) would take away what is made here: wait until its pod is gone,
+# WAIT_SECONDS at most.
+END=$(( $(date +%s) + WAIT_SECONDS ))
+while :; do
+  P=$(kubectl -n "$NS" get pods -l csso.krateo.io/tenant-removal=true -o name) || P="(no answer from the cluster)"
+  [ -n "$P" ] || break
+  if [ "$(date +%s)" -ge "$END" ]; then
+    echo "[tenant-service-user] TIMEOUT after $WAIT_SECONDS s: the removal's pod is not gone: $P. Nothing was changed. The Job tries again some times by itself. If it has failed for good: once that is solved, delete the Job and upgrade the release." >&2; exit 1
+  fi
+  echo "[tenant-service-user] waiting for a running removal to stop"; sleep "${CSSO_POLL_SECONDS:-5}"
+done
 umask 077
 W=$(mktemp -d)
 log() { echo "[tenant-service-user] $*"; }

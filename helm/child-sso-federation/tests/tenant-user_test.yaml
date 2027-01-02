@@ -39,18 +39,31 @@ tests:
             key: password
             name: alice-password
             namespace: krateo-system
-  - it: generated path stays 20 random chars with default avatar
+  - it: the generated password has 32 random characters, with the default avatar
     set:
       tenantUser.username: alice
     asserts:
       - documentIndex: 0
         matchRegex:
           path: stringData.password
-          pattern: "^[A-Za-z0-9]{20}$"
+          pattern: "^[A-Za-z0-9]{32}$"
       - documentIndex: 1
         equal:
           path: spec.avatarURL
           value: https://www.gravatar.com/avatar/?d=identicon
+  - it: a password that exists stays as it is, whatever its length
+    set:
+      tenantUser.username: alice
+    kubernetesProvider:
+      scheme:
+        "v1/Secret": {gvr: {version: v1, resource: secrets}, namespaced: true}
+      objects:
+        - {apiVersion: v1, kind: Secret, metadata: {name: alice-password, namespace: krateo-system}, data: {password: YWFhYWFhYWFhYWFhYWFhYWFhYWE=}}
+    asserts:
+      - documentIndex: 0
+        equal:
+          path: stringData.password
+          value: aaaaaaaaaaaaaaaaaaaa
   - it: passwordSecretRef points the User at the existing Secret and emits no Secret
     set:
       tenantUser.username: alice

@@ -68,7 +68,7 @@ metadata: {name: keystone-config, namespace: $NS}
 spec:
   authentication:
     bearer:
-      tokenRef: {name: keystone-token, namespace: $NS, key: token}
+      tokenRef: {name: keystone-keystone-admin-caller-token, namespace: $NS, key: token}
 ---
 apiVersion: $GV
 kind: IdentityGroup

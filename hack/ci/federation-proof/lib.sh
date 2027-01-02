@@ -565,9 +565,22 @@ bridge_proxy_start() {
   nohup kubectl proxy --port 18001 >"$KS_DIR/kproxy.log" 2>&1 & echo $! > "$KS_DIR/kproxy.pid"; sleep 2
 }
 bridge_auth_code() { # prints the HTTP status of GET /_bridge/auth ("000" when unreachable)
-  local svc; svc=$(kubectl -n "$NS" get svc -o name 2>/dev/null | grep -m1 'auth-bri' | sed 's#service/##')
-  [ -n "$svc" ] || { echo 000; return; }
-  curl -s -o /dev/null --max-time 5 -w '%{http_code}' "http://127.0.0.1:18001/api/v1/namespaces/$NS/services/$svc:8080/proxy/_bridge/auth" || true
+  # asked inside the bridge's pod, with the token it mounts if it has one
+  local d; d=$(kubectl -n "$NS" get deploy -o name 2>/dev/null | grep -m1 'auth-bri')
+  [ -n "$d" ] || { echo 000; return; }
+  kubectl -n "$NS" exec "$d" -- python3 -I -c '
+import urllib.error, urllib.request
+try:
+    h = {"Authorization": "Bearer " + open("/etc/caller-token/token").read().strip()}
+except FileNotFoundError:
+    h = {}
+try:
+    req = urllib.request.Request("http://127.0.0.1:8080/_bridge/auth", headers=h)
+    print(urllib.request.urlopen(req, timeout=5).status, end="")
+except urllib.error.HTTPError as exc:
+    print(exc.code, end="")
+except OSError:
+    print("000", end="")' 2>/dev/null || echo 000
 }
 bridge_auth_wait() { # <seconds>: wait for 200, logging BRIDGE-AUTH <code> <elapsed>s on every poll
   bridge_proxy_start

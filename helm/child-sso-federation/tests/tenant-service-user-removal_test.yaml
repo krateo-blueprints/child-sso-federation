@@ -1,0 +1,189 @@
+suite: tenant service user switched off again
+templates:
+  - templates/00-compositiondefinitions.yaml
+  - templates/01-rbac-crd-reader.yaml
+  - templates/77-job-tenant-service-user-removal.yaml
+release: {name: csso, namespace: krateo-system}
+set:
+  keycloakDatabase.imageName: "registry.example.test/postgresql:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  baseHost: tenant.example.com
+  openstack.project: acme
+  openstack.osInterface: internal
+  openstack.underlayMTU: 1460
+  openstack.compositionVersion: "0.3.83"
+  mfa.username: u
+  mfa.adminGroup: g
+  identityProvider.mode: external
+  identityProvider.external.issuer: https://sso.example.test/realms/main
+  identityProvider.external.clientId: child-acme.one-os
+  identityProvider.external.group: /child:acme.one:member
+  identityProvider.external.sessionSeconds: 1800
+tests:
+  - it: never switched on, nothing of it is rendered
+    template: templates/77-job-tenant-service-user-removal.yaml
+    kubernetesProvider:
+      scheme:
+        "v1/Secret": {gvr: {version: v1, resource: secrets}, namespaced: true}
+        "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+      objects:
+        - {apiVersion: v1, kind: Secret, metadata: {name: unrelated, namespace: krateo-system}}
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: switched on, no removal although its objects are there
+    template: templates/77-job-tenant-service-user-removal.yaml
+    set: {openstack.tenantServiceUser.enabled: true}
+    kubernetesProvider:
+      scheme:
+        "v1/Secret": {gvr: {version: v1, resource: secrets}, namespaced: true}
+        "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+      objects:
+        - {apiVersion: v1, kind: Secret, metadata: {name: acme-svc-password, namespace: krateo-system}}
+        - {apiVersion: core.krateo.io/v1alpha1, kind: CompositionDefinition, metadata: {name: openstack-cinder-provider-kog, namespace: krateo-system, annotations: {meta.helm.sh/release-name: csso}}}
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: switched off with the password Secret left, the removal is rendered
+    template: templates/77-job-tenant-service-user-removal.yaml
+    kubernetesProvider:
+      scheme:
+        "v1/Secret": {gvr: {version: v1, resource: secrets}, namespaced: true}
+        "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+      objects:
+        - {apiVersion: v1, kind: Secret, metadata: {name: acme-svc-password, namespace: krateo-system}}
+    asserts:
+      - hasDocuments: {count: 10}
+  - it: the same in mode own
+    template: templates/77-job-tenant-service-user-removal.yaml
+    set: {identityProvider.mode: own}
+    kubernetesProvider:
+      scheme:
+        "v1/Secret": {gvr: {version: v1, resource: secrets}, namespaced: true}
+        "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+      objects:
+        - {apiVersion: v1, kind: Secret, metadata: {name: acme-svc-password, namespace: krateo-system}}
+    asserts:
+      - hasDocuments: {count: 10}
+  - it: switched off before the user was made, the definition of this release is enough
+    template: templates/77-job-tenant-service-user-removal.yaml
+    kubernetesProvider:
+      scheme:
+        "v1/Secret": {gvr: {version: v1, resource: secrets}, namespaced: true}
+        "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+      objects:
+        - {apiVersion: core.krateo.io/v1alpha1, kind: CompositionDefinition, metadata: {name: openstack-cinder-provider-kog, namespace: krateo-system, annotations: {meta.helm.sh/release-name: csso}}}
+    asserts:
+      - hasDocuments: {count: 10}
+  - it: a definition of another install does not start it
+    template: templates/77-job-tenant-service-user-removal.yaml
+    kubernetesProvider:
+      scheme:
+        "v1/Secret": {gvr: {version: v1, resource: secrets}, namespaced: true}
+        "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+      objects:
+        - {apiVersion: core.krateo.io/v1alpha1, kind: CompositionDefinition, metadata: {name: openstack-cinder-provider-kog, namespace: krateo-system, annotations: {meta.helm.sh/release-name: other}}}
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: a password Secret under a name of its own is found
+    template: templates/77-job-tenant-service-user-removal.yaml
+    set: {openstack.tenantServiceUser.passwordSecret: robot-pw}
+    kubernetesProvider:
+      scheme:
+        "v1/Secret": {gvr: {version: v1, resource: secrets}, namespaced: true}
+        "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+      objects:
+        - {apiVersion: v1, kind: Secret, metadata: {name: robot-pw, namespace: krateo-system}}
+    asserts:
+      - hasDocuments: {count: 10}
+  - it: the Job knows every name it has to remove
+    template: templates/77-job-tenant-service-user-removal.yaml
+    documentSelector: {path: kind, value: Job}
+    kubernetesProvider:
+      scheme:
+        "v1/Secret": {gvr: {version: v1, resource: secrets}, namespaced: true}
+        "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+      objects:
+        - {apiVersion: v1, kind: Secret, metadata: {name: acme-svc-password, namespace: krateo-system}}
+    asserts:
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: RELEASE, value: csso}}
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: SVC_NAME, value: acme-svc}}
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: PW_SECRET, value: acme-svc-password}}
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: K_USER, value: OS_USERNAME}}
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: K_PASS, value: OS_PASSWORD}}
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: CLOUDS_SECRET, value: tenant-openstack-clouds}}
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: NKOG, value: tenant-neutron-kog}}
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: CKOG, value: tenant-cinder-kog}}
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: DEFINITIONS, value: "openstack-cinder-provider-kog openstack-neutron-operator-kog"}}
+      - equal: {path: 'spec.template.metadata.labels["csso.krateo.io/tenant-removal"]', value: "true"}
+      - matchRegex: {path: metadata.name, pattern: '^csso-tenant-removal-[0-9a-f]{8}$'}
+  - it: the neutron definition stays while the platform instance uses it
+    template: templates/77-job-tenant-service-user-removal.yaml
+    documentSelector: {path: kind, value: Job}
+    set: {openstack.platformNeutron.enabled: true}
+    kubernetesProvider:
+      scheme:
+        "v1/Secret": {gvr: {version: v1, resource: secrets}, namespaced: true}
+        "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+      objects:
+        - {apiVersion: v1, kind: Secret, metadata: {name: acme-svc-password, namespace: krateo-system}}
+    asserts:
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: DEFINITIONS, value: openstack-cinder-provider-kog}}
+  - it: outside its namespace the Job may only list
+    template: templates/77-job-tenant-service-user-removal.yaml
+    documentSelector: {path: kind, value: ClusterRole}
+    kubernetesProvider:
+      scheme:
+        "v1/Secret": {gvr: {version: v1, resource: secrets}, namespaced: true}
+        "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+      objects:
+        - {apiVersion: v1, kind: Secret, metadata: {name: acme-svc-password, namespace: krateo-system}}
+    asserts:
+      - equal: {path: 'rules[0].verbs', value: [list]}
+      - equal: {path: 'rules[1].verbs', value: [list]}
+      - lengthEqual: {path: rules, count: 2}
+  - it: its account deletes only definitions of the two tenant groups
+    template: templates/77-job-tenant-service-user-removal.yaml
+    documentSelector: {path: kind, value: ValidatingAdmissionPolicy}
+    kubernetesProvider:
+      scheme:
+        "v1/Secret": {gvr: {version: v1, resource: secrets}, namespaced: true}
+        "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+      objects:
+        - {apiVersion: v1, kind: Secret, metadata: {name: acme-svc-password, namespace: krateo-system}}
+    asserts:
+      - equal: {path: spec.failurePolicy, value: Fail}
+      - equal: {path: 'spec.matchConditions[0].expression', value: 'request.userInfo.username == "system:serviceaccount:krateo-system:csso-tenant-removal"'}
+      - equal: {path: 'spec.validations[0].expression', value: 'has(oldObject.spec) && has(oldObject.spec.resourceGroup) && oldObject.spec.resourceGroup in ["tenant.network.openstack.krateo.io","tenant.blockstorage.openstack.krateo.io"]'}
+  - it: where it stands can be read without the log
+    template: templates/77-job-tenant-service-user-removal.yaml
+    documentSelector: {path: metadata.name, value: csso-tenant-removal-status}
+    kubernetesProvider:
+      scheme:
+        "v1/Secret": {gvr: {version: v1, resource: secrets}, namespaced: true}
+        "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+      objects:
+        - {apiVersion: v1, kind: Secret, metadata: {name: acme-svc-password, namespace: krateo-system}}
+    asserts:
+      - isKind: {of: ConfigMap}
+  - it: the removal may read CRDs
+    template: templates/01-rbac-crd-reader.yaml
+    documentIndex: 1
+    kubernetesProvider:
+      scheme:
+        "v1/Secret": {gvr: {version: v1, resource: secrets}, namespaced: true}
+        "core.krateo.io/v1alpha1/CompositionDefinition": {gvr: {group: core.krateo.io, version: v1alpha1, resource: compositiondefinitions}, namespaced: true}
+      objects:
+        - {apiVersion: v1, kind: Secret, metadata: {name: acme-svc-password, namespace: krateo-system}}
+    asserts:
+      - contains: {path: subjects, content: {kind: ServiceAccount, name: csso-tenant-removal, namespace: krateo-system}}
+  - it: switched on, Helm is told to keep both definitions
+    template: templates/00-compositiondefinitions.yaml
+    set: {openstack.tenantServiceUser.enabled: true}
+    asserts:
+      - {documentIndex: 1, equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}}
+      - {documentIndex: 2, equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}}
+      - {documentIndex: 0, notExists: {path: 'metadata.annotations["helm.sh/resource-policy"]'}}
+  - it: only the platform neutron instance, its definition is not kept
+    template: templates/00-compositiondefinitions.yaml
+    set: {openstack.platformNeutron.enabled: true}
+    asserts:
+      - {documentIndex: 1, equal: {path: metadata.name, value: openstack-neutron-operator-kog}}
+      - {documentIndex: 1, notExists: {path: 'metadata.annotations["helm.sh/resource-policy"]'}}
